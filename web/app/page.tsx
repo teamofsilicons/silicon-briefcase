@@ -4,7 +4,11 @@ import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
 import {
   ArrowRight,
   BriefcaseBusiness,
-  KeyRound,
+  ArrowUpRight,
+  Building2,
+  ChevronRight,
+  LoaderCircle,
+  LogOut,
   ShieldCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,6 +16,7 @@ import Workspace from '@/components/briefcase/workspace';
 import TestSignIn from '@/components/briefcase/test-sign-in';
 import PublicEntryView from '@/components/briefcase/public-entry';
 import IamOrganizationsLink from '@/components/briefcase/iam-organizations-link';
+import { AppearanceToggle } from '@/components/briefcase/appearance';
 import {
   api,
   setWorkspaceOrganization,
@@ -159,9 +164,14 @@ export default function Home() {
     return <PublicEntryView authenticated={!!session} onSignIn={openPrivate} />;
   if (checking)
     return (
-      <main className="loading-page">
-        <BriefcaseBusiness size={32} />
-        <output>Opening Briefcase…</output>
+      <main className="bc-entry-loading" aria-busy="true">
+        <span className="bc-product-mark">
+          <BriefcaseBusiness size={26} aria-hidden="true" />
+        </span>
+        <output>
+          <LoaderCircle size={16} className="bc-spin" aria-hidden="true" />{' '}
+          Opening Briefcase…
+        </output>
       </main>
     );
   if (session?.org != null && !choosingOrganization)
@@ -174,109 +184,145 @@ export default function Home() {
       />
     );
   return (
-    <div className="entry-screen">
+    <div className="bc-entry-page">
       {testingEnvironment() && (
         <aside className="testing-view-banner">
           <span>
-            Your testing session needs a new sign-in. Return to production and
-            open the environment again.
+            Your testing session has ended. Return to production to open the
+            environment again.
           </span>
           <Button onClick={returnToProduction}>Return to production</Button>
         </aside>
       )}
-      <header className="masthead">
+      <header className="bc-entry-header">
         {/* Full-page navigation resets a deep-link sign-in attempt. */}
         {/* eslint-disable-next-line next/no-html-link-for-pages */}
-        <a className="brand" href="/">
-          {/* eslint-disable-next-line next/no-img-element -- Local shared Silicon brand asset. */}
-          <img src="/brand/mark.svg" alt="" width={28} height={28} />
-          <strong>silicon</strong>
-          <span>BRIEFCASE</span>
+        <a className="bc-entry-brand" href="/" aria-label="Briefcase home">
+          <span className="bc-product-mark">
+            <BriefcaseBusiness size={20} aria-hidden="true" />
+          </span>
+          Briefcase
         </a>
-        <a href="https://docs.briefcase.teamofsilicons.com/">
-          Documentation <ArrowRight size={15} />
-        </a>
+        <div className="bc-entry-header-actions">
+          <a
+            className="bc-entry-help"
+            href="https://docs.briefcase.teamofsilicons.com/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Documentation <ArrowUpRight size={14} aria-hidden="true" />
+          </a>
+          <AppearanceToggle />
+        </div>
       </header>
-      <main className="signin-grid">
-        <section className="signin-intro">
-          <div className="eyebrow">
-            {session ? 'YOUR ACCOUNT' : 'YOUR FILES'}
+      <main className="bc-entry-main">
+        <section className="bc-entry-card" aria-labelledby="signin-title">
+          <div className="bc-entry-heading">
+            <span className="bc-entry-heading-icon" aria-hidden="true">
+              {session ? (
+                <Building2 size={23} />
+              ) : (
+                <BriefcaseBusiness size={23} />
+              )}
+            </span>
+            <h1 id="signin-title">
+              {session ? 'Choose your workspace' : 'Open your Briefcase'}
+            </h1>
+            <p>
+              {session
+                ? 'A place for your files and the people you work with.'
+                : 'Your files, shared spaces, and team. All together.'}
+            </p>
           </div>
-          <h1>
-            Open your <br />
-            Briefcase<span className="blue">.</span>
-          </h1>
-          <p>
-            Sign in as yourself. Your files, shared folders, and organisation
-            spaces will be waiting.
-          </p>
-          <dl className="principles">
-            <div>
-              <dt>01 / Public</dt>
-              <dd>Shared across your organisation.</dd>
-            </div>
-            <div>
-              <dt>02 / Private</dt>
-              <dd>Your files, with access you control.</dd>
-            </div>
-            <div>
-              <dt>03 / Tags</dt>
-              <dd>Spaces for the teams you belong to.</dd>
-            </div>
-          </dl>
-          <div className="identity-note">
-            <ShieldCheck size={19} />
-            <span>Identity by Silicon IAM. Permissions by Briefcase.</span>
-          </div>
-        </section>
-        <section className="signin-panel" aria-labelledby="signin-title">
-          <div className="panel-kicker">
-            <KeyRound size={18} /> MEMBER ACCESS
-          </div>
-          <h2 id="signin-title">
-            {session ? 'Your organisations' : 'Sign in with IAM'}
-          </h2>
           {session ? (
             <>
-              <p>Signed in as {session.actor.public_id}.</p>
-              <p>Open a workspace you authorised in IAM.</p>
-              <div className="organization-list">
+              <div className="bc-account-identity">
+                <span className="bc-entry-avatar" aria-hidden="true">
+                  {session.actor.public_id
+                    .replace(/^(c:|si:)/, '')
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
+                <span>
+                  <small>Signed in as</small>
+                  <strong>{session.actor.public_id}</strong>
+                </span>
+              </div>
+              <div
+                className="bc-organization-list"
+                aria-label="Available workspaces"
+                aria-busy={busy}
+              >
                 {session.organizations.map((organization) => (
                   <Button
-                    className="primary-action"
+                    variant="outline"
+                    render={
+                      <button
+                        type="button"
+                        aria-label={`Open ${organization} workspace`}
+                      />
+                    }
+                    className="bc-workspace-choice"
                     key={organization}
                     disabled={busy}
                     onClick={() => selectOrganization(organization)}
                   >
-                    {organization}
-                    <ArrowRight size={18} />
+                    <span className="bc-workspace-choice-icon">
+                      <Building2 size={19} aria-hidden="true" />
+                    </span>
+                    <span>
+                      <strong>{organization}</strong>
+                      <small>Open workspace</small>
+                    </span>
+                    <ChevronRight size={17} aria-hidden="true" />
                   </Button>
                 ))}
               </div>
               {session.organizations.length === 0 && (
-                <output className="notice">
-                  Organisation access needs reauthorisation. Continue with IAM
-                  and choose the organisations Briefcase may access.
+                <output className="bc-entry-empty">
+                  <Building2 size={23} aria-hidden="true" />
+                  <strong>No workspaces yet</strong>
+                  <p>
+                    Choose the organisations Briefcase can access in IAM, then
+                    come back here.
+                  </p>
                 </output>
               )}
-              <IamOrganizationsLink />
-              <form onSubmit={login}>
-                <Button
-                  className="primary-action"
-                  disabled={busy}
-                  type="submit"
-                >
-                  {busy ? 'Continuing…' : 'Review organisation access in IAM'}
-                  <ArrowRight size={18} />
-                </Button>
-              </form>
               {error && (
-                <p className="error-box" role="alert">
+                <p className="bc-entry-error" role="alert">
                   {error}
                 </p>
               )}
+              <form onSubmit={login}>
+                <Button
+                  variant={session.organizations.length ? 'outline' : 'default'}
+                  className="bc-entry-action"
+                  disabled={busy}
+                  type="submit"
+                >
+                  {busy ? (
+                    <LoaderCircle
+                      size={16}
+                      className="bc-spin"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  {busy ? 'Continuing…' : 'Review workspace access in IAM'}
+                  <ArrowUpRight size={16} aria-hidden="true" />
+                </Button>
+              </form>
+              <details className="bc-entry-options">
+                <summary>
+                  Create or manage a workspace{' '}
+                  <ChevronRight size={15} aria-hidden="true" />
+                </summary>
+                <div className="bc-entry-options-body">
+                  <IamOrganizationsLink />
+                </div>
+              </details>
               <Button
-                className="primary-action"
+                variant="ghost"
+                className="bc-entry-signout"
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true);
@@ -293,47 +339,68 @@ export default function Home() {
                   }
                 }}
               >
-                Sign out
+                <LogOut size={15} aria-hidden="true" /> Sign out
               </Button>
             </>
           ) : (
             <>
-              <p>
-                Continue to Silicon IAM to verify your identity. You’ll return
-                here automatically.
-              </p>
+              <div className="bc-iam-intro">
+                <ShieldCheck size={19} aria-hidden="true" />
+                <div>
+                  <strong>One account. Your whole workspace.</strong>
+                  <p>Sign in with your Silicon IAM account to continue.</p>
+                </div>
+              </div>
               <form onSubmit={login}>
                 {error && (
-                  <p className="error-box" role="alert">
+                  <p className="bc-entry-error" role="alert">
                     {error}
                   </p>
                 )}
                 <Button
-                  className="primary-action"
+                  className="bc-entry-action"
                   type="submit"
                   disabled={busy}
                 >
+                  {busy ? (
+                    <LoaderCircle
+                      size={16}
+                      className="bc-spin"
+                      aria-hidden="true"
+                    />
+                  ) : null}
                   {testingEnvironment()
                     ? 'Return to production to sign in'
                     : busy
                       ? 'Continuing to IAM…'
                       : 'Continue with IAM'}
-                  <ArrowRight size={18} />
+                  <ArrowRight size={17} aria-hidden="true" />
                 </Button>
               </form>
+              <p className="bc-entry-return-note">
+                You’ll return here after signing in.
+              </p>
             </>
           )}
-          {!testingEnvironment() && <TestSignIn />}
-          <TelemetryPreference />
-          <p className="session-note">
-            Your session stays on the server. Tokens aren’t saved in browser
-            storage.
-          </p>
+          <details className="bc-entry-options bc-entry-preferences">
+            <summary>
+              Preferences & testing{' '}
+              <ChevronRight size={15} aria-hidden="true" />
+            </summary>
+            <div className="bc-entry-options-body">
+              <TelemetryPreference />
+              {!testingEnvironment() && <TestSignIn />}
+            </div>
+          </details>
         </section>
+        <p className="bc-entry-trust">
+          <ShieldCheck size={14} aria-hidden="true" /> Your identity stays with
+          IAM. Your files stay with you.
+        </p>
       </main>
-      <footer className="entry-footer">
-        <span>TEAM OF SILICONS</span>
-        <span>Files for Carbons & Silicons</span>
+      <footer className="bc-entry-footer">
+        <span>Briefcase by Team of Silicons</span>
+        <span>Made for people & agents</span>
       </footer>
     </div>
   );

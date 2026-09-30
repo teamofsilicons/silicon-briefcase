@@ -13,42 +13,41 @@ import {
   LockKeyhole,
   Tags,
   Trash2,
-  Clock3,
   Search,
   Plus,
   Upload,
-  ArrowUpRight,
   Download,
   MoreHorizontal,
-  LogOut,
   RefreshCw,
-  Link as LinkIcon,
   X,
   ChevronDown,
   Hourglass,
+  Menu,
+  LayoutGrid,
+  List,
+  SlidersHorizontal,
+  FileText,
+  FileImage,
+  FileVideo,
+  FileAudio,
+  FileCode2,
+  FolderOpen,
+  ArrowRight,
 } from 'lucide-react';
+import { CopyButton } from '@/registry/components/copy-button/copy-button';
+import { FileDropzone } from '@/registry/components/file-dropzone/file-dropzone';
+import { SearchField } from '@/registry/components/search-field/search-field';
 import {
-  SidebarProvider,
-  Sidebar,
-  SidebarContent,
-  SidebarHeader,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
-  SidebarInset,
-  SidebarTrigger,
-} from '@/components/ui/sidebar';
-import {
-  Table,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableBody,
-  TableCell,
-} from '@/components/ui/table';
+  SortableDataTable,
+  type SortState,
+} from '@/registry/components/sortable-data-table/sortable-data-table';
+import { Breadcrumb } from '@/registry/components/breadcrumb/breadcrumb';
+import { EmptyState } from '@/registry/components/empty-state/empty-state';
+import { Skeleton } from '@/registry/components/skeleton/skeleton';
+import { Progress } from '@/registry/components/progress/progress';
+import SegmentedControl from '@/registry/components/segmented-control/segmented-control';
+import { WorkspaceNavigation } from './workspace-navigation';
+import { AppearanceToggle } from './appearance';
 import {
   Sheet,
   SheetContent,
@@ -102,13 +101,12 @@ import {
   type BrowserSession,
 } from '@/lib/api';
 
+import { sortEntries } from '@/lib/file-view';
 import { fileLocation, readFileLocation } from '@/lib/file-location';
 import { textPreview } from '@/lib/text-preview';
 import { textFormat } from '@/lib/preview-document';
 import { richPreview } from '@/lib/rich-preview';
 import Notifications from './notifications';
-import OrganizationSettings from './organization-settings';
-import TestingEnvironments from './testing-environments';
 import {
   DEFAULT_DURATION,
   DurationPicker,
@@ -185,6 +183,33 @@ export default function Workspace({
   onSignOut: () => void;
   onChooseOrganization: () => void;
 }) {
+  const [mobileNavigation, setMobileNavigation] = useState(false);
+  const [view, setView] = useState('list');
+  const [tableSort, setTableSort] = useState<SortState | null>(null);
+  const [uploadDestination, setUploadDestination] = useState(false);
+  const [uploadDialog, setUploadDialog] = useState(false);
+  const [uploadDraft, setUploadDraft] = useState<File | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const editorInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem('briefcase-file-view');
+    } catch {
+      /* Preferences remain in memory if storage is blocked. */
+    }
+    // eslint-disable-next-line react/react-compiler -- Restore the local display preference after hydration.
+    if (saved === 'grid' || saved === 'list') setView(saved);
+    const keydown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        if (document.querySelector('[role="dialog"]')) return;
+        event.preventDefault();
+        searchInput.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, []);
   const [scope, setScope] = useState<Scope>('files'),
     [path, setPath] = useState(''),
     [items, setItems] = useState<Entry[]>([]),
@@ -252,8 +277,7 @@ export default function Workspace({
   const routeGeneration = useRef(0),
     versionIntents = useRef(new Map<string, string>()),
     binRestoreIntents = useRef(new Map<string, string>());
-  const fileInput = useRef<HTMLInputElement>(null),
-    uploadIntent = useRef<{
+  const uploadIntent = useRef<{
       file: File;
       parent: string;
       operation: string;
@@ -415,6 +439,9 @@ export default function Workspace({
     api<Usage>('/usage').then(setUsage).catch(fail);
   }, [fail]);
   function navigate(p: string, s: Scope = 'files') {
+    setMobileNavigation(false);
+    setTableSort(null);
+    setQuery('');
     setNavigation((value) => value + 1);
     routeGeneration.current++;
     generation.current++;
@@ -494,19 +521,19 @@ export default function Workspace({
         });
       }
       if (editor.kind === 'share') {
-        const expiring = editor.expiring ? durationMinutes(editor.expiring) : undefined;
+        const expiring = editor.expiring
+          ? durationMinutes(editor.expiring)
+          : undefined;
         if (expiring === null)
           throw new Error('Choose a time between 1 minute and 30 days.');
         const [type, ...name] = editor.value.split(':');
-        if (
-          !['c', 'si', 'email', 'tag'].includes(type) ||
-          !name.join(':')
-        )
-          throw new Error(
-            'Use c:ID, si:ID, email:address, or tag:tag.',
-          );
+        if (!['c', 'si', 'email', 'tag'].includes(type) || !name.join(':'))
+          throw new Error('Use c:ID, si:ID, email:address, or tag:tag.');
         await api('/entries/' + editor.entry!.id + '/invitations', 'POST', {
-          principal: { type: type === 'c' ? 'carbon' : type === 'si' ? 'silicon' : type, id: type === 'c' || type === 'si' ? editor.value : name.join(':') },
+          principal: {
+            type: type === 'c' ? 'carbon' : type === 'si' ? 'silicon' : type,
+            id: type === 'c' || type === 'si' ? editor.value : name.join(':'),
+          },
           // An expiring share only ever lets people view and download.
           access: expiring ? ['read'] : rights,
           expires_in_minutes: expiring,
@@ -854,9 +881,13 @@ export default function Workspace({
         ? 'Recent files'
         : scope === 'search'
           ? 'Search results'
-          : path
-            ? path.split('/').at(-1)
-            : 'All files';
+          : path === 'private/' + session.actor.public_id
+            ? 'My files'
+            : path === 'public'
+              ? 'Public files'
+              : path
+                ? path.split('/').at(-1)
+                : 'All files';
   const canUpload =
     scope === 'files' &&
     !routeLoading &&
@@ -897,127 +928,141 @@ export default function Workspace({
         .map((root) => [root.tag, root]),
     ).values(),
   ];
-  return (
-    <SidebarProvider>
-      <Sidebar className="briefcase-sidebar">
-        <SidebarHeader>
-          {/* Full-page navigation intentionally resets the workspace and its browser-bound state. */}
-          {/* eslint-disable-next-line next/no-html-link-for-pages */}
-          <a href="/" className="brand workspace-brand">
-            {/* eslint-disable-next-line next/no-img-element -- Local shared Silicon brand asset. */}
-            <img src="/brand/mark.svg" alt="" width={28} height={28} />
-            <strong>silicon</strong>
-            <span>BRIEFCASE</span>
-          </a>
-          <div className="org-label">
-            <div className="org-heading">ORGANISATION</div>
-            <span>{session.org}</span>
-            <Button variant="ghost" onClick={onChooseOrganization}>
-              Workspaces & access
-            </Button>
-            <small>
-              {session.testing
-                ? 'Testing environment'
-                : 'Organisation workspace'}
-            </small>
-          </div>
-        </SidebarHeader>
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupLabel>LIBRARY</SidebarGroupLabel>
-            <SidebarMenu>
-              {[
-                { label: 'All files', icon: Folder, p: '', s: 'files' },
-                { label: 'Recent', icon: Clock3, p: '', s: 'recent' },
-                { label: 'Public', icon: Globe, p: 'public', s: 'files' },
-                {
-                  label: 'My files',
-                  icon: LockKeyhole,
-                  p: 'private/' + session.actor.public_id,
-                  s: 'files',
-                },
-                { label: 'Bin', icon: Trash2, p: '', s: 'bin' },
-              ].map((n) => (
-                <SidebarMenuItem key={n.label}>
-                  <SidebarMenuButton
-                    isActive={scope === n.s && path === n.p}
-                    onClick={() => navigate(n.p, n.s as Scope)}
-                  >
-                    <n.icon />
-                    <span>{n.label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroup>
-          {roots.some((r) => r.root_type === 'tag') && (
-            <SidebarGroup>
-              <SidebarGroupLabel>TEAM SPACES</SidebarGroupLabel>
-              <SidebarMenu>
-                {roots
-                  .filter((r) => r.root_type === 'tag')
-                  .map((r) => (
-                    <SidebarMenuItem key={r.id}>
-                      <SidebarMenuButton
-                        onClick={() => navigate(r.path)}
-                        isActive={path === r.path}
-                      >
-                        <Tags />
-                        <span>{r.name}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-              </SidebarMenu>
-            </SidebarGroup>
+  function entryName(entry: Entry) {
+    return (
+      <button className="file-name" onClick={() => open(entry)}>
+        <EntryIcon entry={entry} />
+        <span>
+          <strong>{entry.name}</strong>
+          {scope !== 'files' && <small>{entry.path}</small>}
+          {entry.visibility === 'traversal' && (
+            <small>Only shared contents are visible</small>
           )}
-        </SidebarContent>
-        <SidebarFooter>
-          <TestingEnvironments session={session} onUnauthorized={onSignOut} />
-          <OrganizationSettings session={session} onUnauthorized={onSignOut} />
-          {usage && (
-            <div className="storage-meter">
-              <div>
-                <span>Storage</span>
-                <span>{bytes(usage.storage.used_bytes)}</span>
-              </div>
-              <meter
-                min={0}
-                max={usage.storage.limit_bytes || 1}
-                value={usage.storage.used_bytes}
-              />
-              <small>
-                {bytes(usage.storage.limit_bytes)} available capacity
-              </small>
-            </div>
+          {entry.self_destruct_at && scope !== 'bin' && (
+            <Lifetime
+              kind="self-destruct"
+              at={entry.self_destruct_at}
+              onElapsed={() => selfDestructed(entry)}
+            />
           )}
-          <div className="member">
-            <span className="avatar">
-              {session.actor.public_id.slice(0, 2).toUpperCase()}
-            </span>
-            <span>
-              <strong>{session.actor.public_id}</strong>
-              <small>{session.actor.type}</small>
-            </span>
+        </span>
+      </button>
+    );
+  }
+  function entryActions(entry: Entry) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
             <Button
               variant="ghost"
               size="icon"
-              title="Sign out"
-              aria-label="Sign out"
-              onClick={async () => {
-                try {
-                  await api('/session', 'DELETE');
-                  onSignOut();
-                } catch (e) {
-                  fail(e);
-                }
-              }}
-            >
-              <LogOut size={17} />
-            </Button>
-          </div>
-        </SidebarFooter>
-      </Sidebar>
-      <SidebarInset className="workspace-main">
+              aria-label={'Actions for ' + entry.name}
+            />
+          }
+        >
+          <MoreHorizontal size={18} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {scope === 'bin' ? (
+            <DropdownMenuItem onClick={() => void restore(entry)}>
+              Restore
+            </DropdownMenuItem>
+          ) : (
+            <>
+              <DropdownMenuItem
+                onClick={() => {
+                  setSelected(entry);
+                  setTab('activity');
+                }}
+              >
+                Details & history
+              </DropdownMenuItem>
+              {
+                <DropdownMenuItem
+                  onClick={() =>
+                    window.location.assign(
+                      browserUrl(
+                        '/browser/entries/' +
+                          entry.id +
+                          '/content?download=true',
+                      ),
+                    )
+                  }
+                >
+                  Download
+                </DropdownMenuItem>
+              }
+              {entry.effective_access.includes('update') && (
+                <>
+                  <DropdownMenuItem onClick={() => edit('rename', entry)}>
+                    Rename
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => edit('move', entry)}>
+                    Move
+                  </DropdownMenuItem>
+                </>
+              )}
+              {entry.effective_access.includes('manage_permissions') && (
+                <DropdownMenuItem onClick={() => edit('share', entry)}>
+                  Share
+                </DropdownMenuItem>
+              )}
+              {entry.effective_access.includes('delete') && (
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => setConfirm(entry)}
+                >
+                  {entry.self_destruct_at
+                    ? 'Delete permanently'
+                    : 'Move to bin'}
+                </DropdownMenuItem>
+              )}
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+  const displayedItems = sortEntries(items, tableSort);
+  const navigationProps = {
+    session,
+    roots,
+    path,
+    scope,
+    storage: usage?.storage,
+    onNavigate: navigate,
+    onChooseOrganization,
+    onUnauthorized: onSignOut,
+    onSignOut: async () => {
+      try {
+        await api('/session', 'DELETE');
+        onSignOut();
+      } catch (e) {
+        fail(e);
+      }
+    },
+  };
+  return (
+    <div className="workspace-shell">
+      <a href="#workspace-content" className="skip-link">
+        Skip to files
+      </a>
+      <aside className="workspace-sidebar">
+        <WorkspaceNavigation {...navigationProps} />
+      </aside>
+      <Sheet open={mobileNavigation} onOpenChange={setMobileNavigation}>
+        <SheetContent side="left" className="mobile-navigation">
+          <SheetHeader className="sr-only">
+            <SheetTitle>Workspace navigation</SheetTitle>
+            <SheetDescription>
+              Browse files and workspace settings.
+            </SheetDescription>
+          </SheetHeader>
+          <WorkspaceNavigation {...navigationProps} />
+        </SheetContent>
+      </Sheet>
+      <div className="workspace-main">
         {session.testing && (
           <aside
             className="testing-view-banner"
@@ -1038,34 +1083,53 @@ export default function Workspace({
           </aside>
         )}
         <header className="workspace-top">
-          <SidebarTrigger />
-          <div className="workspace-context">
-            <span>Silicon / Briefcase</span>
-            <span className="workspace-environment">
-              <i aria-hidden="true" />
-              {session.testing ? 'Testing' : 'Production'}
-            </span>
-          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="mobile-menu-trigger"
+            aria-label="Open navigation"
+            onClick={() => setMobileNavigation(true)}
+          >
+            <Menu size={20} />
+          </Button>
+          <span className="top-context">
+            {scope === 'recent'
+              ? 'Recent'
+              : scope === 'bin'
+                ? 'Bin'
+                : 'Workspace'}
+          </span>
           <form
             className="search-box"
             onSubmit={(e) => {
               e.preventDefault();
               if (query.trim()) {
+                setTableSort(null);
+                setNotice('');
+                setFilter('');
                 setSearch(query.trim());
                 setScope('search');
                 setPath('');
               }
             }}
           >
-            <Search size={18} />
-            <Input
-              aria-label="Search filenames and contents"
-              placeholder="Search your files and their contents"
+            <SearchField
+              ref={searchInput}
+              label="Search files"
+              placeholder="Search files and contents…"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onValueChange={(next) => {
+                setQuery(next);
+                if (!next && scope === 'search') navigate('');
+              }}
             />
-            <Button variant="ghost" type="submit">
-              Search
+            <Button
+              variant="ghost"
+              type="submit"
+              aria-label="Search filenames and contents"
+            >
+              <Search size={17} />
+              <kbd className="search-shortcut">⌘ K</kbd>
             </Button>
           </form>
           <Notifications
@@ -1087,112 +1151,150 @@ export default function Workspace({
             }}
             onUnauthorized={onSignOut}
           />
-          <a
-            className="docs-link"
-            href="https://docs.briefcase.teamofsilicons.com/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Help <ArrowUpRight size={15} />
-          </a>
+          <AppearanceToggle />
         </header>
-        <main className="file-surface">
-          <nav className="breadcrumbs" aria-label="Folder path">
-            <button onClick={() => navigate('')}>{session.org}</button>
-            {path
-              .split('/')
-              .filter(Boolean)
-              .map((part, i, all) => (
-                <span key={i}>
-                  {' '}
-                  /{' '}
-                  <button
-                    onClick={() => navigate(all.slice(0, i + 1).join('/'))}
-                  >
-                    {part}
-                  </button>
-                </span>
-              ))}
-          </nav>
+        <main className="file-surface" id="workspace-content" tabIndex={-1}>
+          <div className="breadcrumbs">
+            <Breadcrumb
+              ariaLabel="Folder path"
+              items={[
+                { label: session.org, onClick: () => navigate('') },
+                ...path
+                  .split('/')
+                  .filter(Boolean)
+                  .map((part, i, all) => ({
+                    label: part,
+                    onClick: () => navigate(all.slice(0, i + 1).join('/')),
+                  })),
+                ...(!path ? [{ label: title || 'All files' }] : []),
+              ]}
+            />
+          </div>
           <div className="file-title">
             <div>
-              <div className="eyebrow">
-                {scope === 'bin'
-                  ? 'RECOVERABLE FOR 45 DAYS'
-                  : session.testing
-                    ? 'ISOLATED TEST DATA'
-                    : 'YOUR LIBRARY'}
-              </div>
               <h1>{title}</h1>
+              <p className="workspace-description">
+                {scope === 'bin'
+                  ? 'A second chance for the files you deleted. Restore them within 45 days.'
+                  : scope === 'recent'
+                    ? 'Pick up where you left off.'
+                    : scope === 'search'
+                      ? 'Find the right file, wherever it lives.'
+                      : path
+                        ? parent?.root_type === 'private'
+                          ? 'Your space. Shared only with the people you choose.'
+                          : parent?.root_type === 'tag'
+                            ? 'One shared space for your team’s work.'
+                            : 'Files available to everyone in your organisation.'
+                        : 'Everything in its place. Ready for what’s next.'}
+              </p>
             </div>
-            <div className="toolbar">
-              {scope === 'files' && (
+            {scope === 'files' && (
+              <div className="toolbar">
                 <Button
                   variant="outline"
-                  onClick={() => setAdvanced((v) => !v)}
+                  disabled={!canCreateFolder || working}
+                  onClick={() => edit('folder')}
                 >
-                  Filter
+                  <Plus size={16} /> New folder
                 </Button>
-              )}
-              <Button
-                variant="outline"
-                disabled={!canCreateFolder || working}
-                onClick={() => edit('folder')}
-              >
-                <Plus size={16} /> New folder
-              </Button>
-              <ButtonGroup className="upload-group">
-                <Button
-                  disabled={!canUpload || uploadProgress !== null}
-                  onClick={() => fileInput.current?.click()}
-                >
-                  <Upload size={16} /> Upload file
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        size="icon"
-                        disabled={!canUpload || uploadProgress !== null}
-                        aria-label="More upload options"
-                      />
+                <ButtonGroup className="upload-group">
+                  <Button
+                    disabled={
+                      scope !== 'files' ||
+                      uploadProgress !== null ||
+                      loading ||
+                      routeLoading
+                    }
+                    onClick={() =>
+                      canUpload
+                        ? (setUploadDraft(null), setUploadDialog(true))
+                        : setUploadDestination(true)
                     }
                   >
-                    <ChevronDown size={16} />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setError('');
-                        setSelfDestructUpload({
-                          file: null,
-                          duration: DEFAULT_DURATION,
-                        });
-                      }}
-                    >
-                      <Hourglass size={15} /> Self-destructing upload…
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </ButtonGroup>
-              <input
-                ref={fileInput}
-                type="file"
-                hidden
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void upload(file);
-                  e.currentTarget.value = '';
-                }}
-              />
-            </div>
+                    <Upload size={16} /> Upload file
+                  </Button>
+                  {canUpload && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            size="icon"
+                            disabled={uploadProgress !== null}
+                            aria-label="More upload options"
+                          />
+                        }
+                      >
+                        <ChevronDown size={16} />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onClick={() => {
+                            setError('');
+                            setSelfDestructUpload({
+                              file: null,
+                              duration: DEFAULT_DURATION,
+                            });
+                          }}
+                        >
+                          <Hourglass size={15} /> Self-destructing upload…
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </ButtonGroup>
+              </div>
+            )}
           </div>
+          {scope === 'files' && !path && !loading && roots.length > 0 && (
+            <section className="space-shortcuts" aria-label="Quick access">
+              {[
+                {
+                  label: 'My files',
+                  description: 'A space of your own',
+                  icon: LockKeyhole,
+                  target: 'private/' + session.actor.public_id,
+                },
+                {
+                  label: 'Public files',
+                  description: 'Open to your organisation',
+                  icon: Globe,
+                  target: 'public',
+                },
+                ...(roots.find((root) => root.root_type === 'tag')
+                  ? [
+                      {
+                        label: 'Team spaces',
+                        description: 'Made for working together',
+                        icon: Tags,
+                        target: roots.find((root) => root.root_type === 'tag')!
+                          .path,
+                      },
+                    ]
+                  : []),
+              ].map((space) => (
+                <button
+                  key={space.label}
+                  className="space-shortcut"
+                  onClick={() => navigate(space.target)}
+                >
+                  <space.icon size={22} strokeWidth={1.75} aria-hidden="true" />
+                  <span>
+                    <strong>{space.label}</strong>
+                    <small>{space.description}</small>
+                  </span>
+                  <ArrowRight size={18} aria-hidden="true" />
+                </button>
+              ))}
+            </section>
+          )}
           {advanced && scope === 'files' && (
             <form
               className="filter-bar"
               onSubmit={(e) => {
                 e.preventDefault();
                 const value = new FormData(e.currentTarget).get('filter');
+                setTableSort(null);
                 setFilter(typeof value === 'string' ? value : '');
               }}
             >
@@ -1246,175 +1348,231 @@ export default function Workspace({
           )}
           {uploadProgress !== null && (
             <output className="upload-status">
-              <Upload size={17} />
-              {uploadProgress === 100
-                ? 'Storing your file…'
-                : `Uploading ${uploadProgress}%`}
-              <progress value={uploadProgress} max={100} />
+              <Progress
+                label={
+                  uploadProgress === 100
+                    ? 'Storing your file…'
+                    : 'Uploading your file'
+                }
+                value={uploadProgress}
+                showValue
+              />
             </output>
           )}
-          <Table className="file-table">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Kind</TableHead>
-                <TableHead>Modified</TableHead>
-                <TableHead>Size</TableHead>
-                <TableHead>
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((entry) => (
-                <TableRow key={entry.id}>
-                  <TableCell>
-                    <button className="file-name" onClick={() => open(entry)}>
-                      {entry.type === 'folder' ? (
-                        <Folder size={22} />
-                      ) : (
-                        <FileIcon size={22} />
-                      )}
-                      <span>
-                        <strong>{entry.name}</strong>
-                        {scope !== 'files' && <small>{entry.path}</small>}
-                        {entry.visibility === 'traversal' && (
-                          <small>Only shared contents are visible</small>
-                        )}
-                        {entry.self_destruct_at && scope !== 'bin' && (
-                          <Lifetime
-                            kind="self-destruct"
-                            at={entry.self_destruct_at}
-                            onElapsed={() => selfDestructed(entry)}
-                          />
-                        )}
-                      </span>
-                    </button>
-                  </TableCell>
-                  <TableCell>
-                    {entry.type === 'folder'
-                      ? 'Folder'
-                      : entry.render || 'File'}
-                  </TableCell>
-                  <TableCell>{date(entry.updated_at)}</TableCell>
-                  <TableCell>
-                    {entry.type === 'folder' ? '—' : bytes(entry.size)}
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={'Actions for ' + entry.name}
-                          />
-                        }
-                      >
-                        <MoreHorizontal size={18} />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {scope === 'bin' ? (
-                          <DropdownMenuItem onClick={() => void restore(entry)}>
-                            Restore
-                          </DropdownMenuItem>
-                        ) : (
-                          <>
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setSelected(entry);
-                                setTab('activity');
-                              }}
-                            >
-                              Details & history
-                            </DropdownMenuItem>
-                            {
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  window.location.assign(
-                                    browserUrl(
-                                      '/browser/entries/' +
-                                        entry.id +
-                                        '/content?download=true',
-                                    ),
-                                  )
-                                }
-                              >
-                                Download
-                              </DropdownMenuItem>
-                            }
-                            {entry.effective_access.includes('update') && (
-                              <>
-                                <DropdownMenuItem
-                                  onClick={() => edit('rename', entry)}
-                                >
-                                  Rename
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => edit('move', entry)}
-                                >
-                                  Move
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                            {entry.effective_access.includes(
-                              'manage_permissions',
-                            ) && (
-                              <DropdownMenuItem
-                                onClick={() => edit('share', entry)}
-                              >
-                                Share
-                              </DropdownMenuItem>
-                            )}
-                            {entry.effective_access.includes('delete') && (
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => setConfirm(entry)}
-                              >
-                                {entry.self_destruct_at
-                                  ? 'Delete permanently'
-                                  : 'Move to bin'}
-                              </DropdownMenuItem>
-                            )}
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          {(loading || routeLoading) && (
-            <output className="empty-state">Loading files…</output>
-          )}
-          {!loading &&
-            !routeLoading &&
-            !missingPath &&
-            !locationError &&
-            !error &&
-            items.length === 0 && (
-              <div className="empty-state">
-                <Folder size={38} />
-                <h2>
-                  {scope === 'search'
-                    ? 'No matching files'
-                    : scope === 'bin'
-                      ? 'Your bin is empty'
-                      : 'Nothing here yet'}
-                </h2>
-                <p>
-                  {canUpload
-                    ? 'Upload a file or create a folder to get started.'
-                    : scope === 'search'
-                      ? 'Try a different filename or a word inside a document.'
-                      : 'Only files and folders you can access appear here.'}
-                </p>
+          <div className="collection-toolbar">
+            <div className="collection-summary">
+              <h2>
+                {scope === 'search'
+                  ? `Results for “${search}”`
+                  : scope === 'bin'
+                    ? 'Deleted items'
+                    : 'Files and folders'}
+              </h2>
+              <span>
+                {loading
+                  ? 'Loading…'
+                  : `${items.length}${cursor ? '+' : ''} items`}
+              </span>
+            </div>
+            <div className="collection-controls">
+              {scope === 'files' && (
+                <Button
+                  variant="ghost"
+                  aria-expanded={advanced}
+                  onClick={() => setAdvanced((v) => !v)}
+                >
+                  <SlidersHorizontal size={16} aria-hidden="true" />
+                  {filter ? 'Filter applied' : 'Filter'}
+                </Button>
+              )}
+              <SegmentedControl
+                label="File view"
+                value={view}
+                onValueChange={(next) => {
+                  setView(next);
+                  try {
+                    localStorage.setItem('briefcase-file-view', next);
+                  } catch {
+                    /* Keep the chosen view for this visit. */
+                  }
+                }}
+                options={[
+                  {
+                    value: 'list',
+                    label: 'List',
+                    accessory: <List size={15} aria-hidden="true" />,
+                  },
+                  {
+                    value: 'grid',
+                    label: 'Grid',
+                    accessory: <LayoutGrid size={15} aria-hidden="true" />,
+                  },
+                ]}
+              />
+            </div>
+          </div>
+          {(loading || routeLoading) && items.length === 0 ? (
+            <div className="file-loading">
+              <Skeleton lines={6} label="Loading files" />
+            </div>
+          ) : items.length > 0 ? (
+            view === 'list' ? (
+              <div className="files-table">
+                <SortableDataTable<Entry>
+                  key={`${scope}:${path}:${filter}:${search}`}
+                  rows={items}
+                  rowKey="id"
+                  defaultSort={tableSort ?? undefined}
+                  onSortChange={setTableSort}
+                  caption={title || 'Files'}
+                  itemName={{ one: 'item', other: 'items' }}
+                  columns={[
+                    {
+                      key: 'name',
+                      label: 'Name',
+                      render: (_value, entry) => entryName(entry),
+                    },
+                    {
+                      key: 'root_type',
+                      label: 'Access',
+                      width: '16%',
+                      render: (_value, entry) => (
+                        <span className="file-access">
+                          {entry.root_type === 'private' ? (
+                            <LockKeyhole size={14} aria-hidden="true" />
+                          ) : entry.root_type === 'tag' ? (
+                            <Tags size={14} aria-hidden="true" />
+                          ) : (
+                            <Globe size={14} aria-hidden="true" />
+                          )}
+                          {entry.root_type === 'private'
+                            ? 'Private'
+                            : entry.root_type === 'tag'
+                              ? entry.tag || 'Team'
+                              : 'Public'}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'updated_at',
+                      label: 'Modified',
+                      width: '18%',
+                      render: (_value, entry) => date(entry.updated_at),
+                    },
+                    {
+                      key: 'size',
+                      label: 'Size',
+                      width: '12%',
+                      render: (_value, entry) =>
+                        entry.type === 'folder' ? 'Folder' : bytes(entry.size),
+                    },
+                    {
+                      key: 'actions',
+                      label: 'Actions',
+                      sortable: false,
+                      width: 88,
+                      render: (_value, entry) => entryActions(entry),
+                    },
+                  ]}
+                />
               </div>
-            )}
+            ) : (
+              <div className="file-grid">
+                {displayedItems.map((entry) => (
+                  <article className="file-card" key={entry.id}>
+                    <div className="file-card-preview">
+                      <button
+                        onClick={() => open(entry)}
+                        aria-label={'Open ' + entry.name}
+                      >
+                        <EntryIcon entry={entry} large />
+                      </button>
+                      <div className="file-card-menu">
+                        {entryActions(entry)}
+                      </div>
+                    </div>
+                    {entryName(entry)}
+                    <div className="file-card-meta">
+                      <span>
+                        {entry.type === 'folder' ? 'Folder' : bytes(entry.size)}
+                      </span>
+                      <span>{date(entry.updated_at)}</span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : !missingPath && !locationError && !error ? (
+            <EmptyState
+              className="collection-empty"
+              title={
+                scope === 'search'
+                  ? 'No matching files'
+                  : scope === 'bin'
+                    ? 'Your bin is empty'
+                    : filter
+                      ? 'No files match this filter'
+                      : 'A little space for what’s next'
+              }
+              description={
+                scope === 'search'
+                  ? 'Try a filename or a word inside a document.'
+                  : scope === 'bin'
+                    ? 'Deleted files stay here for 45 days, ready to restore.'
+                    : filter
+                      ? 'Clear the filter to see everything in this folder.'
+                      : canUpload
+                        ? 'Add your first file. Everything you need will be right here.'
+                        : 'Create a folder to give your files a home.'
+              }
+              icon={
+                scope === 'search' ? (
+                  <Search size={24} />
+                ) : scope === 'bin' ? (
+                  <Trash2 size={24} />
+                ) : (
+                  <FolderOpen size={24} />
+                )
+              }
+              action={
+                scope === 'search' ? (
+                  <Button variant="outline" onClick={() => navigate('')}>
+                    Back to all files
+                  </Button>
+                ) : filter ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setFilter('');
+                      setTableSort(null);
+                      setAdvanced(false);
+                    }}
+                  >
+                    Clear filter
+                  </Button>
+                ) : canUpload ? (
+                  <Button
+                    onClick={() => (
+                      setUploadDraft(null),
+                      setUploadDialog(true)
+                    )}
+                  >
+                    <Upload size={16} />
+                    Upload a file
+                  </Button>
+                ) : canCreateFolder ? (
+                  <Button onClick={() => edit('folder')}>
+                    <Plus size={16} />
+                    Create a folder
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : null}
           <div className="listing-footer">
             <span>
-              {items.length} {items.length === 1 ? 'entry' : 'entries'}
+              {items.length} {items.length === 1 ? 'item' : 'items'}
+              {cursor ? ' loaded. Sorting applies to loaded items.' : ''}
             </span>
             {cursor && (
               <Button
@@ -1434,14 +1592,104 @@ export default function Workspace({
             </Button>
           </div>
         </main>
-      </SidebarInset>
+      </div>
+      <Dialog open={uploadDialog} onOpenChange={setUploadDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Upload a file</DialogTitle>
+            <DialogDescription>
+              Add a file to {title || 'this folder'}. A file with the same name
+              becomes a new version.
+            </DialogDescription>
+          </DialogHeader>
+          <FileDropzone
+            label="Choose a file"
+            description="Drop a file here or browse your device"
+            multiple={false}
+            maxFiles={1}
+            maxSize={5 * 1024 ** 4}
+            onFilesChange={(files) =>
+              setUploadDraft(
+                files.find((file) => file.size <= 5 * 1024 ** 4) ?? null,
+              )
+            }
+          />
+          <div className="upload-dialog-footer">
+            <Button variant="outline" onClick={() => setUploadDialog(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!uploadDraft || !canUpload}
+              onClick={() => {
+                if (!uploadDraft) return;
+                setUploadDialog(false);
+                void upload(uploadDraft);
+              }}
+            >
+              <Upload size={16} />
+              Upload file
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={uploadDestination} onOpenChange={setUploadDestination}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Choose a home for your file</DialogTitle>
+            <DialogDescription>
+              Open a writable folder, then upload. Its permissions determine who
+              can access the file.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="upload-destinations">
+            {roots
+              .filter(
+                (root) =>
+                  root.effective_access.includes('write') &&
+                  root.path !== 'private',
+              )
+              .map((root) => (
+                <Button
+                  variant="outline"
+                  key={root.id}
+                  onClick={() => {
+                    setUploadDestination(false);
+                    navigate(root.path);
+                    setNotice(
+                      'Ready to upload. Choose Upload file to add a file to this folder.',
+                    );
+                  }}
+                >
+                  <Folder size={20} />
+                  <span>{root.name}</span>
+                  <ArrowRight size={16} />
+                </Button>
+              ))}
+            {!roots.some(
+              (root) =>
+                root.effective_access.includes('write') &&
+                root.path !== 'private',
+            ) && (
+              <p className="detail-hint">
+                Open a folder you can write to, or create a private folder
+                first.
+              </p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={!!editor}
         onOpenChange={(open) => {
           if (!open && !working) setEditor(null);
         }}
       >
-        <DialogContent>
+        <DialogContent
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            editorInput.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>
               {editor?.kind === 'folder'
@@ -1548,6 +1796,7 @@ export default function Workspace({
                   : 'Name'}
             </label>
             <Input
+              ref={editorInput}
               id="editor-value"
               disabled={working}
               required
@@ -1569,7 +1818,9 @@ export default function Workspace({
                         right === 'read' ||
                         (!editor.expiring && rights.includes(right))
                       }
-                      disabled={working || right === 'read' || !!editor.expiring}
+                      disabled={
+                        working || right === 'read' || !!editor.expiring
+                      }
                       onCheckedChange={(checked) =>
                         setRights((v) =>
                           checked
@@ -1585,7 +1836,10 @@ export default function Workspace({
             )}
             {editor?.kind === 'share' && (
               <div className="lifetime-fields">
-                <label className="lifetime-toggle" htmlFor="share-expiring-toggle">
+                <label
+                  className="lifetime-toggle"
+                  htmlFor="share-expiring-toggle"
+                >
                   <Checkbox
                     id="share-expiring-toggle"
                     checked={!!editor.expiring}
@@ -1642,10 +1896,19 @@ export default function Workspace({
               disabled={
                 working ||
                 (editor?.rootType === 'tag' && !editor.tag) ||
-                (!!editor?.expiring && durationMinutes(editor.expiring) === null)
+                (!!editor?.expiring &&
+                  durationMinutes(editor.expiring) === null)
               }
             >
-              {working ? 'Saving…' : 'Save'}
+              {working
+                ? 'Saving…'
+                : editor?.kind === 'folder'
+                  ? 'Create folder'
+                  : editor?.kind === 'share'
+                    ? 'Share file'
+                    : editor?.kind === 'move'
+                      ? 'Move here'
+                      : 'Save name'}
             </Button>
           </form>
         </DialogContent>
@@ -1674,15 +1937,24 @@ export default function Workspace({
                 void upload(selfDestructUpload.file, minutes);
               }}
             >
-              <label htmlFor="self-destruct-file">File</label>
-              <Input
-                id="self-destruct-file"
-                type="file"
-                required
-                onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  setSelfDestructUpload((v) => (v ? { ...v, file } : null));
-                }}
+              <FileDropzone
+                label="Choose a file"
+                description="Drop a file here or browse your device"
+                multiple={false}
+                maxFiles={1}
+                maxSize={5 * 1024 ** 4}
+                onFilesChange={(files) =>
+                  setSelfDestructUpload((value) =>
+                    value
+                      ? {
+                          ...value,
+                          file:
+                            files.find((file) => file.size <= 5 * 1024 ** 4) ??
+                            null,
+                        }
+                      : null,
+                  )
+                }
               />
               <label htmlFor="self-destruct-duration">Delete it after</label>
               <DurationPicker
@@ -1788,24 +2060,15 @@ export default function Workspace({
                     <Download size={16} /> Download
                   </a>
                 )}
-                <Button
-                  variant="outline"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(
-                        new URL(
-                          fileLocation(session.org, selected.path),
-                          location.origin,
-                        ).href,
-                      );
-                      setNotice('File link copied.');
-                    } catch (e) {
-                      fail(e);
-                    }
-                  }}
-                >
-                  <LinkIcon size={15} /> Copy link
-                </Button>
+                <CopyButton
+                  label="Copy link"
+                  value={
+                    new URL(
+                      browserUrl(fileLocation(session.org, selected.path)),
+                      location.origin,
+                    ).href
+                  }
+                />
                 {scope === 'bin' && (
                   <Button onClick={() => void restore(selected)}>
                     Restore
@@ -2044,21 +2307,12 @@ export default function Workspace({
                             >
                               {linkAccess.url}
                             </a>
-                            <Button
-                              variant="outline"
-                              onClick={async () => {
-                                try {
-                                  await navigator.clipboard.writeText(
-                                    linkAccess.url!,
-                                  );
-                                  setNotice('Share link copied.');
-                                } catch (e) {
-                                  fail(e);
-                                }
-                              }}
-                            >
-                              <LinkIcon size={15} /> Copy share link
-                            </Button>
+                            <CopyButton
+                              label="Copy share link"
+                              value={
+                                new URL(linkAccess.url, location.origin).href
+                              }
+                            />
                           </div>
                         )}
                         {linkAccess.inherited_from && (
@@ -2078,7 +2332,9 @@ export default function Workspace({
                                 checked={!!linkExpiring}
                                 disabled={working}
                                 onCheckedChange={(checked) =>
-                                  setLinkExpiring(checked ? DEFAULT_DURATION : null)
+                                  setLinkExpiring(
+                                    checked ? DEFAULT_DURATION : null,
+                                  )
                                 }
                               />
                               Expires after
@@ -2154,7 +2410,9 @@ export default function Workspace({
                               <Button
                                 variant="outline"
                                 disabled={working}
-                                onClick={() => setLinkExpiring(DEFAULT_DURATION)}
+                                onClick={() =>
+                                  setLinkExpiring(DEFAULT_DURATION)
+                                }
                               >
                                 Change time
                               </Button>
@@ -2243,7 +2501,9 @@ export default function Workspace({
                                 grantChange.duration,
                               );
                               if (minutes)
-                                void changeExpiring(selected, grant, { minutes });
+                                void changeExpiring(selected, grant, {
+                                  minutes,
+                                });
                             }}
                           >
                             <label htmlFor={'expiring-' + grant.id}>
@@ -2422,6 +2682,40 @@ export default function Workspace({
           )}
         </SheetContent>
       </Sheet>
-    </SidebarProvider>
+    </div>
+  );
+}
+
+function EntryIcon({
+  entry,
+  large = false,
+}: {
+  entry: Entry;
+  large?: boolean;
+}) {
+  const type = entry.content_type || '';
+  const Icon =
+    entry.type === 'folder'
+      ? Folder
+      : type.startsWith('image/')
+        ? FileImage
+        : type.startsWith('video/')
+          ? FileVideo
+          : type.startsWith('audio/')
+            ? FileAudio
+            : /json|javascript|html|xml/.test(type)
+              ? FileCode2
+              : /text|pdf|document/.test(type)
+                ? FileText
+                : FileIcon;
+  return (
+    <Icon
+      className={
+        entry.type === 'folder' ? 'entry-icon folder-icon' : 'entry-icon'
+      }
+      size={large ? 48 : 22}
+      strokeWidth={large ? 1.25 : 1.75}
+      aria-hidden="true"
+    />
   );
 }

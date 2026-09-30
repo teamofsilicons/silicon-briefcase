@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Hourglass, Timer } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
@@ -173,8 +174,10 @@ export function DurationPicker({
       </div>
       <div className="duration-presets">
         {PRESETS.map((preset) => (
-          <button
+          <Button
             key={preset.label}
+            variant="outline"
+            size="sm"
             type="button"
             disabled={disabled}
             aria-pressed={
@@ -184,7 +187,7 @@ export function DurationPicker({
             onClick={() => onChange(preset.value)}
           >
             {preset.label}
-          </button>
+          </Button>
         ))}
       </div>
       {!valid && (

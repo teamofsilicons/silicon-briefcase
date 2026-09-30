@@ -119,3 +119,37 @@ cargo test --locked --manifest-path clients/rust/Cargo.toml -p briefcase-web
 
 Run from the repository root. Tests cover parent binding, production/test
 isolation, expiry, malformed selectors, and independent test logout.
+
+
+## Interface system
+
+Use [UIArc](https://uiarc.dev/) wherever a suitable free component exists. Install
+from the `@uiarc` registry configured in `components.json`, read its component
+Markdown, and compose Briefcase-specific layouts from those components. Registry
+source and integration notes are in `registry/README.md`; shared compatibility
+adapters live in `components/ui`.
+
+Brand actions use `#1F5FB8`. Semantic tokens in `app/globals.css` define the light
+and dark themes, with Inter for controls and Geist for display typography. Keep
+keyboard feedback, reduced-motion behavior, and the same hierarchy across files,
+sharing, organisation settings, and entry screens.
+
+## Local interface review
+
+For disposable synthetic data with no production connection, run from the repo
+root:
+
+```sh
+node scripts/preview-gateway.mjs --demo
+```
+
+Then run the frontend as described above. The gateway binds only to loopback on
+port 4318 and displays the `studio-demo` workspace. Its records reset on restart;
+this does not test real IAM or storage providers. An optional
+`BRIEFCASE_BROWSER_PROXY_TARGET` overrides the development gateway target.
+
+UI sorting regression checks:
+
+```sh
+node --test tests/file-view.test.mjs
+```

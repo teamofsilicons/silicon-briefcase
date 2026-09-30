@@ -2,6 +2,7 @@
 import { useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FlaskConical, ChevronDown, ChevronUp } from 'lucide-react';
 import { api, enterTestingEnvironment, type BrowserSession } from '@/lib/api';
 
 export default function TestSignIn() {
@@ -57,7 +58,13 @@ export default function TestSignIn() {
           operation.current = '';
         }}
       >
+        <FlaskConical size={15} aria-hidden="true" />
         {expanded ? 'Close testing sign-in' : 'Sign in to a test environment'}
+        {expanded ? (
+          <ChevronUp size={14} aria-hidden="true" />
+        ) : (
+          <ChevronDown size={14} aria-hidden="true" />
+        )}
       </Button>
       {expanded && (
         <form onSubmit={submit} className="test-sign-in-form">
@@ -99,7 +106,7 @@ export default function TestSignIn() {
               {error}
             </p>
           )}
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy} loading={busy}>
             {busy ? 'Opening test environment…' : 'Enter test environment'}
           </Button>
         </form>

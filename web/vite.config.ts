@@ -8,9 +8,11 @@ const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   '00000000-0000-4000-8000-000000000000';
 
 const { d1, r2 } = hostingConfig;
+const browserGateway =
+  process.env.BRIEFCASE_BROWSER_PROXY_TARGET || 'http://127.0.0.1:4318';
 
 const browserProxy: ProxyOptions = {
-  target: 'http://127.0.0.1:4318',
+  target: browserGateway,
   changeOrigin: false,
   configure(proxy) {
     proxy.on('proxyReq', (outgoing, incoming) => {
@@ -67,7 +69,7 @@ export default defineConfig(async () => {
       proxy: {
         '/browser': browserProxy,
         '/auth/callback': {
-          target: 'http://127.0.0.1:4318',
+          target: browserGateway,
           changeOrigin: false,
         },
       },

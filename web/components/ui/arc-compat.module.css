@@ -1,0 +1,35 @@
+/* Layout-only compatibility for existing Briefcase component call sites. */
+.icon {
+  aspect-ratio: 1;
+  padding-inline: 0;
+  flex: none;
+}
+.icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+.link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+}
+.header {
+  display: grid;
+  gap: var(--space-2);
+}
+.media {
+  display: flex;
+  align-items: center;
+}
+.inset {
+  padding-inline-start: var(--space-5);
+}
+.noClose > div:first-child > button {
+  display: none;
+}

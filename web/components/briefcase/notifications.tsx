@@ -91,7 +91,9 @@ export default function Notifications({
         }}
       >
         <Bell size={19} />
-        {inbox.unread_count > 0 && <span>{inbox.unread_count}</span>}
+        {inbox.unread_count > 0 && (
+          <span className="notification-count">{inbox.unread_count}</span>
+        )}
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent className="details-sheet data-[side=right]:sm:max-w-xl">
