@@ -1,4 +1,5 @@
 'use client';
+import { requestId } from '@/lib/request-id';
 import {
   useCallback,
   useEffect,
@@ -483,7 +484,7 @@ export default function Workspace({
       kind,
       entry,
       value: kind === 'rename' ? entry?.name || '' : '',
-      operation: crypto.randomUUID(),
+      operation: requestId(),
       parent: kind === 'folder' ? path : undefined,
       rootType: kind === 'folder' && !path ? 'private' : undefined,
     });
@@ -580,7 +581,7 @@ export default function Workspace({
     const cycle = entry.id + ':' + entry.deleted_at;
     let operation = binRestoreIntents.current.get(cycle);
     if (!operation) {
-      operation = crypto.randomUUID();
+      operation = requestId();
       binRestoreIntents.current.set(cycle, operation);
     }
     setWorking(true);
@@ -601,7 +602,7 @@ export default function Workspace({
       uploadIntent.current = {
         file,
         parent: path,
-        operation: crypto.randomUUID(),
+        operation: requestId(),
         selfDestruct,
       };
     const intent = uploadIntent.current;
@@ -682,7 +683,7 @@ export default function Workspace({
       linkIntent.current = {
         id: entry.id,
         action,
-        operation: crypto.randomUUID(),
+        operation: requestId(),
       };
     setWorking(true);
     setDetailError('');
@@ -729,7 +730,7 @@ export default function Workspace({
           ...('minutes' in change
             ? { expires_in_minutes: change.minutes }
             : { permanent: true }),
-          operation_id: crypto.randomUUID(),
+          operation_id: requestId(),
         },
       );
       // Made permanent, a share can fold into the recipient's existing grant.
@@ -2227,7 +2228,7 @@ export default function Workspace({
                                     let intent =
                                       versionIntents.current.get(key);
                                     if (!intent) {
-                                      intent = crypto.randomUUID();
+                                      intent = requestId();
                                       versionIntents.current.set(key, intent);
                                     }
                                     return intent;
@@ -2583,7 +2584,7 @@ export default function Workspace({
                                     '/invitations/' +
                                     grant.id,
                                   'DELETE',
-                                  { operation_id: crypto.randomUUID() },
+                                  { operation_id: requestId() },
                                 );
                                 setGrants((v) =>
                                   v.filter((g) => g.id !== grant.id),

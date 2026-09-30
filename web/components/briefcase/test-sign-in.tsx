@@ -1,4 +1,5 @@
 'use client';
+import { requestId } from '@/lib/request-id';
 import { useRef, useState, type SubmitEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,7 +20,7 @@ export default function TestSignIn() {
   }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!operation.current) operation.current = crypto.randomUUID();
+    if (!operation.current) operation.current = requestId();
     setBusy(true);
     setError('');
     try {

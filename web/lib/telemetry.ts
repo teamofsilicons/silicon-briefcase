@@ -1,3 +1,4 @@
+import { requestId } from './request-id.ts';
 import {
   createSpaceStationWeb,
   type SpaceStationWeb,
@@ -72,7 +73,7 @@ export function safeBrowserEvent(
   const data = raw.data || {};
   const status = number(data.status, 599);
   return {
-    id: uuid(raw.id) || crypto.randomUUID(),
+    id: uuid(raw.id) || requestId(),
     source: 'web',
     operation: `web_${type}`,
     stage:

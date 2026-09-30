@@ -1,4 +1,5 @@
 'use client';
+import { requestId } from '@/lib/request-id';
 import { useRef, useState } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,7 @@ export default function TestingEnvironments({
   const operation = useRef('');
   if (session.testing) return null;
   async function enter() {
-    operation.current ||= crypto.randomUUID();
+    operation.current ||= requestId();
     setBusy(true);
     setError('');
     try {

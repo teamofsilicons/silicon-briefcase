@@ -148,6 +148,11 @@ port 4318 and displays the `studio-demo` workspace. Its records reset on restart
 this does not test real IAM or storage providers. An optional
 `BRIEFCASE_BROWSER_PROXY_TARGET` overrides the development gateway target.
 
+To review the demo from another device on the same local network, run
+`npm run dev -- --hostname 0.0.0.0 --port 4317` from `web` and open
+`http://<this-computer-LAN-IP>:4317/`. Keep the synthetic gateway on loopback;
+the frontend proxies its requests. The computer must remain running and connected.
+
 UI sorting regression checks:
 
 ```sh

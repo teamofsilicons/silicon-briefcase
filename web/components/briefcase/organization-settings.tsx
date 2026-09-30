@@ -1,4 +1,5 @@
 'use client';
+import { requestId } from '@/lib/request-id';
 import { TelemetryPreference } from './telemetry';
 import { useRef, useState, type SubmitEvent } from 'react';
 import { Settings, RefreshCw, CheckCircle2 } from 'lucide-react';
@@ -114,7 +115,7 @@ export default function OrganizationSettings({
     if (!intent.current)
       intent.current = {
         configuration: { ...configuration },
-        operation_id: crypto.randomUUID(),
+        operation_id: requestId(),
       };
     setOperation(intent.current.operation_id);
     setBusy(true);
