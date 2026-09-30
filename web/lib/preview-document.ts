@@ -97,12 +97,13 @@ th{position:sticky;top:0;background:light-dark(#edf1f7,#28313e)}.row-number{min-
 .hljs-deletion{color:light-dark(#a62c3a,#f6a1aa)}.hljs-emphasis{font-style:italic}.hljs-strong{font-weight:bold}
 `;
 
-// Hash the exact static styles above at development time. The regression test
-// verifies this value whenever the CSS changes; LAN HTTP needs no SubtleCrypto.
-const stylesSha256 = 'Wc5ap/pf9u2dDhtiGONA8q7ouDq8yb1tM01bXa2gQ5E=';
-
 export async function previewDocument(body: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(styles),
+  );
+  const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
   // Only fixed application CSS is allowed. No scripts, links, forms, embeds,
   // fonts or network requests, even if a parser regresses its escaping.
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'sha256-${stylesSha256}'; base-uri 'none'; form-action 'none';"><meta name="referrer" content="no-referrer"><style>${styles}</style></head><body>${body}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'sha256-${hash}'; base-uri 'none'; form-action 'none';"><meta name="referrer" content="no-referrer"><style>${styles}</style></head><body>${body}</body></html>`;
 }

@@ -2,26 +2,10 @@
 /* eslint-disable jsx-a11y/media-has-caption -- User-uploaded media has no supplied captions; do not fabricate a caption track. */
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import {
-  File,
-  Folder,
-  Download,
-  ArrowRight,
-  BriefcaseBusiness,
-  ChevronRight,
-  Link2,
-  LoaderCircle,
-  FileQuestion,
-  ArrowUpRight,
-  Music2,
-  RefreshCw,
-} from 'lucide-react';
+import Link from 'next/link';
+import { File, Folder, Download, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/registry/components/badge/badge';
-import { EmptyState } from '@/registry/components/empty-state/empty-state';
-import { Skeleton } from '@/registry/components/skeleton/skeleton';
-import { AppearanceToggle } from './appearance';
-import { ApiError, bytes } from '@/lib/api';
+import { bytes } from '@/lib/api';
 import { readTextPreview } from '@/lib/text-preview';
 import { textFormat } from '@/lib/preview-document';
 import { richPreview } from '@/lib/rich-preview';
@@ -50,13 +34,6 @@ export default function PublicEntryView({
     [error, setError] = useState(''),
     [loading, setLoading] = useState(true);
   const [org, setOrg] = useState('');
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [pageError, setPageError] = useState('');
-  const [notFound, setNotFound] = useState(false);
-  const [linkAttempt, setLinkAttempt] = useState(0);
-  const [contentAttempt, setContentAttempt] = useState(0);
-  const [contentLoading, setContentLoading] = useState(true);
-  const [contentError, setContentError] = useState('');
   const [preview, setPreview] = useState<{
     document: string;
     note: string;
@@ -99,11 +76,10 @@ export default function PublicEntryView({
           onSignIn();
           throw new Error('Opening workspace…');
         }
-        throw new ApiError(
+        throw new Error(
           response.status === 404
             ? 'File not found.'
             : 'This link could not be opened. Try again.',
-          response.status,
         );
       }
       return response.json() as Promise<T>;
@@ -115,52 +91,27 @@ export default function PublicEntryView({
     const load = async () => {
       try {
         const current = target();
-        if (!current?.path) throw new ApiError('File not found.', 404);
+        if (!current?.path) throw new Error('File not found.');
         setOrg(current.org);
         const item = await read<PublicEntry>(
           endpoint(current.path),
           abort.signal,
         );
-        if (!abort.signal.aborted) setEntry(item);
-      } catch (e) {
-        if (!abort.signal.aborted) {
-          setNotFound(e instanceof ApiError && e.status === 404);
-          setError(
-            e instanceof ApiError
-              ? e.message
-              : 'This link could not be opened. Try again.',
-          );
-        }
-      } finally {
-        if (!abort.signal.aborted) setLoading(false);
-      }
-    };
-    void load();
-    return () => abort.abort();
-  }, [read, linkAttempt]);
-  useEffect(() => {
-    if (!entry) return;
-    const abort = new AbortController();
-    const loadContent = async () => {
-      setContentLoading(true);
-      setContentError('');
-      try {
-        if (entry.entry_type === 'folder') {
+        setEntry(item);
+        if (item.entry_type === 'folder') {
           const page = await read<Page>(
-            endpoint(entry.path, 'contents'),
+            endpoint(current.path, 'contents'),
             abort.signal,
           );
-          if (!abort.signal.aborted) {
-            setChildren(page.items);
-            setCursor(page.next_cursor);
-          }
+          setChildren(page.items);
+          setCursor(page.next_cursor);
         } else {
-          const format = textFormat({ ...entry, render: null });
+          const format = textFormat({ ...item, render: null });
           if (format) {
             const excerpt = await readTextPreview(
-              endpoint(entry.path, 'inline'),
+              endpoint(item.path, 'inline'),
               abort.signal,
-              entry.size === 0,
+              item.size === 0,
               'omit',
             );
             const rendered = await richPreview(
@@ -172,392 +123,138 @@ export default function PublicEntryView({
               setPreview({ ...rendered, truncated: excerpt.truncated });
           }
         }
-      } catch {
+      } catch (e) {
         if (!abort.signal.aborted)
-          setContentError(
-            entry.entry_type === 'folder'
-              ? 'Folder contents could not be loaded. Try again.'
-              : 'The preview could not be loaded. Try again, or download the original file.',
-          );
+          setError(e instanceof Error ? e.message : 'File not found.');
       } finally {
-        if (!abort.signal.aborted) setContentLoading(false);
+        if (!abort.signal.aborted) setLoading(false);
       }
     };
-    void loadContent();
+    void load();
     return () => abort.abort();
-  }, [entry, read, contentAttempt]);
-  function retryContent() {
-    setContentError('');
-    setContentLoading(true);
-    setContentAttempt((attempt) => attempt + 1);
-  }
+  }, [read]);
   const source = entry ? endpoint(entry.path, 'inline') : '';
   return (
-    <div className="bc-entry-page bc-share-page">
+    <main className="public-share">
       {testQuery() && (
         <aside className="testing-view-banner">
           Testing environment · Shared sandbox link
         </aside>
       )}
-      <header className="bc-entry-header">
-        {/* Full navigation clears a shared-link context. */}
-        {/* eslint-disable-next-line next/no-html-link-for-pages */}
-        <a className="bc-entry-brand" href="/" aria-label="Briefcase home">
-          <span className="bc-product-mark">
-            <BriefcaseBusiness size={20} aria-hidden="true" />
-          </span>
-          Briefcase
-        </a>
-        <div className="bc-entry-header-actions">
-          <AppearanceToggle />
-          <Button variant="outline" onClick={onSignIn}>
-            {authenticated ? 'Open workspace' : 'Sign in'}{' '}
-            <ArrowRight size={15} aria-hidden="true" />
-          </Button>
-        </div>
+      <header>
+        <Link href="/">Silicon Briefcase</Link>
+        <Button variant="outline" onClick={onSignIn}>
+          {authenticated ? 'Open workspace' : 'Sign in'}{' '}
+          <ArrowRight size={16} />
+        </Button>
       </header>
-      <main className="bc-share-main">
-        {loading ? (
-          <div className="bc-share-status" aria-busy="true">
-            <LoaderCircle size={25} className="bc-spin" aria-hidden="true" />
-            <output>Opening shared link…</output>
-          </div>
-        ) : error ? (
-          <div className="bc-share-status bc-share-error" role="alert">
-            <span className="bc-entry-heading-icon">
-              <FileQuestion size={27} aria-hidden="true" />
-            </span>
-            <h1>
-              {notFound ? 'File not found' : 'This link could not be opened'}
-            </h1>
-            <p>
-              {notFound
-                ? 'If this was shared with your account, sign in to open it.'
-                : 'Check your connection and try opening this link again.'}
+      {loading ? (
+        <output>Opening shared link…</output>
+      ) : error ? (
+        <div role="alert">
+          <h1>{error}</h1>
+          <p>Sign in if this entry was shared with your account.</p>
+        </div>
+      ) : (
+        entry && (
+          <>
+            <p className="detail-hint">
+              Shared from {org} · Anyone with this link can view and download
             </p>
-            {notFound ? (
-              <Button onClick={onSignIn}>
-                {authenticated ? 'Open workspace' : 'Continue to sign in'}{' '}
-                <ArrowRight size={16} aria-hidden="true" />
-              </Button>
-            ) : (
-              <Button
-                onClick={() => {
-                  setLoading(true);
-                  setError('');
-                  setNotFound(false);
-                  setLinkAttempt((attempt) => attempt + 1);
-                }}
-              >
-                <RefreshCw size={16} aria-hidden="true" /> Retry opening link
-              </Button>
-            )}
-          </div>
-        ) : (
-          entry && (
-            <>
-              <div className="bc-share-context">
-                <Link2 size={14} aria-hidden="true" />
-                <span>
-                  Shared from <strong>{org}</strong>
-                </span>
-                <Badge className="bc-share-access" tone="neutral" size="sm">
-                  View & download
-                </Badge>
-              </div>
-              <section
-                className="bc-share-card"
-                aria-labelledby="shared-entry-title"
-              >
-                <header className="bc-share-heading">
-                  <span
-                    className={
-                      'bc-share-entry-icon' +
-                      (entry.entry_type === 'folder' ? ' is-folder' : '')
+            <h1>{entry.name}</h1>
+            <p>
+              {entry.entry_type === 'folder'
+                ? 'Shared folder'
+                : bytes(entry.size)}
+            </p>
+            <a
+              className="download-link"
+              href={endpoint(entry.path, 'attachment')}
+            >
+              <Download size={16} />
+              Download{entry.entry_type === 'folder' ? ' .tar.zst' : ''}
+            </a>
+            {entry.entry_type === 'folder' ? (
+              <div className="public-files">
+                {children.map((child) => (
+                  <a
+                    key={child.id}
+                    href={
+                      fileLocation(org, child.path) +
+                      (testQuery() ? '?' + testQuery() : '')
                     }
                   >
-                    {entry.entry_type === 'folder' ? (
-                      <Folder size={27} aria-hidden="true" />
+                    {child.entry_type === 'folder' ? (
+                      <Folder size={20} />
                     ) : (
-                      <File size={27} aria-hidden="true" />
+                      <File size={20} />
                     )}
-                  </span>
-                  <div className="bc-share-entry-name">
-                    <h1 id="shared-entry-title">{entry.name}</h1>
-                    <p>
-                      {entry.entry_type === 'folder'
-                        ? 'Shared folder'
-                        : bytes(entry.size)}
-                      <span>Anyone with this link can view</span>
-                    </p>
-                  </div>
+                    <span>{child.name}</span>
+                    <small>{bytes(child.size)}</small>
+                  </a>
+                ))}
+                {!children.length && <p>This folder is empty.</p>}
+                {cursor && (
                   <Button
-                    className="bc-share-download"
-                    nativeButton={false}
-                    render={
-                      <a
-                        href={endpoint(entry.path, 'attachment')}
-                        aria-label={
-                          entry.entry_type === 'folder'
-                            ? 'Download folder'
-                            : 'Download file'
-                        }
-                      />
-                    }
+                    disabled={loading}
+                    onClick={async () => {
+                      setLoading(true);
+                      try {
+                        const page = await read<Page>(
+                          endpoint(entry.path, 'contents', cursor),
+                        );
+                        setChildren((v) => [...v, ...page.items]);
+                        setCursor(page.next_cursor);
+                      } catch (e) {
+                        setError(
+                          e instanceof Error
+                            ? e.message
+                            : 'Unable to load more.',
+                        );
+                      } finally {
+                        setLoading(false);
+                      }
+                    }}
                   >
-                    <Download size={16} aria-hidden="true" />
-                    {entry.entry_type === 'folder'
-                      ? 'Download folder'
-                      : 'Download'}
+                    More files
                   </Button>
-                </header>
-                {entry.entry_type === 'folder' ? (
-                  <div className="bc-share-files">
-                    {contentLoading ? (
-                      <div className="bc-share-content-loading">
-                        <Skeleton lines={4} label="Loading shared files" />
-                      </div>
-                    ) : contentError ? (
-                      <div className="bc-share-content-error">
-                        <p role="alert">{contentError}</p>
-                        <Button variant="outline" onClick={retryContent}>
-                          <RefreshCw size={16} aria-hidden="true" /> Retry
-                          loading files
-                        </Button>
-                      </div>
-                    ) : (
-                      <>
-                        <div
-                          className="bc-share-list-header"
-                          aria-hidden="true"
-                        >
-                          <span>Name</span>
-                          <span>Type</span>
-                          <span>Size</span>
-                          <span />
-                        </div>
-                        <ul aria-label={`Files in ${entry.name}`}>
-                          {children.map((child) => (
-                            <li key={child.id}>
-                              <a
-                                href={
-                                  fileLocation(org, child.path) +
-                                  (testQuery() ? '?' + testQuery() : '')
-                                }
-                              >
-                                <span className="bc-share-child-name">
-                                  <span
-                                    className={
-                                      'bc-share-child-icon' +
-                                      (child.entry_type === 'folder'
-                                        ? ' is-folder'
-                                        : '')
-                                    }
-                                  >
-                                    {child.entry_type === 'folder' ? (
-                                      <Folder size={19} aria-hidden="true" />
-                                    ) : (
-                                      <File size={19} aria-hidden="true" />
-                                    )}
-                                  </span>
-                                  <span>{child.name}</span>
-                                </span>
-                                <span className="bc-share-child-type">
-                                  {child.entry_type === 'folder'
-                                    ? 'Folder'
-                                    : child.name.includes('.')
-                                      ? child.name
-                                          .split('.')
-                                          .at(-1)
-                                          ?.toLowerCase() + ' file'
-                                      : 'File'}
-                                </span>
-                                <span className="bc-share-child-size">
-                                  {child.entry_type === 'folder'
-                                    ? 'Folder'
-                                    : bytes(child.size)}
-                                </span>
-                                <ChevronRight size={15} aria-hidden="true" />
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                        {!children.length && (
-                          <EmptyState
-                            className="bc-share-empty"
-                            icon={<Folder size={26} />}
-                            title="This folder is empty"
-                            description="Files added here will appear in this shared space."
-                          />
-                        )}
-                        {pageError && (
-                          <p className="bc-entry-error" role="alert">
-                            {pageError}
-                          </p>
-                        )}
-                        {cursor && (
-                          <div className="bc-share-pagination">
-                            <span>{children.length} items shown</span>
-                            <Button
-                              variant="outline"
-                              disabled={loadingMore}
-                              onClick={async () => {
-                                setLoadingMore(true);
-                                setPageError('');
-                                try {
-                                  const page = await read<Page>(
-                                    endpoint(entry.path, 'contents', cursor),
-                                  );
-                                  setChildren((v) => [...v, ...page.items]);
-                                  setCursor(page.next_cursor);
-                                } catch (e) {
-                                  setPageError(
-                                    e instanceof Error
-                                      ? e.message
-                                      : 'Unable to load more. Try again.',
-                                  );
-                                } finally {
-                                  setLoadingMore(false);
-                                }
-                              }}
-                            >
-                              {loadingMore ? (
-                                <LoaderCircle
-                                  size={15}
-                                  className="bc-spin"
-                                  aria-hidden="true"
-                                />
-                              ) : null}
-                              {loadingMore ? 'Loading…' : 'Load more files'}
-                            </Button>
-                          </div>
-                        )}
-                        {entry.entry_type === 'folder' && (
-                          <p className="bc-share-format-note">
-                            Folder downloads include the shared contents as a
-                            .tar.zst archive.
-                          </p>
-                        )}
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <div className="bc-share-preview-area">
-                    {contentLoading ? (
-                      <div className="bc-share-content-loading">
-                        <Skeleton lines={5} label="Loading file preview" />
-                      </div>
-                    ) : contentError ? (
-                      <EmptyState
-                        className="bc-share-empty"
-                        icon={<FileQuestion size={26} />}
-                        title="Preview could not be loaded"
-                        description={contentError}
-                        action={
-                          <Button variant="outline" onClick={retryContent}>
-                            <RefreshCw size={16} aria-hidden="true" /> Retry
-                            preview
-                          </Button>
-                        }
-                      />
-                    ) : entry.content_type?.startsWith('image/') ? (
-                      <img
-                        key={contentAttempt}
-                        className="bc-share-preview"
-                        src={source}
-                        alt={entry.name}
-                        onError={() =>
-                          setContentError(
-                            'Try again, or download the original file to open it.',
-                          )
-                        }
-                      />
-                    ) : entry.content_type?.startsWith('video/') ? (
-                      <video
-                        key={contentAttempt}
-                        className="bc-share-preview"
-                        controls
-                        src={source}
-                        aria-label={entry.name}
-                        onError={() =>
-                          setContentError(
-                            'Try again, or download the original file to play it.',
-                          )
-                        }
-                      />
-                    ) : entry.content_type?.startsWith('audio/') ? (
-                      <div className="bc-share-audio">
-                        <Music2 size={36} aria-hidden="true" />
-                        <audio
-                          key={contentAttempt}
-                          controls
-                          src={source}
-                          aria-label={entry.name}
-                          onError={() =>
-                            setContentError(
-                              'Try again, or download the original file to play it.',
-                            )
-                          }
-                        />
-                      </div>
-                    ) : preview ? (
-                      <div className="bc-share-text-preview">
-                        {preview.truncated && (
-                          <p className="bc-share-preview-note">
-                            Showing the first 1 MiB. Download for the complete
-                            contents.
-                          </p>
-                        )}
-                        {preview.note && (
-                          <p className="bc-share-preview-note">
-                            {preview.note}
-                          </p>
-                        )}
-                        <iframe
-                          className="bc-share-preview"
-                          title={entry.name}
-                          sandbox=""
-                          referrerPolicy="no-referrer"
-                          srcDoc={preview.document}
-                        />
-                      </div>
-                    ) : entry.content_type === 'application/pdf' ? (
-                      <iframe
-                        className="bc-share-preview"
-                        title={entry.name}
-                        sandbox=""
-                        src={source}
-                      />
-                    ) : (
-                      <EmptyState
-                        className="bc-share-empty"
-                        icon={<File size={26} />}
-                        title="No preview available"
-                        description="Download this file to open it in its original format."
-                      />
-                    )}
-                  </div>
                 )}
-              </section>
-              <div className="bc-share-bottom-note">
-                <BriefcaseBusiness size={15} aria-hidden="true" />
-                <span>A little less searching. A little more together.</span>
-                <a
-                  href="https://docs.briefcase.teamofsilicons.com/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  About Briefcase <ArrowUpRight size={13} aria-hidden="true" />
-                </a>
               </div>
-            </>
-          )
-        )}
-      </main>
-      <footer className="bc-entry-footer">
-        <span>Briefcase by Team of Silicons</span>
-        <span>Made for people & agents</span>
-      </footer>
-    </div>
+            ) : entry.content_type?.startsWith('image/') ? (
+              <img className="public-preview" src={source} alt={entry.name} />
+            ) : entry.content_type?.startsWith('video/') ? (
+              <video className="public-preview" controls src={source} />
+            ) : entry.content_type?.startsWith('audio/') ? (
+              <audio controls src={source} />
+            ) : preview ? (
+              <div className="text-preview">
+                {preview.truncated && (
+                  <p>
+                    Showing the first 1 MiB. Download for the complete contents.
+                  </p>
+                )}
+                {preview.note && <p>{preview.note}</p>}
+                <iframe
+                  className="public-preview"
+                  title={entry.name}
+                  sandbox=""
+                  referrerPolicy="no-referrer"
+                  srcDoc={preview.document}
+                />
+              </div>
+            ) : entry.content_type === 'application/pdf' ? (
+              <iframe
+                className="public-preview"
+                title={entry.name}
+                sandbox=""
+                src={source}
+              />
+            ) : (
+              <p>Preview unavailable for this format. Download to open it.</p>
+            )}
+          </>
+        )
+      )}
+    </main>
   );
 }

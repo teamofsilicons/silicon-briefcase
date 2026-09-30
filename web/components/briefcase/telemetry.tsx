@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useSyncExternalStore } from 'react';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   startTelemetry,
   telemetryEnabled,
@@ -15,14 +14,20 @@ export function TelemetryProvider() {
 export function TelemetryPreference() {
   const enabled = useSyncExternalStore(subscribe, telemetryEnabled, () => true);
   return (
-    <div className="bc-telemetry-preference">
-      <Checkbox
+    <label className="telemetry-preference">
+      <input
+        type="checkbox"
         checked={enabled}
-        onCheckedChange={setTelemetryEnabled}
-        label="Share usage and diagnostic events"
-        description="Applies to this browser. File contents, names, credentials and typed text are excluded."
-      />
-    </div>
+        onChange={(event) => {
+          setTelemetryEnabled(event.target.checked);
+        }}
+      />{' '}
+      Share usage and diagnostic events{' '}
+      <span>
+        Applies to this browser. File contents, names, credentials and typed
+        text are excluded.
+      </span>
+    </label>
   );
 }
 
