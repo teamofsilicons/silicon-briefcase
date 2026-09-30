@@ -21,7 +21,6 @@ import {
   MoreHorizontal,
   RefreshCw,
   X,
-  ChevronDown,
   Hourglass,
   Menu,
   LayoutGrid,
@@ -36,7 +35,8 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { CopyButton } from '@/registry/components/copy-button/copy-button';
-import { FileDropzone } from '@/registry/components/file-dropzone/file-dropzone';
+import { BenchoUploadDropzone } from '@/components/bencho/upload-dropzone';
+import { BenchoCreateMenu } from '@/components/bencho/create-menu';
 import { SearchField } from '@/registry/components/search-field/search-field';
 import {
   SortableDataTable,
@@ -45,7 +45,7 @@ import {
 import { Breadcrumb } from '@/registry/components/breadcrumb/breadcrumb';
 import { EmptyState } from '@/registry/components/empty-state/empty-state';
 import { Skeleton } from '@/registry/components/skeleton/skeleton';
-import { Progress } from '@/registry/components/progress/progress';
+import { BenchoProgressTicks } from '@/components/bencho/progress-ticks';
 import SegmentedControl from '@/registry/components/segmented-control/segmented-control';
 import { WorkspaceNavigation } from './workspace-navigation';
 import { AppearanceToggle } from './appearance';
@@ -81,7 +81,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
-import { ButtonGroup } from '@/components/ui/button-group';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -185,7 +184,7 @@ export default function Workspace({
   onChooseOrganization: () => void;
 }) {
   const [mobileNavigation, setMobileNavigation] = useState(false);
-  const [view, setView] = useState('list');
+  const [view, setView] = useState('grid');
   const [tableSort, setTableSort] = useState<SortState | null>(null);
   const [uploadDestination, setUploadDestination] = useState(false);
   const [uploadDialog, setUploadDialog] = useState(false);
@@ -284,6 +283,7 @@ export default function Workspace({
       operation: string;
       selfDestruct?: number;
     } | null>(null),
+    uploadInFlight = useRef(false),
     generation = useRef(0);
   const fail = useCallback(
     (e: unknown) => {
@@ -598,61 +598,72 @@ export default function Workspace({
     }
   }
   async function upload(file?: File, selfDestruct?: number) {
-    if (file)
-      uploadIntent.current = {
-        file,
-        parent: path,
-        operation: requestId(),
-        selfDestruct,
-      };
-    const intent = uploadIntent.current;
-    if (!intent) return;
+    if (uploadInFlight.current || (!file && !uploadIntent.current)) return;
+    uploadInFlight.current = true;
     setUploadProgress(0);
     setRetryUpload(false);
     setError('');
-    const p = new URLSearchParams({
-      parent: intent.parent,
-      name: intent.file.name,
-      content_type: intent.file.type || 'application/octet-stream',
-      operation_id: intent.operation,
-    });
-    if (intent.selfDestruct)
-      p.set('self_destruct_minutes', String(intent.selfDestruct));
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', browserUrl('/browser/upload?' + p));
-    xhr.setRequestHeader('X-Briefcase-Browser', '1');
-    xhr.setRequestHeader('X-Briefcase-Organization', session.org);
-    xhr.timeout = 1800000;
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable)
-        setUploadProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    const failed = (message: string) => {
-      setUploadProgress(null);
-      setRetryUpload(true);
-      setError(message);
-    };
-    xhr.onerror = () =>
-      failed(
-        'The upload response was lost. Retry this same upload to recover its result.',
+    try {
+      if (file)
+        uploadIntent.current = {
+          file,
+          parent: path,
+          operation: requestId(),
+          selfDestruct,
+        };
+      const intent = uploadIntent.current;
+      if (!intent) return;
+      const p = new URLSearchParams({
+        parent: intent.parent,
+        name: intent.file.name,
+        content_type: intent.file.type || 'application/octet-stream',
+        operation_id: intent.operation,
+      });
+      if (intent.selfDestruct)
+        p.set('self_destruct_minutes', String(intent.selfDestruct));
+      const result = await new Promise<{ self_destruct_at?: string }>(
+        (resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', browserUrl('/browser/upload?' + p));
+          xhr.setRequestHeader('X-Briefcase-Browser', '1');
+          xhr.setRequestHeader('X-Briefcase-Organization', session.org);
+          xhr.timeout = 1800000;
+          xhr.upload.onprogress = (e) => {
+            if (e.lengthComputable)
+              setUploadProgress(Math.round((e.loaded / e.total) * 100));
+          };
+          const failed = (message: string) => reject(new Error(message));
+          xhr.onerror = () =>
+            failed(
+              'The upload response was lost. Retry this same upload to recover its result.',
+            );
+          xhr.ontimeout = () =>
+            failed(
+              'The upload timed out. Retry this same upload to recover its result.',
+            );
+          xhr.onabort = () =>
+            failed('The upload was interrupted. Retry the same upload.');
+          xhr.onload = () => {
+            let response;
+            try {
+              response = JSON.parse(xhr.responseText);
+              if (!response || typeof response !== 'object')
+                throw new Error('Invalid upload response');
+            } catch {
+              failed(
+                'Unable to read the upload result. Retry the same upload.',
+              );
+              return;
+            }
+            if (xhr.status < 200 || xhr.status >= 300) {
+              failed(response.error?.message || 'Upload failed.');
+              return;
+            }
+            resolve(response);
+          };
+          xhr.send(intent.file);
+        },
       );
-    xhr.ontimeout = () =>
-      failed(
-        'The upload timed out. Retry this same upload to recover its result.',
-      );
-    xhr.onload = () => {
-      let result;
-      try {
-        result = JSON.parse(xhr.responseText);
-      } catch {
-        failed('Unable to read the upload result. Retry the same upload.');
-        return;
-      }
-      if (xhr.status < 200 || xhr.status >= 300) {
-        failed(result.error?.message || 'Upload failed.');
-        return;
-      }
-      setUploadProgress(null);
       uploadIntent.current = null;
       void refreshed(
         'Uploaded ' +
@@ -663,8 +674,13 @@ export default function Workspace({
             : '') +
           '.',
       );
-    };
-    xhr.send(intent.file);
+    } catch (e) {
+      setRetryUpload(uploadIntent.current !== null);
+      setError(e instanceof Error ? e.message : 'Upload failed.');
+    } finally {
+      uploadInFlight.current = false;
+      setUploadProgress(null);
+    }
   }
   async function changeLink(
     entry: Entry,
@@ -1183,110 +1199,79 @@ export default function Workspace({
                       ? 'Find the right file, wherever it lives.'
                       : path
                         ? parent?.root_type === 'private'
-                          ? 'Your space. Shared only with the people you choose.'
+                          ? 'Only you and the people you share with.'
                           : parent?.root_type === 'tag'
                             ? 'One shared space for your team’s work.'
                             : 'Files available to everyone in your organisation.'
-                        : 'Everything in its place. Ready for what’s next.'}
+                        : 'Private files, shared spaces. All in one place.'}
               </p>
             </div>
             {scope === 'files' && (
               <div className="toolbar">
-                <Button
-                  variant="outline"
-                  disabled={!canCreateFolder || working}
-                  onClick={() => edit('folder')}
-                >
-                  <Plus size={16} /> New folder
-                </Button>
-                <ButtonGroup className="upload-group">
-                  <Button
-                    disabled={
-                      scope !== 'files' ||
-                      uploadProgress !== null ||
-                      loading ||
-                      routeLoading
-                    }
-                    onClick={() =>
-                      canUpload
-                        ? (setUploadDraft(null), setUploadDialog(true))
-                        : setUploadDestination(true)
-                    }
-                  >
-                    <Upload size={16} /> Upload file
-                  </Button>
-                  {canUpload && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            size="icon"
-                            disabled={uploadProgress !== null}
-                            aria-label="More upload options"
-                          />
-                        }
-                      >
-                        <ChevronDown size={16} />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          onClick={() => {
-                            setError('');
-                            setSelfDestructUpload({
-                              file: null,
-                              duration: DEFAULT_DURATION,
-                            });
-                          }}
-                        >
-                          <Hourglass size={15} /> Self-destructing upload…
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                </ButtonGroup>
+                <BenchoCreateMenu
+                  label="Create"
+                  disabled={
+                    loading ||
+                    routeLoading ||
+                    uploadProgress !== null ||
+                    working
+                  }
+                  items={[
+                    {
+                      id: 'folder',
+                      label: 'New folder',
+                      icon: <Folder size={18} />,
+                      disabled: !canCreateFolder,
+                      onSelect: () => edit('folder'),
+                    },
+                    {
+                      id: 'upload',
+                      label: 'Upload file',
+                      icon: <Upload size={18} />,
+                      onSelect: () => {
+                        if (canUpload) {
+                          setUploadDraft(null);
+                          setUploadDialog(true);
+                        } else setUploadDestination(true);
+                      },
+                    },
+                    ...(canUpload
+                      ? [
+                          {
+                            id: 'timed-upload',
+                            label: 'Self-destructing file',
+                            icon: <Hourglass size={18} />,
+                            onSelect: () => {
+                              setError('');
+                              setSelfDestructUpload({
+                                file: null,
+                                duration: DEFAULT_DURATION,
+                              });
+                            },
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               </div>
             )}
           </div>
           {scope === 'files' && !path && !loading && roots.length > 0 && (
             <section className="space-shortcuts" aria-label="Quick access">
-              {[
-                {
-                  label: 'My files',
-                  description: 'A space of your own',
-                  icon: LockKeyhole,
-                  target: 'private/' + session.actor.public_id,
-                },
-                {
-                  label: 'Public files',
-                  description: 'Open to your organisation',
-                  icon: Globe,
-                  target: 'public',
-                },
-                ...(roots.find((root) => root.root_type === 'tag')
-                  ? [
-                      {
-                        label: 'Team spaces',
-                        description: 'Made for working together',
-                        icon: Tags,
-                        target: roots.find((root) => root.root_type === 'tag')!
-                          .path,
-                      },
-                    ]
-                  : []),
-              ].map((space) => (
-                <button
-                  key={space.label}
-                  className="space-shortcut"
-                  onClick={() => navigate(space.target)}
-                >
-                  <space.icon size={22} strokeWidth={1.75} aria-hidden="true" />
-                  <span>
-                    <strong>{space.label}</strong>
-                    <small>{space.description}</small>
-                  </span>
-                  <ArrowRight size={18} aria-hidden="true" />
-                </button>
-              ))}
+              <Button
+                variant="ghost"
+                className="space-shortcut"
+                onClick={() => navigate('private/' + session.actor.public_id)}
+              >
+                <LockKeyhole size={16} aria-hidden="true" /> My files
+              </Button>
+              <Button
+                variant="ghost"
+                className="space-shortcut"
+                onClick={() => navigate('public')}
+              >
+                <Globe size={16} aria-hidden="true" /> Public files
+              </Button>
             </section>
           )}
           {advanced && scope === 'files' && (
@@ -1333,7 +1318,11 @@ export default function Workspace({
             <div role="alert" className="error-box">
               {error}
               {retryUpload && (
-                <Button variant="outline" onClick={() => void upload()}>
+                <Button
+                  variant="outline"
+                  disabled={uploadProgress !== null}
+                  onClick={() => void upload()}
+                >
                   Retry same upload
                 </Button>
               )}
@@ -1349,14 +1338,13 @@ export default function Workspace({
           )}
           {uploadProgress !== null && (
             <output className="upload-status">
-              <Progress
+              <BenchoProgressTicks
                 label={
                   uploadProgress === 100
                     ? 'Storing your file…'
                     : 'Uploading your file'
                 }
                 value={uploadProgress}
-                showValue
               />
             </output>
           )}
@@ -1553,6 +1541,7 @@ export default function Workspace({
                   </Button>
                 ) : canUpload ? (
                   <Button
+                    disabled={uploadProgress !== null}
                     onClick={() => (
                       setUploadDraft(null),
                       setUploadDialog(true)
@@ -1603,26 +1592,22 @@ export default function Workspace({
               becomes a new version.
             </DialogDescription>
           </DialogHeader>
-          <FileDropzone
-            label="Choose a file"
-            description="Drop a file here or browse your device"
-            multiple={false}
-            maxFiles={1}
-            maxSize={5 * 1024 ** 4}
-            onFilesChange={(files) =>
-              setUploadDraft(
-                files.find((file) => file.size <= 5 * 1024 ** 4) ?? null,
-              )
-            }
+          <BenchoUploadDropzone
+            value={uploadDraft}
+            onChange={setUploadDraft}
+            disabled={uploadProgress !== null}
+            label="Drop a file here"
+            description="Or choose one from your device."
           />
           <div className="upload-dialog-footer">
             <Button variant="outline" onClick={() => setUploadDialog(false)}>
               Cancel
             </Button>
             <Button
-              disabled={!uploadDraft || !canUpload}
+              disabled={!uploadDraft || !canUpload || uploadProgress !== null}
               onClick={() => {
-                if (!uploadDraft) return;
+                if (!uploadDraft || !canUpload || uploadInFlight.current)
+                  return;
                 setUploadDialog(false);
                 void upload(uploadDraft);
               }}
@@ -1657,7 +1642,7 @@ export default function Workspace({
                     setUploadDestination(false);
                     navigate(root.path);
                     setNotice(
-                      'Ready to upload. Choose Upload file to add a file to this folder.',
+                      'Ready to upload. Choose Create → Upload file to add a file to this folder.',
                     );
                   }}
                 >
@@ -1933,27 +1918,25 @@ export default function Workspace({
               onSubmit={(e) => {
                 e.preventDefault();
                 const minutes = durationMinutes(selfDestructUpload.duration);
-                if (!selfDestructUpload.file || !minutes) return;
+                if (
+                  !selfDestructUpload.file ||
+                  !minutes ||
+                  !canUpload ||
+                  uploadInFlight.current
+                )
+                  return;
                 setSelfDestructUpload(null);
                 void upload(selfDestructUpload.file, minutes);
               }}
             >
-              <FileDropzone
-                label="Choose a file"
-                description="Drop a file here or browse your device"
-                multiple={false}
-                maxFiles={1}
-                maxSize={5 * 1024 ** 4}
-                onFilesChange={(files) =>
+              <BenchoUploadDropzone
+                value={selfDestructUpload.file}
+                disabled={uploadProgress !== null}
+                label="Drop a file here"
+                description="Choose the file you want to share temporarily."
+                onChange={(file) =>
                   setSelfDestructUpload((value) =>
-                    value
-                      ? {
-                          ...value,
-                          file:
-                            files.find((file) => file.size <= 5 * 1024 ** 4) ??
-                            null,
-                        }
-                      : null,
+                    value ? { ...value, file } : null,
                   )
                 }
               />
@@ -1982,6 +1965,8 @@ export default function Workspace({
                 className="primary-action"
                 disabled={
                   !selfDestructUpload.file ||
+                  !canUpload ||
+                  uploadProgress !== null ||
                   durationMinutes(selfDestructUpload.duration) === null ||
                   selfDestructClash
                 }

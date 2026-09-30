@@ -218,13 +218,6 @@ export default function Home() {
       <main className="bc-entry-main">
         <section className="bc-entry-card" aria-labelledby="signin-title">
           <div className="bc-entry-heading">
-            <span className="bc-entry-heading-icon" aria-hidden="true">
-              {session ? (
-                <Building2 size={23} />
-              ) : (
-                <BriefcaseBusiness size={23} />
-              )}
-            </span>
             <h1 id="signin-title">
               {session ? 'Choose your workspace' : 'Open your Briefcase'}
             </h1>
@@ -307,7 +300,7 @@ export default function Home() {
                       aria-hidden="true"
                     />
                   ) : null}
-                  {busy ? 'Continuing…' : 'Review workspace access in IAM'}
+                  {busy ? 'Continuing…' : 'Review workspace access'}
                   <ArrowUpRight size={16} aria-hidden="true" />
                 </Button>
               </form>

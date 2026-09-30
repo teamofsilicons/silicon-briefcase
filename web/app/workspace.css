@@ -7,7 +7,7 @@
   position: sticky;
   top: 0;
   height: 100dvh;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--border-subtle);
   background: var(--background);
 }
 .navigation-content {
@@ -29,7 +29,9 @@
   min-height: 68px !important;
   padding: 12px !important;
   text-align: left;
-  border-radius: var(--radius-control);
+  border-radius: 22px !important;
+  border-color: transparent !important;
+  background: var(--surface-muted) !important;
 }
 .workspace-switcher > span {
   width: 100%;
@@ -56,9 +58,9 @@
   height: 32px;
   width: 32px;
   flex: none;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 10px;
-  background: var(--surface-muted);
+  background: var(--surface-raised);
   font-weight: 500;
 }
 .navigation-scroll {
@@ -90,14 +92,14 @@
   justify-content: flex-start !important;
   padding-inline: 12px !important;
   min-height: 44px;
-  border-radius: 12px !important;
+  border-radius: 999px !important;
 }
 .nav-link > span {
   justify-content: flex-start;
 }
 .nav-link[aria-current='page'] {
   color: var(--accent) !important;
-  background: var(--accent-subtle) !important;
+  background: var(--surface-muted) !important;
 }
 .nav-link span {
   overflow: hidden;
@@ -177,7 +179,7 @@
   align-items: center;
   gap: 16px;
   padding: 16px 40px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid transparent;
 }
 .top-context {
   color: var(--text-secondary);
@@ -194,6 +196,11 @@
 .search-box > div {
   flex: 1;
   min-width: 0;
+}
+.search-box > div > div {
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--surface-muted);
 }
 .search-box label {
   position: absolute;
@@ -256,23 +263,26 @@
   gap: 0;
 }
 .space-shortcuts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin: 0 0 40px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 32px;
 }
-.space-shortcut {
+.space-shortcut[data-slot='button'] {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   min-width: 0;
-  padding: 24px 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
+  padding: 10px 16px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-muted);
   color: var(--foreground);
   text-align: left;
-  transition: background-color var(--duration-fast);
+  transition:
+    background-color 160ms ease,
+    transform 220ms var(--ease-standard);
 }
 .space-shortcut > svg {
   color: var(--text-secondary);
@@ -294,9 +304,12 @@
   color: var(--text-secondary);
   font-size: var(--text-xs);
 }
-.space-shortcut:hover,
-.space-shortcut:focus-visible {
-  background: var(--surface-muted);
+.space-shortcut[data-slot='button']:hover,
+.space-shortcut[data-slot='button']:focus-visible {
+  background: var(--accent-subtle);
+}
+.space-shortcut:active {
+  transform: scale(0.97);
 }
 .collection-toolbar {
   display: flex;
@@ -323,13 +336,28 @@
   align-items: center;
   gap: 12px;
 }
-.files-table {
-  border: 1px solid var(--border);
+.files-table[class] {
+  border: 0;
   border-radius: var(--radius-panel);
   overflow: hidden;
+  background: var(--surface-muted);
+  padding: 8px;
+}
+.files-table table th,
+.files-table table td {
+  --cell-base: var(--surface-muted);
+  border-bottom-color: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.files-table table tbody tr:hover td {
+  --cell-fill: var(--surface-raised);
 }
 .files-table table {
   width: 100%;
+}
+.files-table > div {
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
 }
 .file-name {
   display: flex;
@@ -360,8 +388,8 @@
   flex: none;
 }
 .folder-icon {
-  color: var(--accent);
-  fill: var(--accent-subtle);
+  color: var(--text-secondary);
+  fill: transparent;
 }
 .file-access {
   display: inline-flex;
@@ -382,18 +410,17 @@
 .file-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 20px;
+  gap: 28px 16px;
 }
 .file-card {
-  padding: 8px 16px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
+  padding: 0;
+  border: 0;
   min-width: 0;
 }
 .file-card-preview {
-  margin: 0 -8px 12px;
-  height: 132px;
-  border-radius: calc(var(--radius-panel) - 8px);
+  margin: 0 0 12px;
+  height: 196px;
+  border-radius: var(--radius-panel);
   background: var(--surface-muted);
   position: relative;
 }
@@ -404,6 +431,26 @@
   height: 100%;
   display: grid;
   place-items: center;
+  border-radius: inherit;
+  transition: background-color 180ms ease;
+}
+.file-card-preview > button > svg {
+  width: 68px;
+  height: 68px;
+  stroke-width: 1.1;
+  transition:
+    transform 320ms var(--ease-standard),
+    color 160ms ease;
+}
+.file-card-preview > button:hover {
+  background: color-mix(in srgb, var(--foreground) 3%, transparent);
+}
+.file-card-preview > button:hover > svg {
+  transform: translateY(-5px) rotate(-3deg);
+  color: var(--accent);
+}
+.file-card-preview > button:active > svg {
+  transform: translateY(-1px) scale(0.93);
 }
 .file-card-menu {
   position: absolute;
@@ -414,13 +461,14 @@
   display: none;
 }
 .file-card > .file-name {
-  padding: 0;
+  padding: 0 8px;
 }
 .file-card-meta {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 6px;
+  padding-inline: 8px;
   color: var(--text-secondary);
   font-size: var(--text-xs);
 }
@@ -448,8 +496,8 @@
 .upload-status {
   margin-bottom: 24px;
   padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  border-radius: var(--radius-panel);
 }
 .upload-destinations {
   display: grid;
@@ -525,8 +573,8 @@
     gap: 12px;
   }
   .space-shortcut {
-    padding: 20px 16px;
-    gap: 10px;
+    padding: 10px 16px;
+    gap: 8px;
   }
   .space-shortcut small {
     max-width: 130px;
@@ -598,7 +646,7 @@
     margin-bottom: 32px;
   }
   .space-shortcut {
-    padding: 16px;
+    padding: 10px 14px;
   }
   .space-shortcut small {
     max-width: none;
@@ -622,7 +670,11 @@
     gap: 12px;
   }
   .file-card {
-    padding-inline: 12px;
+    padding-inline: 0;
+  }
+  .file-card-preview {
+    height: 154px;
+    border-radius: 24px;
   }
   .file-card-meta {
     flex-direction: column;
@@ -645,8 +697,15 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .space-shortcut {
+  .space-shortcut,
+  .file-card-preview > button,
+  .file-card-preview > button > svg {
     transition: none;
+  }
+  .space-shortcut:active,
+  .file-card-preview > button:hover > svg,
+  .file-card-preview > button:active > svg {
+    transform: none;
   }
 }
 .details-sheet {

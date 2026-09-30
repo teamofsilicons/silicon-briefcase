@@ -1,0 +1,237 @@
+/* Adapted from Bencho Upload dropzone, MIT © 2026 Lorenzo Cabra. */
+.root {
+  width: 100%;
+  min-width: 0;
+  color: var(--foreground);
+  font-family: var(--font-body);
+  --upload-spring: cubic-bezier(0.3, 1.35, 0.4, 1);
+}
+
+.zoneWrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 224px;
+  padding: 5px;
+}
+
+.zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 17px;
+  width: 100%;
+  min-width: 0;
+  min-height: 214px;
+  padding: 25px 22px;
+  border: 1.5px dashed
+    color-mix(in srgb, var(--accent, #1f5fb8) 48%, transparent);
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--accent, #1f5fb8) 4%, var(--surface));
+  transition:
+    scale 420ms var(--upload-spring),
+    min-height 460ms var(--upload-spring),
+    background-color 200ms ease,
+    border-color 200ms ease;
+}
+
+.zone[data-over] {
+  scale: 1.02;
+  border-color: var(--accent, #1f5fb8);
+  background: color-mix(in srgb, var(--accent, #1f5fb8) 9%, var(--surface));
+}
+
+.zone[data-selected] {
+  min-height: 144px;
+}
+.zone[data-refuse] {
+  border-color: var(--destructive, #c13238);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--accent, #1f5fb8);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent, #1f5fb8) 17%, transparent),
+    0 3px 7px rgb(0 0 0 / 3%);
+  transition: translate 320ms cubic-bezier(0.3, 1.5, 0.4, 1);
+}
+
+.zone[data-over] .icon {
+  translate: 0 -4px;
+}
+.say {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: center;
+}
+.say strong {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.say > span {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.choices {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.choices > span {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.selected {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 3%);
+  animation: land 420ms var(--upload-spring) both;
+}
+
+.fileText {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+.fileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.fileMeta {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.page {
+  overflow: visible;
+  flex: none;
+}
+.pageLine {
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  fill: none;
+}
+.extensionTab {
+  fill: var(--accent, #1f5fb8);
+}
+.extension {
+  fill: #fff;
+  font-family: var(--font-body);
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.check {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--accent, #1f5fb8);
+  background: var(--accent-subtle);
+  animation: pop 380ms cubic-bezier(0.3, 1.6, 0.4, 1) both;
+}
+.help {
+  margin: 10px 5px 0;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.error {
+  margin: 10px 5px 0;
+  color: var(--destructive, #c13238);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.input,
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.root[data-disabled] .zone {
+  opacity: 0.6;
+}
+
+@keyframes land {
+  from {
+    opacity: 0;
+    scale: 0.85;
+    translate: 0 10px;
+  }
+}
+@keyframes pop {
+  from {
+    scale: 0;
+  }
+}
+
+@media (max-width: 440px) {
+  .zone {
+    padding: 22px 14px;
+  }
+  .selected {
+    gap: 9px;
+    padding: 11px;
+  }
+  .check {
+    display: none;
+  }
+  .page {
+    width: 37px;
+    height: 37px;
+  }
+  .choices > span {
+    flex-basis: 100%;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zone,
+  .icon {
+    transition: none;
+  }
+  .zone[data-over] {
+    scale: 1;
+  }
+  .zone[data-over] .icon {
+    translate: 0;
+  }
+  .selected,
+  .check {
+    animation: none;
+  }
+}

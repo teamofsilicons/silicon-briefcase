@@ -125,12 +125,21 @@ isolation, expiry, malformed selectors, and independent test logout.
 
 Use [UIArc](https://uiarc.dev/) wherever a suitable free component exists. Install
 from the `@uiarc` registry configured in `components.json`, read its component
-Markdown, and compose Briefcase-specific layouts from those components. Registry
-source and integration notes are in `registry/README.md`; shared compatibility
-adapters live in `components/ui`.
+Markdown, and compose Briefcase-specific layouts from those components. UIArc
+provides the foundation for controls, forms, dialogs, navigation and data views.
+Registry source and integration notes are in `registry/README.md`; shared
+compatibility adapters live in `components/ui`.
+
+The interface also adapts actual MIT-licensed [Bencho](https://bencho.dev/) blocks:
+the morphing Create menu, Upload dropzone and Progress ticks. Their public
+Code-pane source, licence and adaptation notes are preserved in
+`components/bencho`. Briefcase connects these interactions to real commands,
+file selection and upload progress, with keyboard access and reduced-motion
+support. Bencho's restrained spacing, type hierarchy and purposeful motion
+inform the surrounding Briefcase layouts.
 
 Brand actions use `#1F5FB8`. Semantic tokens in `app/globals.css` define the light
-and dark themes, with Inter for controls and Geist for display typography. Keep
+and dark themes, with Inter for both controls and display typography. Keep
 keyboard feedback, reduced-motion behavior, and the same hierarchy across files,
 sharing, organisation settings, and entry screens.
 
