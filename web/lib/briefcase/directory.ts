@@ -13,6 +13,16 @@ export function directoryGroups<T extends Pick<Entry, "type" | "name">>(entries:
   return { folders: folders.sort(byName), files: files.sort(byName) };
 }
 
+/** An external drive can be managed or shared. Wait for the drive list to tell which. */
+export function resolveDrive(drives: Drive[] | undefined, drive: string, uuid: string, id?: string | null) {
+  const active = drives?.find(item => drive
+    ? item.owner.uuid === drive || item.owner.id === drive
+    : item.relation === "own");
+  if (active?.relation === "custodial") return { active, section: "/silicons" };
+  if (active || !drive || drive === uuid || drive === id) return { active, section: "/files" };
+  return { active, section: drives ? "/shared" : null };
+}
+
 export function driveContext(active: Drive | undefined, foreign: boolean, workAccount: boolean, org?: string) {
   if (active?.relation === "custodial") {
     const owner = active.owner;

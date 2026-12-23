@@ -10,11 +10,16 @@ Run `pnpm lint` to check CSS modules against the shared tokens.
 - **Navigation.** At 900px and above, AppShell puts the brand, command search, navigation, account and site links
   in a resizable sidebar. The page scrolls independently. ⌘B or Ctrl+B collapses the sidebar to icons. On phones
   the brand and menu button stay at the top and all navigation and account actions share one bottom sheet.
+  Keep six destinations visible. **More** holds Share review, Contacts, Organizations and Settings. Open it on
+  direct visits to those pages. **Jump to** finds pages and accounts. Number keys stay with their original pages.
+  The selected section follows the current drive, including shared folders and managed Silicon drives.
 - **Pages.** PageBar keeps the title and actions visible when scrolling. A folder's ancestors appear in a
   breadcrumb above its title. Actions wrap when the page narrows. Page sections use a heading over a boxed list.
 - **My files** opens at the current drive’s root. Keep the account and drive visible beside upload options.
   Show immediate folders first, then files in a SortableDataTable or grid. Sort only loaded files.
   Opening a name enters the folder or previews the file. Each item has a separate Details action.
+  In list view folders take one line. Grid and Details show folder dates. A failed next page keeps the
+  current rows and offers Retry underneath them.
 - **Adding files** requires a known drive root or add permission in the current folder. Show the destination
   when dropping files or creating a folder. An empty writable drive offers a file picker.
 - **Finding files** uses SearchField for accessible files and FilterToolbar for type and status within

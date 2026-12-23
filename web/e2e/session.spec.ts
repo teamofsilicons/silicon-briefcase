@@ -44,7 +44,11 @@ test("signing in through the hosted pages leaves only a sealed cookie in the bro
 test("the shell: the app's sections, the account menu and the ⌘K palette", async () => {
   const nav = page.getByRole("navigation", { name: appConfig.name, exact: true });
   await expect(nav).toBeVisible();
+  const more = nav.getByRole("button", { name: "More", exact: true });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
   for (const item of appConfig.nav) await expect(nav.getByRole("link", { name: item.label })).toHaveAttribute("href", item.href);
+  await more.click();
   await expect(nav.getByRole("link", { name: appConfig.nav[0]!.label })).toHaveAttribute("aria-current", "page");
 
   // The account menu is Silicon Accounts' profile menu: the accounts signed in on this browser, then its actions.

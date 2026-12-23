@@ -1,5 +1,5 @@
-.directory { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-page); }
-.section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-group); }
+.directory { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-block); }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-related); }
 .section table { table-layout: fixed; }
 .heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-related); }
 .heading h2 { display: inline-flex; align-items: baseline; gap: var(--space-related); font: var(--h2); letter-spacing: var(--h2-tracking); }
@@ -7,6 +7,8 @@
 .heading h2 span, .metadata { font-variant-numeric: tabular-nums; }
 .deadline { color: var(--danger); overflow-wrap: anywhere; }
 .folders, .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); margin: 0; padding: 0; gap: var(--space-group); list-style: none; }
+.directory[data-layout="list"] .folders { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: var(--space-related); }
+.directory[data-layout="list"] .folder .open { min-height: var(--control-height-lg); gap: var(--space-related); padding: var(--space-tight) var(--space-tight) var(--space-tight) var(--space-group); }
 .folders[hidden] { display: none; }
 .folder, .card { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); position: relative; display: flex; min-width: 0; align-items: center; border: 1px solid var(--sq-stroke); background: var(--sq-fill); }
 .folder { padding-inline-end: var(--space-related); }
@@ -29,6 +31,7 @@
 }
 @media (max-width: 620px) {
   .folders { gap: var(--space-related); }
+  .directory[data-layout="list"] .folders { grid-template-columns: minmax(0, 1fr); }
   .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.25rem), 1fr)); gap: var(--space-related); }
   .folder .open { padding-block: var(--space-group); }
   .section th[data-key="details"] { display: none; }

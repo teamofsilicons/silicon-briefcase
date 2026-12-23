@@ -61,8 +61,10 @@ Maya switches to work, uploads three files to Sales, corrects one and finds it a
 ### 2.1 Know where you are
 
 - [x] Show account, drive and folder before upload. Distinguish a managed Silicon drive from a shared folder.
-- [ ] Prototype a shorter sidebar with My files, Recent, Shared with me, My Silicons, Inbox and Bin. Check that Contacts, Organizations, Settings and Share review remain reachable.
+- [x] Prototype six direct destinations on `compact`. My files, Recent, Shared with me, My Silicons, Notifications and Bin stay visible. More opens Share review, Contacts, Organizations and Settings.
 - [ ] Define first use, empty folder, permission failure, account switch and full storage states.
+
+**Compact navigation** • Opening a shared folder keeps Shared with me selected. Managing a Silicon’s drive highlights My Silicons. Check the expanded sidebar, icon strip and phone menu with the same account. The original number keys still open their pages. Empty searches return focus to the file search field when cleared. A failed next page retries in place.
 
 **Home screen** • For a new drive, Maya chooses files or creates her first folder. On return, she sees her folders first and can open a file directly below them. Work that Scout shares from its own drive stays in Shared with me. The [directory tests](web/tests/directory.test.ts) cover grouping, account context and destinations. The [browser scenarios](web/e2e/organizations.spec.ts) cover sorting, navigation, a narrow screen and first use.
 

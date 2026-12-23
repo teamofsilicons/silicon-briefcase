@@ -10,6 +10,10 @@ export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
+  /** Keep existing number keys stable when destinations change position. */
+  shortcut?: string;
+  /** Additional destinations in the sidebar's More group. */
+  secondary?: boolean;
   /** Marked current on deeper paths too ("/reminders/42"). Default true. */
   prefix?: boolean;
   /** More words the ⌘K palette finds it by. */

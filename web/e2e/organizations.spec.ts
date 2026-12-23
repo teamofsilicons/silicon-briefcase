@@ -139,6 +139,68 @@ test("My files offers a first upload in an empty drive and creates folders in th
   expect((await created).postDataJSON()).toMatchObject({ name: "Sales", parent_id: "10000000-0000-4000-8000-000000000005" });
 });
 
+test("compact navigation opens More on a direct link and preserves keyboard destinations", async ({ page }) => {
+  await page.goto("/files");
+  const nav = page.getByRole("navigation", { name: "Briefcase", exact: true });
+  const more = nav.getByRole("button", { name: "More", exact: true });
+  await expect(nav.getByRole("link")).toHaveCount(6);
+  await more.press("Enter");
+  await expect(nav.getByRole("link")).toHaveCount(10);
+  await nav.getByRole("link", { name: "Organizations" }).click();
+  await expect(page).toHaveURL(/\/organizations$/);
+  await page.reload();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(nav.getByRole("link", { name: "Organizations" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("1");
+  await expect(page.getByRole("heading", { name: "My files", exact: true })).toBeVisible();
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Briefcase sections" }).click();
+  const menu = page.getByRole("dialog", { name: "Briefcase sections" });
+  await menu.getByRole("button", { name: "More", exact: true }).click();
+  await menu.getByRole("link", { name: "Contacts" }).click();
+  await expect(menu).toBeHidden();
+  await expect(page).toHaveURL(/\/contacts$/);
+});
+
+test("compact search clears a miss in place, then retries only the failed next page", async ({ page }) => {
+  const first = { id: "first", type: "file", name: "First.txt", path: "First.txt", size: 100, effective_access: ["read"] };
+  let firstLoads = 0;
+  let nextLoads = 0;
+  await page.route("**/api/v1/search*", route => route.fulfill({ json: { items: [] } }));
+  await page.route("**/api/v1/entries*", route => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    if (!cursor) {
+      firstLoads++;
+      return route.fulfill({ json: { items: [first], next_cursor: "second" } });
+    }
+    if (++nextLoads === 1) return route.fulfill({ status: 400, json: { code: "bad_page", message: "Could not read the next page." } });
+    const second = { ...first, id: "second", name: "Second.txt", path: "Second.txt" };
+    return route.fulfill({ json: { items: [second], next_cursor: null } });
+  });
+  await page.goto("/files");
+  const file = page.getByRole("button", { name: "First.txt", exact: true });
+  await expect(file).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search files" });
+  await search.fill("missing item");
+  await search.press("Enter");
+  await expect(page.getByText(/No results for “missing item”/)).toBeVisible();
+  await page.getByRole("button", { name: "Clear Search", exact: true }).click();
+  await expect(search).toBeFocused();
+  await expect(file).toBeVisible();
+  const before = firstLoads;
+  await page.getByRole("button", { name: "Load More" }).click();
+  const retry = page.getByRole("button", { name: "Retry loading more" });
+  await expect(retry).toBeVisible();
+  await expect(file).toBeVisible();
+  await retry.click();
+  await expect(page.getByRole("button", { name: "Second.txt", exact: true })).toBeVisible();
+  await expect(file).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(firstLoads).toBe(before);
+  expect(nextLoads).toBe(2);
+});
+
 test("the workspace supports compact navigation and combined drive filters", async ({ page }) => {
   await page.goto("/files");
   await expect(page.getByRole("button", { name: /^Details for Product-roadmap/ })).toBeVisible();

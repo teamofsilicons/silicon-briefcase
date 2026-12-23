@@ -68,9 +68,9 @@ function FileList({ entries, onOpen, onDetails }: Pick<DirectoryProps, "entries"
 export function DirectoryView({ entries, layout, more, onOpen, onDetails }: DirectoryProps) {
   const { folders, files } = useMemo(() => directoryGroups(entries), [entries]);
   const [expanded, setExpanded] = useState(true);
-  const collapsible = folders.length > 4 && files.length > 0;
+  const collapsible = folders.length > 1 && files.length > 0;
   return (
-    <div className={styles.directory}>
+    <div className={styles.directory} data-layout={layout}>
       {folders.length > 0 ? (
         <section aria-labelledby="folder-heading" className={styles.section}>
           <div className={styles.heading}>
@@ -85,10 +85,10 @@ export function DirectoryView({ entries, layout, more, onOpen, onDetails }: Dire
             {folders.map(entry => (
               <li key={entry.id} className={styles.folder} data-sq="surface">
                 <button type="button" className={styles.open} onClick={() => onOpen(entry)}>
-                  <Folder size={26} strokeWidth={1.5} className={styles.folderIcon} aria-hidden="true" />
+                  <Folder size={layout === "grid" ? 24 : 20} strokeWidth={1.75} className={styles.folderIcon} aria-hidden="true" />
                   <span className={styles.text}>
                     <span className={styles.name} title={entry.name}>{entry.name}</span>
-                    {entry.updated_at ? <span className={styles.note}><Modified entry={entry} /></span> : null}
+                    {layout === "grid" && entry.updated_at ? <span className={styles.note}><Modified entry={entry} /></span> : null}
                   </span>
                 </button>
                 <Details entry={entry} onDetails={onDetails} />

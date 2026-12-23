@@ -23,13 +23,14 @@ import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
 import { isWorkAccount, useCurrentAccount } from "@/lib/client/accounts";
 import { api } from "@/lib/client/api";
 import { notify } from "@/lib/notify";
-import { creationParent, driveContext } from "@/lib/briefcase/directory";
+import { creationParent, driveContext, resolveDrive } from "@/lib/briefcase/directory";
 import { sharedPeople, type FilePerson } from "@/lib/briefcase/file-identity";
 import { fileFields, fileFilterQuery } from "@/lib/briefcase/file-filters";
 import { date, message, size, type Drive, type Entry, type EntryPage, type SharedPage } from "@/lib/briefcase/types";
 import { usePeople } from "./people-query";
 import { SharedFileInfo } from "./shared-file-info";
 import { useOrganizations } from "./organizations-query";
+import { drivesQuery } from "./drives-query";
 import { DirectoryView } from "./directory-view";
 import { EntryDetail } from "./entry-detail";
 import { FileTile, kindOf } from "./file-kind";
@@ -76,8 +77,9 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [uploadMinutes, setUploadMinutes] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
-  const drives = useQuery({ queryKey: ["drives", accountUuid], queryFn: () => api.get<{ items: Drive[] }>("/v1/drives"), initialData: initialDrives });
-  const activeDrive = drives.data?.items.find(item => item.owner.uuid === drive || item.owner.id === drive || (!drive && item.relation === "own"));
+  const searchInput = useRef<HTMLInputElement>(null);
+  const drives = useQuery({ ...drivesQuery(accountUuid), initialData: initialDrives });
+  const { active: activeDrive, section } = resolveDrive(drives.data?.items, drive, accountUuid, account?.id);
   const currentFolder = useQuery({ queryKey: ["folder", accountUuid, drive, folder], queryFn: () => api.get<Entry>(`/v1/paths/${encodeURIComponent(drive || accountUuid)}/${folder.split("/").map(encodeURIComponent).join("/")}`), enabled: !!folder });
   const pages = useInfiniteQuery({
     queryKey: ["files", mode, accountUuid, drive, folder, query, filter, from, contactFilter, minTrust], initialPageParam: null as string | null,
@@ -104,10 +106,12 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
   const selectedPeople = selected ? entries.find(({ entry }) => entry.id === selected.entry.id)?.people : undefined;
   const directory = mode === "files" && !query && !filter;
   const directoryEntries = useMemo(() => directory ? entries.map(item => item.entry) : [], [directory, entries]);
-  const parent = creationParent(activeDrive, folder, currentFolder.data);
-  const canCreate = mode === "files" && !!parent;
-  const foreign = !!drive && drive !== accountUuid && drive !== account?.id && !activeDrive;
-  const context = driveContext(activeDrive, foreign, workAccount, work?.name);
+  const parent = currentFolder.isError || drives.isError ? undefined : creationParent(activeDrive, folder, currentFolder.data);
+  const canCreate = mode === "files" && section !== null && !!parent;
+  const foreign = section === "/shared";
+  const context = section === null
+    ? { title: "Files", label: "Drive", account: drive }
+    : driveContext(activeDrive, foreign, workAccount, work?.name);
   const driveName = context.title;
   const accountLabel = context.account || (!foreign && account?.id);
   const destination = [accountLabel || context.label, folder || driveName].join(" / ");
@@ -117,6 +121,25 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
     : mode === "shared" ? "Files shared directly with you, your teams, and your organization."
     : mode === "recent" ? "The latest changes across your drive." : "";
   const filtered = !!(query || filter || from || contactFilter || minTrust);
+  const locationError = mode === "files" && (currentFolder.error || drives.error);
+  const resolvingLocation = directory && (drives.isPending || (!!folder && currentFolder.isPending));
+  const loading = pages.isPending || (!entries.length && resolvingLocation && !pages.error && !locationError);
+  const empty = pages.isSuccess && !entries.length && !locationError && !resolvingLocation;
+  const noMatches = empty && filtered;
+
+  function clearSearch() {
+    setQuery("");
+    setSearch("");
+    searchInput.current?.focus();
+  }
+
+  function clearFilters() {
+    setFilters([]);
+    setFrom("");
+    setContactFilter("");
+    setMinTrust("");
+    searchInput.current?.focus();
+  }
 
   function navigate(path: string, selectedDrive = drive) {
     // Folder navigation returns to a directory listing, even from drive-wide results.
@@ -179,7 +202,7 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
         </> : null}
       </div>
     } />
-    <Page width={mode === "files" || layout === "grid" ? "default" : "narrow"} className={styles.page}>
+    <Page width={mode === "files" || layout === "grid" ? "default" : "narrow"} className={mode === "files" ? `${styles.page} ${styles.drive}` : styles.page}>
       <input ref={fileInput} type="file" multiple hidden onChange={event => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
       <div className={styles.intro}>
         {mode === "files" ? (
@@ -197,7 +220,7 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
         ) : <p className={styles.lead}>{description}</p>}
         <div className={styles.toolbar}>
           <form className={styles.search} role="search" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); }}>
-            <SearchField hideLabel label="Search files" placeholder={mode === "shared" ? "Search shared files…" : "Search files and contents…"} value={search} onValueChange={value => { setSearch(value); if (!value) setQuery(""); }} />
+            <SearchField ref={searchInput} hideLabel label="Search files" placeholder={mode === "shared" ? "Search shared files…" : "Search files and contents…"} value={search} onValueChange={value => { setSearch(value); if (!value) setQuery(""); }} />
           </form>
           {mode === "files" && !query ? (
             <FilterToolbar
@@ -223,16 +246,16 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
         <Select label="Shared by" value={from || "all"} onValueChange={value => setFrom(value === "all" ? "" : value)} options={[{ value: "all", label: "Anyone" }, ...(from && !people.data?.items.some(p => p.uuid === from) ? [{ value: from, label: "Selected account" }] : []), ...(people.data?.items ?? []).map(person => ({ value: person.uuid, label: `${person.display_name || person.id} · ${person.id}` }))]} />
         <Select label="Contacts" value={contactFilter || "all"} onValueChange={value => { setContactFilter(value === "all" ? "" : value); if (value === "unsaved") setMinTrust(""); }} options={[{ value: "all", label: "Everyone" }, { value: "saved", label: "Saved contacts" }, { value: "unsaved", label: "Not in contacts" }]} disabled={people.data?.contacts_status !== "connected"} />
         <Input label="Minimum trust" type="number" min={1} max={255} step={1} placeholder="Any trust" value={minTrust} onChange={event => { setMinTrust(event.target.value); if (event.target.value) setContactFilter("saved"); }} disabled={people.data?.contacts_status !== "connected"} />
-        {from || contactFilter || minTrust ? <Button variant="ghost" size="sm" onClick={() => { setFrom(""); setContactFilter(""); setMinTrust(""); }}>Clear People Filters</Button> : null}
+        {from || contactFilter || minTrust ? <Button variant="ghost" size="sm" onClick={clearFilters}>Clear People Filters</Button> : null}
       </div> : null}
       {mode === "shared" && people.data?.contacts_status === "disconnected" ? <p className={styles.hint}><Link href="/contacts">Connect Silicon Contacts</Link> to filter shared files by saved contacts and trust.</p> : null}
       {mode === "shared" && (people.error || people.data?.contacts_status === "unavailable") ? <p role="status" className={styles.hint}>Contact filters are unavailable. <Button variant="ghost" size="xs" onClick={() => void people.refetch()}>Retry Contacts</Button></p> : null}
       {mode === "files" && filter && !query ? <p className={styles.hint}>Filters apply to the whole drive. Clear them to return to {folder || driveName}.</p> : null}
       {mode === "files" && drives.error ? <ErrorAlert error={drives.error} action={<Button variant="secondary" size="sm" onClick={() => void drives.refetch()}>Retry drives</Button>} /> : null}
-      {foreign && drives.isSuccess && folder ? <Alert tone="info" title="Some of this folder may be hidden">You might not be seeing all the contents of this folder.</Alert> : null}
-      {query ? <div className={styles.results} role="status">
+      {directory && currentFolder.data?.visibility === "traversal" ? <Alert tone="info" title="Shared items only">You can see the items shared with you in this folder.</Alert> : null}
+      {query && !noMatches ? <div className={styles.results} role="status">
         <span>Results for “{query}” {mode === "shared" ? "within files shared with you" : "across files you can access"}.</span>
-        <Button size="xs" variant="ghost" onClick={() => { setQuery(""); setSearch(""); }}>Clear Search</Button>
+        <Button size="xs" variant="ghost" onClick={clearSearch}>Clear Search</Button>
       </div> : null}
       {transfers.length > 0 ? <Section id="uploads" title="Uploads" count={transfers.length}>
         <span className="sr-only" aria-live="polite">{transfers.filter(item => item.status === "done").length} of {transfers.length} uploaded</span>
@@ -245,22 +268,46 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
           </Row>
         ))}
       </Section> : null}
-      {pages.error ? <ErrorAlert error={pages.error} action={<Button variant="secondary" size="sm" onClick={() => void pages.refetch()}>Try Again</Button>} /> : null}
-      {currentFolder.error ? <ErrorAlert error={currentFolder.error} /> : null}
+      {pages.error && !pages.isFetchNextPageError ? (
+        <ErrorAlert error={pages.error} title={entries.length ? "Couldn’t refresh these files" : "Couldn’t load files"}
+          action={<Button variant="secondary" size="sm" onClick={() => void pages.refetch()}>Try Again</Button>} />
+      ) : null}
+      {currentFolder.error ? (
+        <ErrorAlert error={currentFolder.error} title="Couldn’t load folder details"
+          action={<Button variant="secondary" size="sm" onClick={() => void currentFolder.refetch()}>Retry folder</Button>} />
+      ) : null}
       <div className={styles.dropArea} data-dragging={dragging ? "" : undefined} onDragOver={event => { event.preventDefault(); if (canCreate) setDragging(true); }} onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDragging(false); }} onDrop={event => { event.preventDefault(); setDragging(false); upload(event.dataTransfer.files); }}>
         {dragging && canCreate ? <div className={styles.dropHint} role="status"><FolderUp size={26} aria-hidden="true" />Drop files in {destination}</div> : null}
-        {pages.isPending ? (
+        {loading ? (
           <SectionSkeleton rows={6} label="Loading your files" />
-        ) : !entries.length && (pages.error || currentFolder.error || (mode === "files" && drives.error)) ? null : entries.length === 0 ? (
+        ) : empty ? (
           <div className={styles.empty} data-directory={directory || undefined} data-sq="surface">
-            <EmptyState
-              icon={directory ? <FolderUp aria-hidden="true" size={24} /> : undefined}
-              title={filtered ? "No matching files" : mode === "bin" ? "Nothing in the bin" : mode === "shared" ? "A place for shared work" : folder ? "This folder is empty" : "No files yet"}
-              description={filtered ? "Try another search or clear the filters." : canCreate ? "Drop files here or create a folder to get started." : "Files will appear here when there’s something to show."}
-              action={directory && canCreate ? <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>Choose files</Button> : undefined}
-            />
+            {noMatches ? (
+              <EmptyState
+                title="No matching files"
+                description={query ? `No results for “${query}” ${mode === "shared" ? "in Shared with me" : "across files you can access"}.`
+                  : mode === "shared" ? "No shares match these people filters." : "No files on this drive match these filters."}
+                action={<Button variant="secondary" size="sm" onClick={query ? clearSearch : clearFilters}>
+                  {query ? "Clear Search" : "Clear filters"}
+                </Button>}
+              />
+            ) : directory ? (
+              <EmptyState
+                icon={canCreate ? <FolderUp aria-hidden="true" size={24} /> : undefined}
+                title={folder ? "This folder is empty" : "No files yet"}
+                description={canCreate ? "Drop files here or create a folder to get started."
+                  : "Ask the drive owner for permission to add files here."}
+                action={canCreate ? <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>Choose files</Button> : undefined}
+              />
+            ) : mode === "shared" ? (
+              <EmptyState title="Nothing shared yet" description="Files and folders that people and Silicons share with you will appear here." />
+            ) : mode === "bin" ? (
+              <EmptyState title="Nothing in the bin" description="Deleted files and folders can be restored here." />
+            ) : (
+              <EmptyState title="No recent changes" description="Files you add or edit will appear here." />
+            )}
           </div>
-        ) : directory ? (
+        ) : !entries.length ? null : directory ? (
           <DirectoryView key={JSON.stringify([drive, folder])} entries={directoryEntries}
             layout={layout} more={pages.hasNextPage} onOpen={open} onDetails={showDetails} />
         ) : layout === "grid" ? (
@@ -297,7 +344,10 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
           </Section>
         )}
       </div>
-      {(!directory && entries.length > 0) || pages.hasNextPage ? <div className={styles.listFoot}>
+      {pages.isFetchNextPageError && pages.error ? (
+        <ErrorAlert error={pages.error} title="Couldn’t load more files"
+          action={<Button variant="secondary" size="sm" onClick={() => void pages.fetchNextPage()}>Retry loading more</Button>} />
+      ) : (!directory && entries.length > 0) || pages.hasNextPage ? <div className={styles.listFoot}>
         <span>{entries.length} {entries.length === 1 ? "item" : "items"}{pages.hasNextPage ? " loaded" : ""}</span>
         {pages.hasNextPage ? <Button variant="secondary" size="sm" loading={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>Load More</Button> : null}
       </div> : null}

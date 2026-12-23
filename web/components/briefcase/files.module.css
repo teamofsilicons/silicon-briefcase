@@ -1,6 +1,7 @@
 /* Common controls and result lists. Directory sections use directory-view.module.css. */
 
 .page { gap: var(--space-section); }
+.page.drive { padding-top: var(--space-inset); gap: var(--space-inset); }
 .barActions { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-related); }
 /* On phones the drive toolbar wraps. Other pages keep the shorter page bar. */
 .viewSwitch { display: contents; }
@@ -10,7 +11,7 @@
 .hint { margin: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
 
 /* The page's opening: its line, then one row of tools 8px under it, the way a section's heading sits over its box. */
-.intro { display: grid; gap: var(--space-related); }
+.intro { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-related); }
 
 /* On smaller screens search gets its own line. The filter chips wrap as their labels grow. */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-related); }
@@ -27,6 +28,7 @@
 /* Upload options, opened from the toolbar: one field on the page's surface. */
 .options { max-width: 360px; }
 
+.results, .empty { overflow-wrap: anywhere; }
 .results { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-related); color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
 
 /* The 28px tile for an entry's kind (file-kind.tsx): its colour on a 10% tint of itself. */

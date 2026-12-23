@@ -27,9 +27,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return !["button", "checkbox", "radio", "submit", "reset", "range", "color", "file"].includes((target as HTMLInputElement).type);
 }
 
-/** The sections' number keys, 1 to 9 down the sidebar. */
-const shortcutFor = (index: number) => (index < 9 ? String(index + 1) : undefined);
-
 const PAGE_CLASSES = { "nav-forward": "page-forward", "nav-back": "page-back", "nav-fade": "page-fade", default: "page-fade" };
 
 export interface AppShellProps {
@@ -73,9 +70,9 @@ export function AppShell({ account, accountsUrl, children }: AppShellProps) {
   // Supply the first set of commands during server rendering so the Search row never shifts.
   const commands: ShellCommand[] = [
     ...pageCommands,
-    ...appConfig.nav.map((item, index) => {
+    ...appConfig.nav.map(item => {
       const Icon = item.icon;
-      return { id: `go.${item.href}`, label: item.label, group: "Go to", shortcut: shortcutFor(index), icon: <Icon size={16} strokeWidth={2} />, keywords: item.keywords, run: () => go(item.href) };
+      return { id: `go.${item.href}`, label: item.label, group: "Go to", shortcut: item.shortcut, icon: <Icon size={16} strokeWidth={2} />, keywords: item.keywords, run: () => go(item.href) };
     }),
     { id: "go.docs", label: `${appConfig.name} Docs`, description: "Opens in a new tab", group: "Other sites", icon: <BookOpen size={16} strokeWidth={2} />, keywords: ["docs", "help", "guide"], run: () => void window.open(appConfig.links.docs, "_blank", "noopener") },
     { id: "go.account", label: "Your Account", description: "Silicon Accounts, in a new tab", group: "Other sites", icon: <CircleUserRound size={16} strokeWidth={2} />, keywords: ["account", "profile", "photo"], run: openAccount },
@@ -94,10 +91,10 @@ export function AppShell({ account, accountsUrl, children }: AppShellProps) {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.repeat || paletteOpen || isTypingTarget(event.target)) return;
       const layers = document.querySelectorAll(":is([role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], :popover-open)");
       if ([...layers].some(layer => layer.getClientRects().length > 0)) return;
-      const index = appConfig.nav.findIndex((_, position) => shortcutFor(position) === event.key);
-      if (index < 0) return;
+      const destination = appConfig.nav.find(item => item.shortcut === event.key);
+      if (!destination) return;
       event.preventDefault();
-      go(appConfig.nav[index].href);
+      go(destination.href);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -122,7 +119,9 @@ export function AppShell({ account, accountsUrl, children }: AppShellProps) {
         account={<ProfileMenu account={account} accountsUrl={accountsUrl} onSignOut={doSignOut} signingOut={signingOut} />}
         links={<SiteLinks accountsUrl={accountsUrl} />}
         commands={commands}
+        searchLabel="Jump to"
         commandsLabel="Search and jump"
+        commandsPlaceholder="Find a page or account…"
         commandsOpen={paletteOpen}
         onCommandsOpenChange={setCommandPaletteOpen}
         onCommand={item => commands.find(command => command.id === item.id)?.run()}
