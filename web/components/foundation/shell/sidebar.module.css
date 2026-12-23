@@ -52,10 +52,11 @@
   color: var(--foreground);
 }
 .driveLabel {
-  display: grid;
+  display: flex;
   min-width: 0;
   flex: 1;
-  gap: 1px;
+  align-items: baseline;
+  gap: var(--space-tight);
   overflow: hidden;
   text-align: left;
 }
@@ -72,8 +73,8 @@
 }
 .driveMeta {
   color: var(--text-muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-body);
+  font-size: inherit;
+  line-height: inherit;
 }
 .driveChevron {
   display: inline-flex;

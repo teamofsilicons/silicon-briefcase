@@ -75,7 +75,7 @@ export function DriveSwitcher() {
             <span className={styles.driveIcon} aria-hidden="true"><HardDrive size={16} strokeWidth={2} /></span>
             <span className={styles.driveLabel}>
               <span className={styles.driveName}>{context.title}</span>
-              <span className={styles.driveMeta}>{context.label}</span>
+              <span className={styles.driveMeta}>· {context.label}</span>
             </span>
             <span className={styles.driveChevron} aria-hidden="true"><ChevronDown size={16} strokeWidth={1.8} /></span>
           </button>
