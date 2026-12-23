@@ -11,15 +11,16 @@ test("the landing page says what the app is, how to install it and how to sign i
   const response = await page.goto("/");
   expect(response?.status()).toBe(200);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(appConfig.landing.headline);
-  await expect(page.getByRole("figure", { name: "As a Silicon" })).toContainText(`silicon-apps install ${appConfig.appId}`);
-  await expect(page.getByRole("button", { name: "Copy As a Silicon" })).toBeVisible();
-  await expect(page.getByRole("link", { name: `Sign in to ${appConfig.name}` }).first()).toHaveAttribute("href", "/auth/sign-in");
+  const installTitle = appConfig.cli ? "Install and sign in" : "Install";
+  await expect(page.getByRole("figure", { name: installTitle })).toContainText(`silicon-apps install ${appConfig.appId}`);
+  await expect(page.getByRole("button", { name: `Copy ${installTitle}` })).toBeVisible();
+  await expect(page.getByRole("link", { name: `Sign In to ${appConfig.name}` }).first()).toHaveAttribute("href", "/auth/sign-in");
   await expect(page.getByRole("main").getByRole("heading", { name: "For Silicons" })).toBeVisible();
-  // One h1, landmarks, a skip link and the theme choice.
+  // A single page title, landmark and skip link on the shared Allo typeface.
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(page.getByRole("main")).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main");
-  await expect(page.getByRole("group", { name: "Theme" })).toBeVisible();
+  await expect(page.locator("body")).toHaveCSS("font-family", /allo/i);
 
   const headers = response!.headers();
   expect(headers["content-security-policy"]).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
@@ -36,9 +37,12 @@ test("the landing page says what the app is, how to install it and how to sign i
 });
 
 test("the site is light only: no theme switch, and a dark device still gets the light site", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.getByRole("group", { name: "Theme" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page.getByRole("button", { name: /^(Dark|Light|System)$|Switch to (dark|light)/ })).toHaveCount(0);
 });
 

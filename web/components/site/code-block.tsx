@@ -13,7 +13,7 @@ export function CodeBlock({ code, lang = "sh", title, wrap }: { code: string; la
   const tokens = highlight(code, lang);
   const label = languageLabel(lang);
   return (
-    <figure className={wrap ? `${styles.block} ${styles.wrap}` : styles.block} data-sq="clip" data-docs-code="">
+    <figure className={wrap ? `${styles.block} ${styles.wrap}` : styles.block} data-sq="clip" aria-label={title ?? label}>
       <figcaption className={styles.header}>
         <span className={styles.label}>
           {title ? <span className={styles.title}>{title}</span> : null}

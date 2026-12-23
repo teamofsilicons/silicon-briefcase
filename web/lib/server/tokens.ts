@@ -24,14 +24,26 @@ interface TokenBody {
 
 const NINE_HUNDRED_DAYS = 900 * 24 * 60 * 60 * 1000;
 
+/** Only local device sessions use the public client's id for token exchange, refresh and revocation. */
+function oauthForm(form: Record<string, string>, headers: Record<string, string>) {
+  const env = serverEnv();
+  const body = new URLSearchParams(form);
+  const requestHeaders: Record<string, string> = { ...headers, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" };
+  if (env.deviceSignIn) {
+    body.set("client_id", env.appId);
+  } else {
+    requestHeaders.Authorization = basicAuth(env);
+  }
+  return { headers: requestHeaders, body: body.toString(), redirect: "error" as const };
+}
+
 async function tokenCall(form: Record<string, string>, headers: Record<string, string>, previous?: StoredSession): Promise<TokenResult> {
   const env = serverEnv();
   let response: Response;
   try {
     response = await fetch(`${env.accountsApiUrl}/v1/oauth/token`, {
       method: "POST",
-      headers: { ...headers, Authorization: basicAuth(env), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: new URLSearchParams(form).toString(),
+      ...oauthForm(form, headers),
       cache: "no-store",
       signal: AbortSignal.timeout(20_000),
     });
@@ -72,9 +84,19 @@ async function tokenCall(form: Record<string, string>, headers: Record<string, s
 
 /** Exchanges the code from /auth/callback (PKCE: the verifier proves this server started the sign-in). */
 export async function exchangeCode(code: string, verifier: string, headers: Record<string, string>): Promise<TokenResult> {
+  if (serverEnv().deviceSignIn) return ended();
+  return startSession({ grant_type: "authorization_code", code, redirect_uri: callbackUrl(), code_verifier: verifier }, headers);
+}
+
+export function exchangeDevice(deviceCode: string, headers: Record<string, string>): Promise<TokenResult> {
+  if (!serverEnv().deviceSignIn) return Promise.resolve(ended());
+  return startSession({ grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: deviceCode }, headers);
+}
+
+async function startSession(form: Record<string, string>, headers: Record<string, string>): Promise<TokenResult> {
   try {
     await refreshStore();
-    const result = await tokenCall({ grant_type: "authorization_code", code, redirect_uri: callbackUrl(), code_verifier: verifier }, headers);
+    const result = await tokenCall(form, headers);
     return result.ok ? { ok: true, session: await createSession(result.session) } : result;
   } catch (error) {
     console.error("Browser session storage failed", error instanceof Error ? error.name : "UnknownError");
@@ -138,8 +160,7 @@ export async function revokeSession(session: Pick<StoredSession, "rt"> & Partial
   try {
     const response = await fetch(`${env.accountsApiUrl}/v1/oauth/revoke`, {
       method: "POST",
-      headers: { ...headers, Authorization: basicAuth(env), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: new URLSearchParams({ token: session.rt }).toString(),
+      ...oauthForm({ token: session.rt }, headers),
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });

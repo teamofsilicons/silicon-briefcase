@@ -34,16 +34,16 @@
 .linkItem { display: block; }
 .link { color: inherit; text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
 @media (hover: hover) and (pointer: fine) { .link:hover { background: var(--neutral-1); } }
-.link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.link:focus-visible { background: var(--accent-subtle); }
 
 .linkRow { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: flex; min-width: 0; align-items: center; gap: var(--space-group); margin-top: var(--space-section); padding: var(--space-related) var(--space-group); border: 1px solid var(--sq-stroke); background: var(--sq-fill); color: var(--foreground); text-decoration: none; transition: box-shadow var(--duration-fast) var(--ease-standard); }
 @media (hover: hover) and (pointer: fine) { .linkRow:hover { box-shadow: var(--shadow-raised); } }
-.linkRow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.linkRow:focus-visible { --sq-stroke: var(--accent); --sq-fill: var(--accent-subtle); }
 .chevron { flex: none; color: var(--text-muted); }
 
 /* A row while it loads (SectionSkeleton): its two lines take the title's and the detail's line heights, so the
    skeleton row is exactly a row's height. */
-.textSkeleton { display: grid; min-width: 0; flex: 1; height: calc(var(--text-base) * var(--leading-body) + var(--text-sm) * var(--leading-body)); align-content: center; gap: 7px; }
+.textSkeleton { display: grid; min-width: 0; flex: 1; height: calc(var(--text-base) * var(--leading-body) + var(--text-sm) * var(--leading-body)); align-content: center; gap: var(--space-related); }
 .headSkeleton { display: flex; min-height: calc(var(--text-lg) * var(--leading-body)); align-items: center; }
 
 /* 28px tiles: a grey tile with an icon. */

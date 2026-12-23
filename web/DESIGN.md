@@ -1,36 +1,44 @@
 # The Silicon design system
 
-> **2026-11-18: accounts, loading and the file dialog, on Accounts' philosophy.** Accounts' rule is "few kinds of
-> things, always the same, not extra space", and nothing should move once it is on screen. So:
-> - **Accounts.** The account menu is Accounts' profile menu (`foundation/shell/profile-menu.tsx`): every account
->   signed in to Briefcase on this browser, name above id in equal rows, a check on the current one, then Add Another
->   Account, Your Accounts and Sign Out; a bottom sheet on phones. A work account's line names its organization, so
->   choosing an account is choosing where you work, and the sidebar no longer has a workspace switcher. Organizations
->   shows the same list as a section. The server keeps the other accounts in one sealed cookie of durable session ids
->   (`lib/server/session.ts` OtherAccount, `lib/server/accounts.ts`, `/auth/accounts`); Sign Out ends them all.
-> - **Loading.** A list loads as its own rows (`SectionSkeleton` in `foundation/page/rows`): the same box, a tile and
->   two lines per row at the row's height, so content arrives in place. Personal or work is known from the account on
->   the first render (`useCurrentAccount`), so titles never change as data arrives. The shell fetches its menu's data
->   only when the menu or ⌘K opens, never while a page hydrates.
-> - **File details.** The dialog is pinned near the top at a fixed height: the tabs never move under the pointer and
->   each tab scrolls inside itself. Tab strips hug their labels (also on an organization's page). The preview fills the
->   tab; Open and Download sit at its end. Sharing is three sections (Share access, People with access with each
->   person's photo, Anyone with the link). The current version is marked Current, not offered for restore.
-> - **Toolbars.** The file pages' search, Show and Upload Options are one row at the controls' height; their labels
->   stay for screen readers. Removing a member is a quiet Remove that asks first in a dialog.
->
-> **2026-11-18: the Silicon Accounts look.** Briefcase now shares its interface with accounts.teamofsilicons.com, so the
-> two read as one product. `styles/tokens.css`, `styles/base.css` and `styles/squircle.css` are copied from Accounts'
-> `web/styles` (keep them in step: change Accounts first, then here); components come from Silicon UI on npm, at the version
-> Accounts pins. The frame is Accounts' (`components/foundation/shell`): a 56px top bar on the canvas grey (the mark and
-> "Team of Silicons Briefcase", a 400px ⌘K search in the middle, the account menu), the section list beside a white page
-> box with an 8px corner and a #E5E7EB hairline from 900px (a bottom sheet below), number keys for the sections. Pages
-> use Accounts' parts (`components/foundation/page`): the sticky page bar (the way back above the title, the page's
-> buttons at its right) and sections as an h2 over one boxed list of rows (a 28px lead, the title in body over one
-> detail line, the row's buttons at its end). Text and titles are the system face; colours are Accounts' neutral #FCFCFC
-> page, near-black ink and the #3460F0 accent; buttons and titles use Title Case. Where this document describes the
-> Writings look or an older palette, this note wins.
->
+## Current interface · Silicon UI 0.9.0
+
+Briefcase and Silicon Accounts use the same Silicon UI release. Its stylesheet owns the palette, spacing,
+type roles, motion and control shapes. The root layout loads the Allo variable font locally. Briefcase uses
+the light theme, compact controls and squircle corners. Keep app-specific settings in `styles/tokens.css`.
+Run `pnpm lint` to check CSS modules against the shared tokens.
+
+- **Navigation.** At 900px and above, AppShell puts the brand, command search, navigation, account and site links
+  in a resizable sidebar. The page scrolls independently. ⌘B or Ctrl+B collapses the sidebar to icons. On phones
+  the brand and menu button stay at the top and all navigation and account actions share one bottom sheet.
+- **Pages.** PageBar keeps the title and actions visible when scrolling. A folder's ancestors appear in a
+  breadcrumb above its title. Actions wrap when the page narrows. Page sections use a heading over a boxed list.
+- **My files** opens at the current drive’s root. Keep the account and drive visible beside upload options.
+  Show immediate folders first, then files in a SortableDataTable or grid. Sort only loaded files.
+  Opening a name enters the folder or previews the file. Each item has a separate Details action.
+- **Adding files** requires a known drive root or add permission in the current folder. Show the destination
+  when dropping files or creating a folder. An empty writable drive offers a file picker.
+- **Finding files** uses SearchField for accessible files and FilterToolbar for type and status within
+  a drive. Keep result order from the service. Clearing the filters returns to the current folder.
+
+## Account and file interactions
+
+- **Accounts.** AccountMenu lists signed-in accounts with their names, IDs and a check beside the current one.
+  Work accounts also show their organization. The remaining actions add an account, open Silicon Accounts
+  or sign this browser out of Briefcase. Organizations shows the same accounts in a page section.
+- **Loading.** The workspace layout supplies the current account on the first render. The menu and command
+  palette load other accounts on demand. SectionSkeleton holds the space for the file list while rows load.
+- **Shared files.** List and grid identify the drive owner and senders by account, combining the labels when
+  the owner sent the file. An absent sender stays unknown. Access labels distinguish adding files to a folder
+  from editing an existing item.
+- **File details.** The name opens a preview or browses a folder. Details opens its own tab without fetching
+  preview content until requested. The dialog stays near the top of the screen. Each tab scrolls independently so the tab bar
+  stays still. The preview fills its tab. Sharing groups access controls, people and links separately.
+  Only older versions offer a restore action.
+
+## Earlier design notes
+
+The following notes record earlier design decisions. Use the current interface above and Silicon UI for new work.
+
 > **2026-10-12: the Writings look, light only, no telemetry.** The site now looks like Silicon Writings, the Silicon
 > Apps store and Silicon Accounts: warm paper `#FFFDF9`, ink `#1E1E1C`, Hedvig Letters Serif for titles (page titles in
 > blue `#1F5CB1`), BDO Grotesk for text, Geist Pixel for the wordmark and small labels, the current item on beige

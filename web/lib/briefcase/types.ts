@@ -6,10 +6,11 @@ export type Entry = {
   size: number | null; content_type: string | null; render: string | null; visibility: string;
   updated_at: string | null; created_at: string | null; deleted_at: string | null; self_destruct_at: string | null;
   owner: { type: string; id: string } | null; origin_app_id: string | null; effective_access: string[];
-  permanent_url: string; shared_by?: Account[];
+  permanent_url: string;
 };
 export type EntryPage = { items: Entry[]; next_cursor: string | null };
-export type SharedPage = { items: { entry: Entry; owner: Account; shared_by?: Account[] }[]; next_cursor: string | null };
+export type SharedItem = { entry: Entry; owner: Account; shared_by?: Account[] };
+export type SharedPage = { items: SharedItem[]; next_cursor: string | null };
 export type Grant = { pending_review?: boolean; id: string; principal: { type: string; id: string; public_id?: string; name?: string }; access: string[]; inherit: boolean; expires_at: string | null };
 export type LinkAccess = { enabled: boolean; effective: boolean; can_manage: boolean; inherited_from: string | null; expires_at: string | null; url: string | null };
 export type Version = { id: string; size: number; content_type: string; created_at: string; created_by?: { id: string } };

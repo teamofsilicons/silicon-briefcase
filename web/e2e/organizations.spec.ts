@@ -86,3 +86,89 @@ test("ordinary members cannot see admin controls; mobile layout stays within vie
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: "test-results/organizations-desktop.png", fullPage: true });
 });
+
+test("My files separates root folders from sortable files and opens the selected folder", async ({ page }) => {
+  const org_id = "10000000-0000-4000-8000-000000000001";
+  const folder = {
+    id: "10000000-0000-4000-8000-000000000004", org_id, parent_id: "10000000-0000-4000-8000-000000000005",
+    type: "folder", name: "Design", path: "Design", updated_at: "2026-12-02T00:00:00Z", effective_access: ["read", "write"],
+  };
+  const file = { ...folder, type: "file", content_type: "text/plain" };
+  const items = [
+    { ...file, id: "notes", name: "Notes.txt", path: "Notes.txt", size: 20 },
+    folder,
+    { ...file, id: "brief", name: "Brief.txt", path: "Brief.txt", size: 1024 },
+  ];
+  await page.route("**/api/v1/entries*", route => {
+    const path = new URL(route.request().url()).searchParams.get("path");
+    return route.fulfill({ json: { items: path ? [] : items, next_cursor: null } });
+  });
+  await page.route("**/api/v1/paths/**", route => route.fulfill({ json: folder }));
+  await page.goto("/files");
+  await expect(page.getByRole("heading", { level: 1, name: "My files" })).toBeVisible();
+  await expect(page.getByText("Example Studio · c:ada.example")).toBeVisible();
+  const folders = page.getByRole("region", { name: /^Folders/ });
+  await expect(folders.getByRole("listitem")).toHaveCount(1);
+  const table = page.getByRole("table", { name: "Files in this folder" });
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  await expect(table.locator("tbody tr").first()).toContainText("Brief.txt");
+  await table.getByRole("button", { name: "Sort by Size" }).click();
+  await expect(table.locator("tbody tr").first()).toContainText("Notes.txt");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
+  await expect(table).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Brief.txt/ })).toBeVisible();
+  await folders.getByRole("button", { name: /^Design/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Design" })).toBeVisible();
+  await expect(page.getByText("This folder is empty")).toBeVisible();
+  await page.getByRole("button", { name: "New Folder", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Create in c:ada.example / Design");
+});
+
+test("My files offers a first upload in an empty drive and creates folders in that root", async ({ page }) => {
+  await page.route("**/api/v1/entries*", route => route.fulfill({ json: { items: [], next_cursor: null } }));
+  await page.goto("/files");
+  await expect(page.getByText("No files yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible();
+  await page.getByRole("button", { name: "New Folder", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Create in c:ada.example / My files");
+  await page.getByRole("textbox", { name: "Folder name" }).fill("Sales");
+  const created = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/v1/entries"));
+  await page.getByRole("button", { name: "Create Folder", exact: true }).click();
+  expect((await created).postDataJSON()).toMatchObject({ name: "Sales", parent_id: "10000000-0000-4000-8000-000000000005" });
+});
+
+test("the workspace supports compact navigation and combined drive filters", async ({ page }) => {
+  await page.goto("/files");
+  await expect(page.getByRole("button", { name: /^Details for Product-roadmap/ })).toBeVisible();
+
+  const sidebar = page.getByRole("separator", { name: "Sidebar width" });
+  await page.keyboard.press("Control+b");
+  await expect(sidebar).toHaveAttribute("aria-valuetext", "Icons only");
+  await page.keyboard.press("Control+b");
+  await expect(sidebar).toHaveAttribute("aria-valuetext", /pixels$/);
+
+  const filters = page.getByRole("group", { name: "Drive filters" });
+  await filters.getByRole("button", { name: "Type: any" }).click();
+  await page.getByRole("button", { name: "Images", exact: true }).click();
+  await filters.getByRole("button", { name: "Status: any" }).click();
+  const combined = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/v1/entries" && url.searchParams.get("filter") === "is:image is:expiring";
+  });
+  await page.getByRole("button", { name: "Expiring shares", exact: true }).click();
+  await combined;
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await filters.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(filters.getByRole("button", { name: "Type: any" })).toBeVisible();
+  await expect(filters.getByRole("button", { name: "Status: any" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Briefcase sections" }).click();
+  const menu = page.getByRole("dialog", { name: "Briefcase sections" });
+  await expect(menu.getByRole("button", { name: "Add another account" })).toBeAttached();
+  await menu.getByRole("link", { name: "Shared with me" }).click();
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Shared with me", level: 1 })).toBeVisible();
+});

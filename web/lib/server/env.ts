@@ -4,7 +4,8 @@
  * one exact line per problem, and a route that needs a setting answers the same words instead of guessing.
  *
  *   APP_ID             this app's Silicon Accounts app_id                   [default: appConfig.appId]
- *   APP_SECRET         the app secret (sa_app_…). Server only: the code exchange, refresh and revoke send it (HTTP Basic)
+ *   LOCAL_DEVICE_SIGN_IN  set to 1 for public-client device sign-in on a loopback development server
+ *   APP_SECRET         the hosted app secret (sa_app_…). Server only: the code exchange, refresh and revoke send it (HTTP Basic)
  *   ACCOUNTS_URL       the public origin of Silicon Accounts: the hosted sign-in, and the issuer of every token
  *                      (https://accounts.teamofsilicons.com; a local stack: http://localhost:9590)
  *   ACCOUNTS_API_URL   the Accounts API, server to server                   [default: ACCOUNTS_URL]
@@ -20,7 +21,8 @@ import { appConfig } from "../app.config";
 
 export interface ServerEnv {
   appId: string;
-  appSecret: string;
+  appSecret: string | null;
+  deviceSignIn: boolean;
   /** Origin of the hosted sign-in and the token issuer (no trailing slash). */
   accountsUrl: string;
   /** Where this server calls the Accounts API (no trailing slash). */
@@ -117,10 +119,14 @@ export function readEnv(source: Source = process.env): ServerEnv {
     problems.push(`APP_ID is "${appId}"; an app_id is 2 to 40 characters of a-z, 0-9, "-" and "_" (the one Silicon Apps gave this app).`);
   }
 
-  const appSecret = value(source, "APP_SECRET");
-  if (!appSecret) {
+  const deviceSignIn = value(source, "LOCAL_DEVICE_SIGN_IN") === "1";
+  const appSecret = deviceSignIn ? null : value(source, "APP_SECRET") ?? null;
+  if (deviceSignIn && source.NODE_ENV !== "development") {
+    problems.push("LOCAL_DEVICE_SIGN_IN is only available on the development server.");
+  }
+  if (!deviceSignIn && !appSecret) {
     problems.push(`APP_SECRET is not set. It is the app secret of "${appId}" (sa_app_…), shown once when the app was created in Silicon Apps; set it on the server only.`);
-  } else if (!appSecret.startsWith("sa_app_")) {
+  } else if (appSecret && !appSecret.startsWith("sa_app_")) {
     problems.push(`APP_SECRET does not look like a Silicon Accounts app secret: those start with "sa_app_". Copy the secret of "${appId}" exactly.`);
   }
 
@@ -150,16 +156,26 @@ export function readEnv(source: Source = process.env): ServerEnv {
     ? url("PUBLIC_URL", publicRaw, "origin", production, problems, "https://example.teamofsilicons.com")
     : (problems.push("PUBLIC_URL is not set. Set it to this site's own origin, for example http://127.0.0.1:4100; Silicon Accounts sends sign-ins back to {PUBLIC_URL}/auth/callback."), null);
 
+  if (deviceSignIn) {
+    if (publicUrl && !LOOPBACK.has(new URL(publicUrl).hostname)) {
+      problems.push("LOCAL_DEVICE_SIGN_IN requires a loopback PUBLIC_URL.");
+    }
+    for (const [name, address] of Object.entries({ ACCOUNTS_URL: accountsUrl, ACCOUNTS_API_URL: accountsApiUrl, APP_API_URL: appApiUrl })) {
+      if (address && !address.startsWith("https://") && !LOOPBACK.has(new URL(address).hostname)) {
+        problems.push(name + " must use HTTPS outside loopback for device sign-in.");
+      }
+    }
+  }
   const extraImgOrigins = origins("EXTRA_IMG_ORIGINS", value(source, "EXTRA_IMG_ORIGINS"), problems);
   const extraOrigins = origins("EXTRA_ORIGINS", value(source, "EXTRA_ORIGINS"), problems);
 
-  if (problems.length || !appSecret || !accountsUrl || !accountsApiUrl || !appApiUrl || !sessionSecret || !publicUrl) {
+  if (problems.length || !accountsUrl || !accountsApiUrl || !appApiUrl || !sessionSecret || !publicUrl) {
     throw new EnvError(problems.length ? problems : ["The environment could not be read."]);
   }
-  return { appId, appSecret, accountsUrl, accountsApiUrl, appApiUrl, sessionSecret, publicUrl, extraImgOrigins, extraOrigins, production };
+  return { appId, appSecret, deviceSignIn, accountsUrl, accountsApiUrl, appApiUrl, sessionSecret, publicUrl, extraImgOrigins, extraOrigins, production };
 }
 
-const KEYS = ["NODE_ENV", "APP_ID", "APP_SECRET", "ACCOUNTS_URL", "ACCOUNTS_API_URL", "APP_API_URL", "SESSION_SECRET", "PUBLIC_URL", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS"];
+const KEYS = ["NODE_ENV", "LOCAL_DEVICE_SIGN_IN", "APP_ID", "APP_SECRET", "ACCOUNTS_URL", "ACCOUNTS_API_URL", "APP_API_URL", "SESSION_SECRET", "PUBLIC_URL", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS"];
 let cached: { fingerprint: string; env: ServerEnv } | null = null;
 
 /** The checked settings (cached until the environment changes). Throws EnvError like readEnv. */
@@ -179,6 +195,7 @@ export const secureCookies = (env: ServerEnv = serverEnv()) => env.publicUrl.sta
 
 /** HTTP Basic credentials of this app (the code exchange, refresh, revoke). */
 export function basicAuth(env: ServerEnv = serverEnv()): string {
+  if (!env.appSecret) throw new Error("Device sign-in uses a public client.");
   return `Basic ${Buffer.from(`${env.appId}:${env.appSecret}`, "utf8").toString("base64")}`;
 }
 

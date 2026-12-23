@@ -7,6 +7,7 @@ deploy/aws/production.env
 target
 **/target
 web/node_modules
+web/.dev
 docs-site/node_modules
 docs-site/dist
 dist

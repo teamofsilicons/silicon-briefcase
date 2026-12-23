@@ -25,6 +25,8 @@ import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
 import { api } from "@/lib/client/api";
 import { notify } from "@/lib/notify";
 import { accessLabel, contentUrl, date, entryUrl, message, size, type Activity, type Entry, type EntryPage, type Grant, type LinkAccess, type Version } from "@/lib/briefcase/types";
+import { viewerAccess, type FilePerson } from "@/lib/briefcase/file-identity";
+import { FilePeople } from "./shared-file-info";
 import { Preview } from "./preview";
 import { PersonAvatar, usePerson } from "./person-label";
 import { ShareAccess } from "./share-access";
@@ -55,9 +57,16 @@ function GrantRow({ grant, endpoint, busy, minutes, act }: { grant: Grant; endpo
   );
 }
 
-export function EntryDetail({ entry: initial, onClose, onChanged }: { entry: Entry; onClose: () => void; onChanged: () => void }) {
+export function EntryDetail({ entry: initial, initialTab, people, onClose, onChanged }: {
+  entry: Entry;
+  initialTab: "preview" | "details";
+  people?: FilePerson[];
+  onClose: () => void;
+  onChanged: () => void;
+}) {
   const cache = useQueryClient();
-  const [tab, setTab] = useState("preview");
+  const [tab, setTab] = useState<string>(initialTab);
+  const [previewOpened, setPreviewOpened] = useState(initialTab === "preview");
   const [name, setName] = useState(initial.name);
   const [destination, setDestination] = useState<string | null>(null);
   const [minutes, setMinutes] = useState("");
@@ -101,14 +110,18 @@ export function EntryDetail({ entry: initial, onClose, onChanged }: { entry: Ent
           </div>
         </div>
       ) : (
-        <Tabs value={tab} onValueChange={value => { setTab(value); setFailure(""); }} className={styles.tabs}>
+        <Tabs value={tab} onValueChange={value => {
+          setTab(value);
+          if (value === "preview") setPreviewOpened(true);
+          setFailure("");
+        }} className={styles.tabs}>
           <TabsList aria-label="File details">
             {tabs.map(value => <TabsTrigger key={value} value={value}>{LABELS[value]}</TabsTrigger>)}
           </TabsList>
           {failure ? <Alert tone="danger" title="That did not work" onDismiss={() => setFailure("")}>{failure}</Alert> : null}
 
           <TabsContent value="preview" forceMount className={`${styles.panel} ${styles.previewPanel}`}>
-            <Preview entry={entry} fill />
+            {previewOpened ? <Preview entry={entry} fill /> : null}
             <div className={styles.actions}>
               <ButtonLink href={new URL(entry.permanent_url).pathname} variant="ghost" size="sm"><ExternalLink size={16} strokeWidth={2} aria-hidden="true" />Open Permanent Address</ButtonLink>
               <ButtonLink href={contentUrl(entry.id, true)} variant="secondary" size="sm"><Download size={16} strokeWidth={2} aria-hidden="true" />Download {entry.type === "folder" ? "Folder" : "File"}</ButtonLink>
@@ -177,10 +190,13 @@ export function EntryDetail({ entry: initial, onClose, onChanged }: { entry: Ent
             <div data-sq="surface" className={styles.facts}>
               <DescriptionList>
                 <DescriptionItem label="Location">{entry.path || "/"}</DescriptionItem>
-                <DescriptionItem label="Owner">{entry.owner?.id || "—"}</DescriptionItem>
+                {people ? <DescriptionItem label="Accounts"><FilePeople people={people} /></DescriptionItem> : null}
+                {!people || (entry.owner && entry.owner.id !== entry.org_id) ? (
+                  <DescriptionItem label="Entry owner">{entry.owner?.id || "—"}</DescriptionItem>
+                ) : null}
                 <DescriptionItem label="Created">{date(entry.created_at)}</DescriptionItem>
                 <DescriptionItem label="Updated">{date(entry.updated_at)}</DescriptionItem>
-                <DescriptionItem label="Your access">{entry.effective_access.join(", ")}</DescriptionItem>
+                <DescriptionItem label="Your access">{viewerAccess(entry)}</DescriptionItem>
                 {entry.origin_app_id ? <DescriptionItem label="Created by app">{entry.origin_app_id}</DescriptionItem> : null}
               </DescriptionList>
             </div>

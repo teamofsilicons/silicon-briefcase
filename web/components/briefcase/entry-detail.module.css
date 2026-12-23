@@ -16,9 +16,9 @@
 .tabs > [role="alert"], .tabs > div:not([role="tabpanel"]):not(:first-child) { flex: none; }
 
 /* Panels stay mounted (forceMount): Silicon UI's Tabs pins a panel's height while it animates, which clipped panels whose
-   rows load after they open. The chosen one fills the dialog and scrolls; the others are hidden. A 3px inset keeps
-   focus rings inside the scroller. */
-.panel { display: grid; min-height: 0; min-width: 0; flex: 1; align-content: start; gap: var(--space-block); margin: -3px; padding: 3px; overflow: auto; overscroll-behavior: contain; color: inherit; font: inherit; }
+   rows load after they open. The chosen one fills the dialog and scrolls; the others are hidden. Keep space for
+   focused controls inside the scroller. */
+.panel { display: grid; min-height: 0; min-width: 0; flex: 1; align-content: start; gap: var(--space-block); margin: calc(-1 * var(--space-tight)); padding: var(--space-tight); overflow: auto; overscroll-behavior: contain; color: inherit; font: inherit; }
 .panel[data-state="inactive"] { display: none; }
 /* Sections inside a tab sit on the tab's own gap. */
 .panel > section, .panel > [role="status"] { margin-top: 0; }

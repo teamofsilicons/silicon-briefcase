@@ -19,8 +19,8 @@ export function usePerson(person: ChipAccount, resolve = false): ChipAccount {
   return known ?? profile.data ?? person;
 }
 
-export function PersonLabel({ person, resolve = false }: { person: ChipAccount; resolve?: boolean }) {
-  return <AccountChip account={usePerson(person, resolve)} />;
+export function PersonLabel({ person, resolve = false, note }: { person: ChipAccount; resolve?: boolean; note?: string }) {
+  return <AccountChip account={usePerson(person, resolve)} note={note} />;
 }
 
 /** A person's photo (or initials) at a row's lead size, 28px like the rows' tiles. */

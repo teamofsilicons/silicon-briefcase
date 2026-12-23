@@ -1,8 +1,33 @@
 # Silicon Briefcase web
 
-Next.js 16 App Router, React 19, TypeScript, TanStack Query and Silicon UI (`@teamofsilicons/silicon-ui`, pinned to the version Silicon Accounts uses). The interface is Accounts' own: its frame, tokens, type and page patterns (see DESIGN.md). Node 24+, pnpm 10.33.0. Product configuration is in `lib/app.config.ts`; credentials are server-only.
+Next.js 16 App Router, React 19, TypeScript, TanStack Query and Silicon UI (`@teamofsilicons/silicon-ui`, pinned to the version Silicon Accounts uses). The app uses the shared AppShell, Allo font and Silicon UI design tokens (see DESIGN.md). Node 24+, pnpm 10.33.0. Product configuration is in `lib/app.config.ts`; credentials are server-only.
 
 ## Run locally
+
+### Use your own Silicon Account with the live service
+
+For local development, set the following in the Git-ignored `.env.development.local` and add
+`SESSION_SECRET` with a fresh value from `openssl rand -hex 48`. Leave `APP_SECRET` and
+`ACCOUNTS_API_URL` unset for this configuration.
+
+```dotenv
+LOCAL_DEVICE_SIGN_IN=1
+APP_ID=briefcase
+PUBLIC_URL=http://127.0.0.1:4100
+ACCOUNTS_URL=https://accounts.teamofsilicons.com
+APP_API_URL=https://api.briefcase.teamofsilicons.com/api
+```
+
+Run `pnpm install --frozen-lockfile` and `pnpm dev --hostname 127.0.0.1`. Open
+[Briefcase sign-in](http://127.0.0.1:4100/auth/sign-in), choose **Open Silicon Accounts**, and
+confirm that both tabs show the same code before approving. Keep the Briefcase tab open.
+**This uses live data.** Uploads, deletions and sharing changes affect your actual account.
+
+The server accepts this option only in development with a loopback public URL. It uses Briefcase's
+public client ID for device authorization, refresh and revocation. Device sign-in must be enabled
+for the app in Silicon Accounts. Remove the local device configuration before testing hosted sign-in.
+
+### Run against a local Accounts stack
 
 Copy `.env.example` to `.env.local` and fill the app secret and random session secret. Register `http://127.0.0.1:4100/auth/callback` (or the exact PUBLIC_URL) for app `briefcase` in Accounts. Start the Briefcase API with a migrated PostgreSQL database and S3-compatible storage before running the web app.
 
@@ -16,7 +41,8 @@ Open http://127.0.0.1:4100. Accounts owns email/phone/provider verification. The
 | Setting | Purpose |
 | --- | --- |
 | `APP_ID` | `briefcase` |
-| `APP_SECRET` | `sa_app_…`, held only on the server |
+| `APP_SECRET` | Server-only `sa_app_…` for hosted sign-in |
+| `LOCAL_DEVICE_SIGN_IN` | Set to `1` to opt into device sign-in on a local development server |
 | `ACCOUNTS_URL` | Public Accounts origin and token issuer |
 | `ACCOUNTS_API_URL` | Optional private Accounts API base |
 | `APP_API_URL` | Briefcase service base **including `/api`**, e.g. `http://127.0.0.1:4101/api` |

@@ -92,3 +92,58 @@ test("Contacts outage keeps invitation history and shows a retry", async ({ page
   await expect(page.getByRole("option").first()).toContainText("Grace Hopper");
   await expect(page.getByRole("button", { name: "Retry contacts" })).toBeVisible();
 });
+
+test("same-name files keep their owner, sender and access across Details, Preview and Grid", async ({ page }) => {
+  const scout = { uuid: "10000000-0000-4000-8000-000000000006", id: "si:scout", kind: "silicon", display_name: "Scout" };
+  const grace = { uuid: "10000000-0000-4000-8000-000000000002", id: "c:grace.example", kind: "carbon", display_name: "Grace" };
+  const report = {
+    id: "10000000-0000-4000-8000-000000000021", org_id: scout.uuid, owner: { type: scout.kind, id: scout.uuid },
+    type: "file", name: "Weekly sales.csv", path: "Sales/Weekly sales.csv", size: 11, content_type: "text/csv",
+    permanent_url: "http://127.0.0.1:4190/si:scout/Sales/Weekly%20sales.csv", effective_access: ["read"],
+  };
+  const other = {
+    ...report, id: "10000000-0000-4000-8000-000000000022", org_id: grace.uuid, owner: { type: grace.kind, id: grace.uuid },
+    effective_access: ["read", "update"], path: "An unusually long department folder name/Weekly sales.csv",
+  };
+  const items = [{ entry: report, owner: scout, shared_by: [grace] }, { entry: other, owner: grace, shared_by: [grace] }];
+  await page.route("**/api/v1/shared*", route => route.fulfill({ json: { items, next_cursor: null } }));
+  await page.route(`**/api/v1/entries/${report.id}`, route => route.fulfill({ json: report }));
+  let reads = 0;
+  await page.route(`**/api/v1/entries/${report.id}/content`, route => {
+    reads++;
+    return route.fulfill({ contentType: "text/csv", body: "Day,Qty\nM,2" });
+  });
+  await page.goto(`/shared?from=${grace.uuid}`);
+  const rows = page.getByRole("listitem").filter({ hasText: report.name });
+  const scoutRow = rows.filter({ hasText: scout.id });
+  await expect(rows).toHaveCount(2);
+  await expect(scoutRow).toContainText("Drive owner");
+  await expect(scoutRow).toContainText("My Grace");
+  await expect(scoutRow).toContainText("Sender");
+  await expect(scoutRow).toContainText("View and download");
+  await expect(scoutRow).not.toContainText("Edit");
+  await expect(rows.filter({ hasText: "Drive owner and sender" })).toContainText("Edit");
+
+  await page.getByRole("button", { name: "Details for Weekly sales.csv in si:scout’s drive", exact: true }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("tab", { name: "Details", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByText("Sales/Weekly sales.csv", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(scout.id, { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Sender", { exact: true })).toBeVisible();
+  expect(reads).toBe(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Shared by", exact: true })).toContainText("My Grace");
+
+  await page.getByRole("button", { name: "Grid", exact: true }).click();
+  await expect(scoutRow).toContainText("Sender");
+  await expect(scoutRow).toContainText("View and download");
+  await scoutRow.getByRole("button", { name: /^Weekly sales/ }).click();
+  await expect(dialog.getByRole("tab", { name: "Preview", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByText(/Day,Qty/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(scoutRow.getByText("Drive owner", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

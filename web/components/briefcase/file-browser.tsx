@@ -1,18 +1,15 @@
 "use client";
 
-/**
- * My files, Shared with me, Recent and the Bin, drawn as Silicon Accounts draws its pages: the page bar (the folder's
- * path above its name, the page's buttons at its right), then the page column with a line of context, search and
- * filters, and the entries as one boxed list of rows (a 28px tile for the kind, the name over one detail line, Details at
- * the end), or as cards in the grid view. A file's details open in EntryDetail.
- */
+/** A directory shows its immediate folders and files. Keep search, filtered views,
+ * shares, Recent and Bin in the order supplied by the service. */
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { Check, FolderPlus, Info, LoaderCircle, Timer, Upload, X } from "lucide-react";
+import { Check, FolderPlus, FolderUp, HardDrive, Info, LoaderCircle, Timer, Upload, X } from "lucide-react";
 import { Alert } from "@teamofsilicons/silicon-ui/alert";
 import { Button } from "@teamofsilicons/silicon-ui/button";
+import { FilterToolbar, type FilterChip } from "@teamofsilicons/silicon-ui/filter-toolbar";
 import { Input } from "@teamofsilicons/silicon-ui/input";
 import { SearchField } from "@teamofsilicons/silicon-ui/search-field";
 import { Select } from "@teamofsilicons/silicon-ui/select";
@@ -26,16 +23,22 @@ import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
 import { isWorkAccount, useCurrentAccount } from "@/lib/client/accounts";
 import { api } from "@/lib/client/api";
 import { notify } from "@/lib/notify";
+import { creationParent, driveContext } from "@/lib/briefcase/directory";
+import { sharedPeople, type FilePerson } from "@/lib/briefcase/file-identity";
+import { fileFields, fileFilterQuery } from "@/lib/briefcase/file-filters";
 import { date, message, size, type Drive, type Entry, type EntryPage, type SharedPage } from "@/lib/briefcase/types";
 import { usePeople } from "./people-query";
-import { PersonLabel } from "./person-label";
+import { SharedFileInfo } from "./shared-file-info";
 import { useOrganizations } from "./organizations-query";
+import { DirectoryView } from "./directory-view";
 import { EntryDetail } from "./entry-detail";
 import { FileTile, kindOf } from "./file-kind";
 import styles from "./files.module.css";
 
 type Mode = "files" | "shared" | "recent" | "bin";
-type Transfer = { id: string; file: File; status: "uploading" | "done" | "failed"; error?: string; abort: AbortController; parent: string; drive: string; minutes: string };
+type FileItem = { entry: Entry; people?: FilePerson[]; driveLabel?: string };
+type Selection = { entry: Entry; tab: "preview" | "details" };
+type Transfer = { id: string; file: File; status: "uploading" | "done" | "failed"; error?: string; abort: AbortController; parent: string; minutes: string };
 
 /** One line under an entry's name: what it is, and what matters about it here. */
 function detailFor(entry: Entry, mode: Mode) {
@@ -58,12 +61,13 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
   const [layout, setLayout] = useState<"list" | "grid">("list");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("");
+  const [filters, setFilters] = useState<FilterChip[]>([]);
+  const filter = fileFilterQuery(filters);
   const [from, setFrom] = useState(sharedFrom);
   const [contactFilter, setContactFilter] = useState(sharedContacts);
   const [minTrust, setMinTrust] = useState(sharedTrust);
   const people = usePeople(mode === "shared");
-  const [selected, setSelected] = useState<Entry | null>(initialEntry ?? null);
+  const [selected, setSelected] = useState<Selection | null>(initialEntry ? { entry: initialEntry, tab: "preview" } : null);
   const [newFolder, setNewFolder] = useState(false);
   const [folderName, setFolderName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -72,51 +76,75 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [uploadMinutes, setUploadMinutes] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
-  const drives = useQuery({ queryKey: ["drives"], queryFn: () => api.get<{ items: Drive[] }>("/v1/drives"), initialData: initialDrives });
+  const drives = useQuery({ queryKey: ["drives", accountUuid], queryFn: () => api.get<{ items: Drive[] }>("/v1/drives"), initialData: initialDrives });
   const activeDrive = drives.data?.items.find(item => item.owner.uuid === drive || item.owner.id === drive || (!drive && item.relation === "own"));
-  const currentFolder = useQuery({ queryKey: ["folder", drive, folder], queryFn: () => api.get<Entry>(`/v1/paths/${encodeURIComponent(drive || accountUuid)}/${folder.split("/").map(encodeURIComponent).join("/")}`), enabled: !!folder });
+  const currentFolder = useQuery({ queryKey: ["folder", accountUuid, drive, folder], queryFn: () => api.get<Entry>(`/v1/paths/${encodeURIComponent(drive || accountUuid)}/${folder.split("/").map(encodeURIComponent).join("/")}`), enabled: !!folder });
   const pages = useInfiniteQuery({
     queryKey: ["files", mode, accountUuid, drive, folder, query, filter, from, contactFilter, minTrust], initialPageParam: null as string | null,
-    queryFn: async ({ pageParam, signal }): Promise<EntryPage> => {
+    queryFn: async ({ pageParam, signal }): Promise<EntryPage | SharedPage> => {
       if (query && mode !== "shared") {
         const result = await api.get<{ items: { entry: Entry }[] }>("/v1/search", { query: { q: query, limit: 20 }, signal });
         return { items: result.items.map(item => item.entry), next_cursor: null };
       }
       if (mode === "shared") {
         if (minTrust && (!Number.isInteger(Number(minTrust)) || Number(minTrust) < 1 || Number(minTrust) > 255)) throw new Error("Minimum trust must be a whole number from 1 to 255.");
-        const result = await api.get<SharedPage>("/v1/shared", { query: { cursor: pageParam, from: from || undefined, contacts: contactFilter || undefined, min_trust: minTrust || undefined, q: query || undefined }, signal });
-        return { items: result.items.map(item => ({ ...item.entry, shared_by: item.shared_by ?? [item.owner] })), next_cursor: result.next_cursor };
+        return api.get<SharedPage>("/v1/shared", { query: { cursor: pageParam, from: from || undefined, contacts: contactFilter || undefined, min_trust: minTrust || undefined, q: query || undefined }, signal });
       }
       return api.get<EntryPage>(mode === "bin" ? "/v1/bin" : "/v1/entries", {
         query: { drive, cursor: pageParam, ...(mode !== "bin" ? { path: mode === "files" && !filter ? folder : undefined, filter: mode === "recent" ? "last:100" : filter } : {}) }, signal,
       });
     }, getNextPageParam: last => last.next_cursor ?? undefined,
   });
-  const entries = pages.data?.pages.flatMap(page => page.items) ?? [];
-  const canCreate = mode === "files" && (!folder ? !!activeDrive : currentFolder.data?.effective_access.includes("write"));
-  const driveName = activeDrive?.relation === "custodial" ? `${activeDrive.owner.display_name || activeDrive.owner.id}’s files` : workAccount ? "My work files" : "My personal files";
+  // Listing attribution stays separate from the entry cache, which refreshes from /entries/{id}.
+  const entries = useMemo(() => pages.data?.pages.flatMap(page => page.items.map((item): FileItem =>
+    "entry" in item
+      ? { entry: item.entry, people: sharedPeople(item), driveLabel: item.owner.id ?? item.owner.uuid }
+      : { entry: item },
+  )) ?? [], [pages.data]);
+  const selectedPeople = selected ? entries.find(({ entry }) => entry.id === selected.entry.id)?.people : undefined;
+  const directory = mode === "files" && !query && !filter;
+  const directoryEntries = useMemo(() => directory ? entries.map(item => item.entry) : [], [directory, entries]);
+  const parent = creationParent(activeDrive, folder, currentFolder.data);
+  const canCreate = mode === "files" && !!parent;
+  const foreign = !!drive && drive !== accountUuid && drive !== account?.id && !activeDrive;
+  const context = driveContext(activeDrive, foreign, workAccount, work?.name);
+  const driveName = context.title;
+  const accountLabel = context.account || (!foreign && account?.id);
+  const destination = [accountLabel || context.label, folder || driveName].join(" / ");
   const parts = folder.split("/").filter(Boolean);
   const title = mode === "shared" ? "Shared with me" : query ? "Search results" : mode === "recent" ? "Recent" : mode === "bin" ? "Bin" : parts.at(-1) || driveName;
-  const description = mode === "bin" ? "Deleted files stay here for 45 days. Self-destructing files are removed permanently." : mode === "shared" ? "Files shared directly with you, your teams, and your organization." : mode === "recent" ? "The latest changes across your drive." : workAccount ? `Your files${work ? ` in ${work.name}` : " at work"}. Share with people or teams when you’re ready.` : "Your personal space. Files stay private until you choose to share them.";
+  const description = mode === "bin" ? "Deleted files stay here for 45 days. Self-destructing files are removed permanently."
+    : mode === "shared" ? "Files shared directly with you, your teams, and your organization."
+    : mode === "recent" ? "The latest changes across your drive." : "";
   const filtered = !!(query || filter || from || contactFilter || minTrust);
 
   function navigate(path: string, selectedDrive = drive) {
+    // Folder navigation returns to a directory listing, even from drive-wide results.
+    setQuery("");
+    setSearch("");
+    setFilters([]);
     const params = new URLSearchParams(); if (path) params.set("path", path); if (selectedDrive) params.set("drive", selectedDrive);
     router.push(`/files${params.size ? `?${params}` : ""}`);
   }
   // The folders above this one, then the drive: the page bar's way back (the folder itself is the title).
-  const trail: Crumb[] = mode === "files" && !query && parts.length ? [{ label: driveName, onClick: () => navigate("") }, ...parts.slice(0, -1).map((part, index) => ({ label: part, onClick: () => navigate(parts.slice(0, index + 1).join("/")) }))] : [];
-  function open(entry: Entry) { if (entry.type === "folder" && mode !== "bin") navigate(entry.path, entry.org_id); else setSelected(entry); }
+  const trail: Crumb[] = mode === "files" && !query && parts.length ? [{ label: driveName, onClick: () => foreign ? router.push("/shared") : navigate("") }, ...parts.slice(0, -1).map((part, index) => ({ label: part, onClick: () => navigate(parts.slice(0, index + 1).join("/")) }))] : [];
+  function open(entry: Entry) {
+    if (entry.type === "folder" && mode !== "bin") navigate(entry.path, entry.org_id);
+    else setSelected({ entry, tab: "preview" });
+  }
+  function showDetails(entry: Entry) { setSelected({ entry, tab: "details" }); }
   async function createFolder(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setFailure("");
+    event.preventDefault();
+    if (!canCreate || !parent || !folderName.trim()) return;
+    setBusy(true); setFailure("");
     try {
-      await api.post("/v1/entries", { name: folderName.trim(), parent_id: currentFolder.data?.id ?? activeDrive?.root_id, invitees: [] }, { idempotencyKey: true });
+      await api.post("/v1/entries", { name: folderName.trim(), parent_id: parent, invitees: [] }, { idempotencyKey: true });
       setNewFolder(false); setFolderName(""); await cache.invalidateQueries({ queryKey: ["files"] }); notify.success("Folder created");
     } catch (error) { setFailure(message(error)); } finally { setBusy(false); }
   }
   async function transfer(item: Transfer) {
     const body = new FormData(); body.set("file", item.file, item.file.name);
-    if (item.parent) body.set("parent_id", item.parent); else if (item.drive) body.set("drive", item.drive);
+    body.set("parent_id", item.parent);
     if (item.minutes) body.set("self_destruct_minutes", item.minutes);
     setTransfers(previous => previous.map(t => t.id === item.id ? { ...t, status: "uploading", error: undefined, abort: item.abort } : t));
     try {
@@ -126,43 +154,64 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
     } catch (error) { setTransfers(previous => previous.map(t => t.id === item.id ? { ...t, status: "failed", error: message(error) } : t)); }
   }
   function upload(files: FileList | File[]) {
-    if (!canCreate) return;
-    const added = Array.from(files).map(file => ({ id: crypto.randomUUID(), file, status: "uploading" as const, abort: new AbortController(), parent: currentFolder.data?.id ?? activeDrive?.root_id ?? "", drive, minutes: uploadMinutes }));
+    if (!canCreate || !parent) return;
+    const added = Array.from(files).map(file => ({ id: crypto.randomUUID(), file, status: "uploading" as const, abort: new AbortController(), parent, minutes: uploadMinutes }));
     setTransfers(previous => [...previous, ...added]);
     // Bound concurrent uploads while retaining a stable idempotency key for each retry.
     void (async () => { for (const item of added) await transfer(item); })();
   }
-  const sharers = (entry: Entry) => mode === "shared" && entry.shared_by?.length ? (
-    <span className={styles.sharers}>{entry.shared_by.map(person => <PersonLabel key={person.uuid} person={{ ...person, id: person.id ?? person.uuid }} />)}</span>
-  ) : null;
+
+  const viewSwitch = (
+    <span className={styles.viewSwitch}>
+      <SegmentedControl size="xs" label="View" value={layout} onValueChange={value => setLayout(value === "grid" ? "grid" : "list")}
+        options={[{ value: "list", label: "List" }, { value: "grid", label: "Grid" }]} />
+    </span>
+  );
 
   return <>
     <PageBar trail={trail} title={title} actions={
       <div className={styles.barActions}>
-        {folder && currentFolder.data && mode === "files" ? <Button variant="ghost" size="sm" onClick={() => setSelected(currentFolder.data)} aria-label="Folder details and sharing"><Info size={16} strokeWidth={2} aria-hidden="true" />Details</Button> : null}
-        <span className={styles.viewSwitch}><SegmentedControl size="xs" label="View" value={layout} onValueChange={value => setLayout(value === "grid" ? "grid" : "list")} options={[{ value: "list", label: "List" }, { value: "grid", label: "Grid" }]} /></span>
+        {folder && currentFolder.data && mode === "files" ? <Button variant="ghost" size="sm" onClick={() => showDetails(currentFolder.data)} aria-label="Folder details and sharing"><Info size={16} strokeWidth={2} aria-hidden="true" />Details</Button> : null}
+        {mode !== "files" ? viewSwitch : null}
         {canCreate ? <>
           <Button variant="secondary" size="sm" onClick={() => setNewFolder(true)}><FolderPlus size={16} strokeWidth={2} aria-hidden="true" />New Folder</Button>
           <Button size="sm" onClick={() => fileInput.current?.click()}><Upload size={16} strokeWidth={2} aria-hidden="true" />Upload Files</Button>
         </> : null}
       </div>
     } />
-    <Page width={layout === "grid" ? "default" : "narrow"} className={styles.page}>
+    <Page width={mode === "files" || layout === "grid" ? "default" : "narrow"} className={styles.page}>
       <input ref={fileInput} type="file" multiple hidden onChange={event => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
       <div className={styles.intro}>
-        <p className={styles.lead}>{description}</p>
-        {/* One row of tools, its labels kept for screen readers: the placeholder and the chosen option say what each is. */}
+        {mode === "files" ? (
+          <div className={styles.context}>
+            <p className={styles.location}>
+              <HardDrive size={15} aria-hidden="true" />
+              <span>{context.label}{accountLabel ? ` · ${accountLabel}` : ""}{!directory && canCreate ? ` · Uploads go to ${folder || driveName}` : ""}</span>
+            </p>
+            {canCreate ? (
+              <Button variant={uploadMinutes ? "soft" : "ghost"} size="xs" aria-expanded={uploadOptions} aria-controls={uploadOptions ? "upload-options" : undefined} onClick={() => setUploadOptions(!uploadOptions)}>
+                <Timer size={14} aria-hidden="true" />{uploadMinutes ? `Uploads delete after ${uploadMinutes} min` : "Upload options"}
+              </Button>
+            ) : null}
+          </div>
+        ) : <p className={styles.lead}>{description}</p>}
         <div className={styles.toolbar}>
           <form className={styles.search} role="search" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); }}>
-            <SearchField label="Search files" placeholder="Find a file, or something inside it…" value={search} onValueChange={value => { setSearch(value); if (!value) setQuery(""); }} />
-            <button type="submit" className="sr-only">Search</button>
+            <SearchField hideLabel label="Search files" placeholder={mode === "shared" ? "Search shared files…" : "Search files and contents…"} value={search} onValueChange={value => { setSearch(value); if (!value) setQuery(""); }} />
           </form>
-          {mode === "files" ? <div className={styles.show}><Select label="Show" value={filter || "all"} onValueChange={value => setFilter(value === "all" ? "" : value)} options={[{ value: "all", label: "This folder" }, { value: "is:folder", label: "All folders" }, { value: "is:image", label: "Images" }, { value: "is:document", label: "Documents" }, { value: "is:self-destruct", label: "Self-destructing" }, { value: "is:expiring", label: "Expiring shares" }]} /></div> : null}
-          {canCreate ? (
-            <Button variant={uploadMinutes ? "soft" : "ghost"} size="sm" aria-expanded={uploadOptions} aria-controls="upload-options" onClick={() => setUploadOptions(!uploadOptions)}>
-              <Timer size={16} strokeWidth={2} aria-hidden="true" />{uploadMinutes ? `Uploads Delete After ${uploadMinutes} min` : "Upload Options"}
-            </Button>
+          {mode === "files" && !query ? (
+            <FilterToolbar
+              label="Drive filters"
+              filters={filters}
+              addFilter={{
+                fields: fileFields,
+                onAdd: chip => setFilters(current => [...current.filter(item => item.id !== chip.id), chip]),
+              }}
+              onRemove={id => setFilters(current => current.filter(item => item.id !== id))}
+              onClearAll={() => setFilters([])}
+            />
           ) : null}
+          {mode === "files" ? viewSwitch : null}
         </div>
         {canCreate && uploadOptions ? (
           <div id="upload-options" className={styles.options}>
@@ -178,7 +227,9 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
       </div> : null}
       {mode === "shared" && people.data?.contacts_status === "disconnected" ? <p className={styles.hint}><Link href="/contacts">Connect Silicon Contacts</Link> to filter shared files by saved contacts and trust.</p> : null}
       {mode === "shared" && (people.error || people.data?.contacts_status === "unavailable") ? <p role="status" className={styles.hint}>Contact filters are unavailable. <Button variant="ghost" size="xs" onClick={() => void people.refetch()}>Retry Contacts</Button></p> : null}
-      {drive && drive !== accountUuid ? <Alert tone="info" title="Some of this folder may be hidden">You might not be seeing all the contents of this folder.</Alert> : null}
+      {mode === "files" && filter && !query ? <p className={styles.hint}>Filters apply to the whole drive. Clear them to return to {folder || driveName}.</p> : null}
+      {mode === "files" && drives.error ? <ErrorAlert error={drives.error} action={<Button variant="secondary" size="sm" onClick={() => void drives.refetch()}>Retry drives</Button>} /> : null}
+      {foreign && drives.isSuccess && folder ? <Alert tone="info" title="Some of this folder may be hidden">You might not be seeing all the contents of this folder.</Alert> : null}
       {query ? <div className={styles.results} role="status">
         <span>Results for “{query}” {mode === "shared" ? "within files shared with you" : "across files you can access"}.</span>
         <Button size="xs" variant="ghost" onClick={() => { setQuery(""); setSearch(""); }}>Clear Search</Button>
@@ -196,53 +247,82 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
       </Section> : null}
       {pages.error ? <ErrorAlert error={pages.error} action={<Button variant="secondary" size="sm" onClick={() => void pages.refetch()}>Try Again</Button>} /> : null}
       {currentFolder.error ? <ErrorAlert error={currentFolder.error} /> : null}
-      <div className={styles.dropArea} data-dragging={dragging ? "" : undefined} onDragOver={event => { event.preventDefault(); if (canCreate) setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); upload(event.dataTransfer.files); }}>
+      <div className={styles.dropArea} data-dragging={dragging ? "" : undefined} onDragOver={event => { event.preventDefault(); if (canCreate) setDragging(true); }} onDragLeave={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDragging(false); }} onDrop={event => { event.preventDefault(); setDragging(false); upload(event.dataTransfer.files); }}>
+        {dragging && canCreate ? <div className={styles.dropHint} role="status"><FolderUp size={26} aria-hidden="true" />Drop files in {destination}</div> : null}
         {pages.isPending ? (
           <SectionSkeleton rows={6} label="Loading your files" />
-        ) : entries.length === 0 ? (
-          <div className={styles.empty}>
-            <EmptyState title={filtered ? "No matching files" : mode === "bin" ? "Nothing in the bin" : mode === "shared" ? "A place for shared work" : "Make room for something good"} description={filtered ? "Try another search or clear the filters." : mode === "files" ? "Drop files here, upload a document, or create your first folder." : "Files will appear here when there’s something to show."} action={canCreate ? <Button size="sm" onClick={() => fileInput.current?.click()}>Upload Files</Button> : undefined} />
+        ) : !entries.length && (pages.error || currentFolder.error || (mode === "files" && drives.error)) ? null : entries.length === 0 ? (
+          <div className={styles.empty} data-directory={directory || undefined} data-sq="surface">
+            <EmptyState
+              icon={directory ? <FolderUp aria-hidden="true" size={24} /> : undefined}
+              title={filtered ? "No matching files" : mode === "bin" ? "Nothing in the bin" : mode === "shared" ? "A place for shared work" : folder ? "This folder is empty" : "No files yet"}
+              description={filtered ? "Try another search or clear the filters." : canCreate ? "Drop files here or create a folder to get started." : "Files will appear here when there’s something to show."}
+              action={directory && canCreate ? <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>Choose files</Button> : undefined}
+            />
           </div>
+        ) : directory ? (
+          <DirectoryView key={JSON.stringify([drive, folder])} entries={directoryEntries}
+            layout={layout} more={pages.hasNextPage} onOpen={open} onDetails={showDetails} />
         ) : layout === "grid" ? (
           <ul className={styles.grid} aria-label={title}>
-            {entries.map(entry => (
+            {entries.map(({ entry, people }) => (
               <li key={entry.id}>
                 <button type="button" data-sq="surface" className={styles.card} onClick={() => open(entry)}>
                   <FileTile entry={entry} large />
                   <span className={styles.cardName}>{entry.name}</span>
                   <span className={styles.cardDetail}>{entry.type === "folder" ? "Folder" : size(entry.size)}</span>
-                  {sharers(entry)}
+                  {people ? <SharedFileInfo entry={entry} people={people} /> : null}
                 </button>
               </li>
             ))}
           </ul>
         ) : (
           <Section id="entries" label={title}>
-            {entries.map(entry => (
-              <ActionItem key={entry.id} onClick={() => open(entry)} lead={<FileTile entry={entry} />} title={entry.name} detail={<>{detailFor(entry, mode)}{sharers(entry)}</>} end={<span className={styles.updated}>{date(entry.updated_at)}</span>}>
-                <Button variant="ghost" size="sm" aria-label={`Details for ${entry.name}`} onClick={() => setSelected(entry)}>Details</Button>
+            {entries.map(({ entry, people, driveLabel }) => (
+              <ActionItem
+                key={entry.id}
+                onClick={() => open(entry)}
+                lead={<FileTile entry={entry} />}
+                title={entry.name}
+                detail={people ? <SharedFileInfo entry={entry} people={people} /> : detailFor(entry, mode)}
+                end={<span className={styles.updated}>{date(entry.updated_at)}</span>}
+              >
+                <Button
+                  variant="ghost" size="sm"
+                  aria-label={driveLabel ? `Details for ${entry.name} in ${driveLabel}’s drive` : `Details for ${entry.name}`}
+                  onClick={() => showDetails(entry)}
+                >Details</Button>
               </ActionItem>
             ))}
           </Section>
         )}
       </div>
-      {entries.length || pages.hasNextPage ? <div className={styles.listFoot}>
-        <span>{entries.length} {entries.length === 1 ? "item" : "items"}</span>
+      {(!directory && entries.length > 0) || pages.hasNextPage ? <div className={styles.listFoot}>
+        <span>{entries.length} {entries.length === 1 ? "item" : "items"}{pages.hasNextPage ? " loaded" : ""}</span>
         {pages.hasNextPage ? <Button variant="secondary" size="sm" loading={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>Load More</Button> : null}
       </div> : null}
     </Page>
     <Dialog open={newFolder} onOpenChange={setNewFolder}>
-      <DialogContent title="New Folder" description="Give your work a place to grow.">
+      <DialogContent title="New Folder" description={`Create in ${destination}`}>
         <form onSubmit={createFolder} className={styles.form}>
           <Input label="Folder name" value={folderName} onChange={event => setFolderName(event.target.value)} required autoFocus />
           {failure ? <Alert tone="danger" title="The folder was not created">{failure}</Alert> : null}
           <div className={styles.dialogActions}>
             <Button type="button" variant="ghost" onClick={() => setNewFolder(false)}>Cancel</Button>
-            <Button type="submit" loading={busy}>Create Folder</Button>
+            <Button type="submit" loading={busy} disabled={!canCreate || !folderName.trim()}>Create Folder</Button>
           </div>
         </form>
       </DialogContent>
     </Dialog>
-    {selected ? <EntryDetail key={selected.id} entry={selected} onClose={() => setSelected(null)} onChanged={() => { void cache.invalidateQueries({ queryKey: ["files"] }); }} /> : null}
+    {selected ? (
+      <EntryDetail
+        key={selected.entry.id}
+        entry={selected.entry}
+        initialTab={selected.tab}
+        people={selectedPeople}
+        onClose={() => setSelected(null)}
+        onChanged={() => { void cache.invalidateQueries({ queryKey: ["files"] }); }}
+      />
+    ) : null}
   </>;
 }

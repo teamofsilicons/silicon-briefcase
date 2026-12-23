@@ -4,9 +4,11 @@ The Next.js application uses Silicon Accounts hosted sign-in. Open Briefcase and
 
 ## Files
 
-**My files** opens your drive. Create a folder, drop files on the page, or choose **Upload files**. A transfer can be cancelled and retried; each retry retains the original idempotency key. Uploading the same name into the same folder publishes a new immutable version. Upload options can schedule permanent deletion after 1 minute to 30 days.
+**My files** opens at the root of your current drive. Folders appear first, with files below. Choose **List** to sort loaded files by name, modification date or size, or **Grid** to browse file cards. **Load More** brings the next set into the same view.
 
-Use list or grid view, folder breadcrumbs, the search box, and file-type filters. Recent shows the latest changes. Search includes accessible file content. Entries with more pages offer **Load more**. A shared folder can show only the children you may access.
+Check the account above the search box and use the folder path to confirm where you are. Choose **New Folder**, drop files on the page or select **Upload Files**. These actions are available where you can add items. Retry a cancelled or failed transfer to keep its original idempotency key. Uploading the same name into the same folder publishes a new version. Upload options can schedule permanent deletion after 1 minute to 30 days.
+
+Search includes the names and content of files you can access. Filters apply across the current drive. Clear them to return to the folder. **Recent** shows the latest changes. A shared folder can show only the children you may access.
 
 Choose a file to preview or **Details** for either a file or folder. Previews support images, audio, video, PDFs, text and code, Office/OpenDocument text and tables, and archive listings. Text reads are capped at 256 KiB; document inputs at 10 MiB, with bounded decompression. Download originals for full Office formatting, charts and embedded media. Unsupported types remain downloadable. Uploaded HTML and SVG never execute as site code.
 

@@ -1,6 +1,6 @@
 /**
  * The root layout: <html> and <body>, the Silicon look as Silicon Accounts has it (Silicon UI's styles, the tokens, squircles,
- * the base; text and titles in the system face),
+ * the base and self-hosted Allo for text and titles),
  * the light-only boot script (inline, with the request's CSP nonce from proxy.ts), the app's colour and the
  * metadata every page shares. It ships no client code of its own: the public pages stay server-rendered HTML with a
  * few small islands, and the signed-in workspace mounts its providers in app/(workspace)/layout.tsx. Every page renders
@@ -12,10 +12,18 @@ import "@/styles/squircle.css";
 import "@/styles/base.css";
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
+import localFont from "next/font/local";
 import type { CSSProperties, ReactNode } from "react";
 import { appConfig } from "@/lib/app.config";
 import { publicOrigin } from "@/lib/server/site";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
+
+const allo = localFont({
+  src: "../assets/fonts/allo/AlloVariable.woff2",
+  weight: "100 900",
+  variable: "--font-allo",
+  display: "swap",
+});
 
 export async function generateMetadata(): Promise<Metadata> {
   const origin = publicOrigin();
@@ -45,7 +53,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const accent = appConfig.accent ? ({ "--app-accent-light": appConfig.accent.light, "--app-accent-dark": appConfig.accent.dark } as CSSProperties) : undefined;
   return (
-    <html lang="en" style={accent} suppressHydrationWarning>
+    <html lang="en" className={allo.variable} data-theme="light" data-corners="squircle" style={accent} suppressHydrationWarning>
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>

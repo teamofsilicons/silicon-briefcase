@@ -12,6 +12,7 @@
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import { Avatar } from "@teamofsilicons/silicon-ui/avatar";
+import { Badge } from "@teamofsilicons/silicon-ui/badge";
 import { kindNoun, type AccountKind } from "@/lib/format";
 import styles from "./account-chip.module.css";
 
@@ -39,8 +40,8 @@ export interface AccountChipProps {
 }
 
 /** The Carbon or Silicon marker: a word, so it never depends on colour or an icon alone. */
-export function KindMarker({ kind, size = "sm" }: { kind: AccountKind; size?: "sm" | "xs" }) {
-  return <span className={styles.kind} data-kind={kind} data-size={size} data-sq="surface">{kindNoun(kind)}</span>;
+export function KindMarker({ kind }: { kind: AccountKind }) {
+  return <Badge size="sm" tone={kind === "silicon" ? "info" : "neutral"}>{kindNoun(kind)}</Badge>;
 }
 
 export function AccountChip({ account, variant = "row", note, onRemove, removeLabel, state, trailing, className }: AccountChipProps) {
@@ -54,7 +55,7 @@ export function AccountChip({ account, variant = "row", note, onRemove, removeLa
           {name ? <span className={styles.name}>{name}</span> : null}
           <span className={name ? styles.idMuted : styles.name}>{account.id}</span>
         </span>
-        <KindMarker kind={account.kind} size="xs" />
+        <KindMarker kind={account.kind} />
         {onRemove ? (
           <button type="button" className={styles.remove} onClick={onRemove} aria-label={removeLabel ?? `Remove ${account.id}`}>
             <X size={14} strokeWidth={1.8} aria-hidden="true" />
