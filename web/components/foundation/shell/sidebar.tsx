@@ -1,9 +1,9 @@
 "use client";
 
-import { Ellipsis } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useAppShell } from "@teamofsilicons/silicon-ui/app-shell";
+import { HardDrive } from "lucide-react";
 import { Badge } from "@teamofsilicons/silicon-ui/badge";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { NavItem, NavList, NavSection } from "@teamofsilicons/silicon-ui/nav-list";
@@ -13,12 +13,20 @@ import { useCurrentAccount } from "@/lib/client/accounts";
 import { appConfig, type NavItem as Destination } from "@/lib/app.config";
 import { api } from "@/lib/client/api";
 import { navItemFor } from "@/lib/navigation";
+import { DriveSwitcher } from "./drive-switcher";
+import styles from "./sidebar.module.css";
+
+const groups: { label: string; hrefs: string[] }[] = [
+  { label: "Browse", hrefs: ["/files", "/recent", "/shared"] },
+  { label: "Collaboration", hrefs: ["/silicons", "/share-review", "/inbox"] },
+  { label: "Manage", hrefs: ["/contacts", "/organizations", "/bin", "/settings"] },
+];
 
 export function Sidebar() {
   const pathname = usePathname();
   const drive = useSearchParams().get("drive") || "";
   const account = useCurrentAccount();
-  // FileBrowser fetches the drives. Both the sidebar and the phone menu only read its cache.
+  // FileBrowser and DriveSwitcher share this query, so the sidebar can mark the managed drive page immediately.
   const uuid = account?.uuid ?? "";
   const drives = useQuery({ ...drivesQuery(uuid), enabled: false });
   const section = pathname === "/files" ? resolveDrive(drives.data?.items, drive, uuid, account?.id).section : pathname;
@@ -44,17 +52,18 @@ export function Sidebar() {
   }
 
   return (
-    <NavList label={appConfig.name} onNavigate={closeMenu}>
-      {appConfig.nav.filter(item => !item.secondary).map(row)}
-      <NavSection
-        key={active?.secondary ? active.href : "primary"}
-        label="More"
-        icon={<Ellipsis aria-hidden="true" />}
-        collapsible
-        defaultOpen={!!active?.secondary}
-      >
-        {appConfig.nav.filter(item => item.secondary).map(row)}
+    <NavList label={appConfig.name} className={styles.navigation} onNavigate={closeMenu}>
+      <NavSection label="Drive" icon={<HardDrive size={16} strokeWidth={2} aria-hidden="true" />}>
+        <DriveSwitcher />
       </NavSection>
+      {groups.map(group => (
+        <NavSection key={group.label} label={group.label}>
+          {group.hrefs.map(href => {
+            const item = appConfig.nav.find(destination => destination.href === href);
+            return item ? row(item) : null;
+          })}
+        </NavSection>
+      ))}
     </NavList>
   );
 }

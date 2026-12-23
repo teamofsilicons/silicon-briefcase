@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { Check, FolderPlus, FolderUp, HardDrive, Info, LoaderCircle, Timer, Upload, X } from "lucide-react";
+import { Check, FolderPlus, FolderUp, Info, LoaderCircle, Timer, Upload, X } from "lucide-react";
 import { Alert } from "@teamofsilicons/silicon-ui/alert";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { FilterToolbar, type FilterChip } from "@teamofsilicons/silicon-ui/filter-toolbar";
@@ -205,19 +205,7 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
     <Page width={mode === "files" || layout === "grid" ? "default" : "narrow"} className={mode === "files" ? `${styles.page} ${styles.drive}` : styles.page}>
       <input ref={fileInput} type="file" multiple hidden onChange={event => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
       <div className={styles.intro}>
-        {mode === "files" ? (
-          <div className={styles.context}>
-            <p className={styles.location}>
-              <HardDrive size={15} aria-hidden="true" />
-              <span>{context.label}{accountLabel ? ` · ${accountLabel}` : ""}{!directory && canCreate ? ` · Uploads go to ${folder || driveName}` : ""}</span>
-            </p>
-            {canCreate ? (
-              <Button variant={uploadMinutes ? "soft" : "ghost"} size="xs" aria-expanded={uploadOptions} aria-controls={uploadOptions ? "upload-options" : undefined} onClick={() => setUploadOptions(!uploadOptions)}>
-                <Timer size={14} aria-hidden="true" />{uploadMinutes ? `Uploads delete after ${uploadMinutes} min` : "Upload options"}
-              </Button>
-            ) : null}
-          </div>
-        ) : <p className={styles.lead}>{description}</p>}
+        {mode !== "files" ? <p className={styles.lead}>{description}</p> : null}
         <div className={styles.toolbar}>
           <form className={styles.search} role="search" onSubmit={event => { event.preventDefault(); setQuery(search.trim()); }}>
             <SearchField ref={searchInput} hideLabel label="Search files" placeholder={mode === "shared" ? "Search shared files…" : "Search files and contents…"} value={search} onValueChange={value => { setSearch(value); if (!value) setQuery(""); }} />
@@ -233,6 +221,11 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
               onRemove={id => setFilters(current => current.filter(item => item.id !== id))}
               onClearAll={() => setFilters([])}
             />
+          ) : null}
+          {mode === "files" && canCreate ? (
+            <Button variant={uploadMinutes ? "soft" : "ghost"} size="xs" aria-expanded={uploadOptions} aria-controls={uploadOptions ? "upload-options" : undefined} onClick={() => setUploadOptions(!uploadOptions)}>
+              <Timer size={14} aria-hidden="true" />{uploadMinutes ? `Uploads delete after ${uploadMinutes} min` : "Upload options"}
+            </Button>
           ) : null}
           {mode === "files" ? viewSwitch : null}
         </div>

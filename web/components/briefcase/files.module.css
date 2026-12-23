@@ -63,11 +63,6 @@
 
 @media (prefers-reduced-motion: reduce) { .card, .dropArea { transition: none; } }
 
-/* Drive context stays outside the file listing and the search result count. */
-.context, .location { display: flex; align-items: center; gap: var(--space-related); }
-.context { flex-wrap: wrap; justify-content: space-between; }
-.location { min-width: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); overflow-wrap: anywhere; }
-.location svg { flex: none; }
 .empty[data-directory] { display: grid; align-content: center; min-height: clamp(17rem, 43vh, 30rem); }
 .dropHint { position: absolute; z-index: 1; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-related); padding: var(--space-inset); border-radius: var(--radius-container); background: color-mix(in oklab, var(--surface) 94%, transparent); color: var(--accent-ink); font: var(--body); letter-spacing: var(--body-tracking); overflow-wrap: anywhere; pointer-events: none; }
 .dropHint svg { flex: none; }
