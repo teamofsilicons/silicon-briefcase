@@ -435,7 +435,7 @@ pub(crate) async fn preview(
     if let Some(mime) = mime {
         h.insert(
             header::CONTENT_TYPE,
-            HeaderValue::from_str(mime).map_err(|_| bad("Invalid preview content type"))?,
+            HeaderValue::from_str(&mime).map_err(|_| bad("Invalid preview content type"))?,
         );
     }
     if let Some(length) = length {
