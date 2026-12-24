@@ -10,12 +10,12 @@ use crate::{
         ids::{EntryId, GrantId},
         notification::NotificationInbox,
         permission::{Capability, PermissionGrant},
-        quota::OrganizationUsage,
+        quota::{ActorStorageUsage, OrganizationUsage},
     },
 };
 
 use super::model::{
-    ActivityEvent, AuthorizableEntry, CreateFolderMutation, FileVersionView,
+    ActivityEvent, AuthorizableEntry, CreateFolderMutation, EntryPreview, FileVersionView,
     GrantPermissionCommand, ListBinQuery, ListEntriesQuery, ListPermissionsQuery,
     ListVersionsQuery, MutationMetadata, Page, RevokePermissionCommand, SearchCandidate,
     SearchQuery, UpdateEntryCommand,
@@ -154,6 +154,31 @@ pub trait MetadataRepository: Send + Sync {
         context: &ExecutionContext,
         query: &SearchQuery,
     ) -> Result<Vec<SearchCandidate>, MetadataRepositoryError>;
+
+    /// Searches with an optional semantic embedding. Implementations that do
+    /// not support embeddings retain the lexical search behavior.
+    async fn search_with_embedding(
+        &self,
+        context: &ExecutionContext,
+        query: &SearchQuery,
+        embedding: Option<&[f32]>,
+    ) -> Result<Vec<SearchCandidate>, MetadataRepositoryError> {
+        let _ = embedding;
+        self.search(context, query).await
+    }
+
+    /// Loads a generated preview for the current version of a visible file.
+    async fn load_entry_preview(
+        &self,
+        context: &ExecutionContext,
+        entry_id: EntryId,
+    ) -> Result<Option<EntryPreview>, MetadataRepositoryError>;
+
+    /// Reads per-owner storage tallies for one drive.
+    async fn load_actor_storage_usage(
+        &self,
+        context: &ExecutionContext,
+    ) -> Result<Vec<ActorStorageUsage>, MetadataRepositoryError>;
 
     /// Lists retained versions of a current file.
     async fn list_file_versions(

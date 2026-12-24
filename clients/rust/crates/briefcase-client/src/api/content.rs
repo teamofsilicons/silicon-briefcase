@@ -213,6 +213,12 @@ impl Client {
         self.open_content(url, None).await
     }
 
+    /// Opens the authenticated generated preview image for a file.
+    pub async fn preview(&self, entry_id: Uuid) -> Result<ContentStream> {
+        let url = self.api_url(&["entries", &entry_id.to_string(), "preview"])?;
+        self.open_content(url, None).await
+    }
+
     /// Downloads a file straight to a local path, returning the bytes written.
     ///
     /// # Errors

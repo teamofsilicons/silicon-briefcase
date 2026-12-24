@@ -20,19 +20,19 @@ use crate::{
         media::RenderKind,
         notification::{Notification, NotificationDecision, NotificationInbox, NotificationKind},
         permission::{AccessRight, EffectiveAccess, GrantedAccess, PermissionGrant},
-        quota::OrganizationUsage,
+        quota::{OrganizationUsage, StorageUsage},
     },
     error::AppError,
 };
 
 use super::dto::{
-    ActivityEventDto, ActivityPageDto, ActorRefDto, ActorTypeDto, DailyUsageMeasureDto,
-    EffectiveAccessDto, EffectivePermissionDto, EntryDto, EntryPageDto, EntryTypeDto,
-    EntryVisibilityDto, FileVersionDto, FileVersionSourceDto, GrantAccessDto,
+    ActivityEventDto, ActivityPageDto, ActorRefDto, ActorStorageUsageDto, ActorTypeDto,
+    DailyUsageMeasureDto, EffectiveAccessDto, EffectivePermissionDto, EntryDto, EntryPageDto,
+    EntryTypeDto, EntryVisibilityDto, FileVersionDto, FileVersionSourceDto, GrantAccessDto,
     NotificationDecisionDto, NotificationDto, NotificationInboxDto, NotificationKindDto,
     NotificationSubjectDto, OrganizationUsageDto, PermissionGrantDto, PermissionGrantPageDto,
     PermissionInspectionResultDto, RenderKindDto, RootTypeDto, SearchPageDto, SearchResultDto,
-    UsageMeasureDto,
+    StorageUsageDto, UsageMeasureDto,
 };
 
 /// Returns the next midnight UTC, when a daily allowance returns.
@@ -247,6 +247,9 @@ impl ResponseMapper {
         let download_url = is_file
             .then(|| self.content_url(&organization_id, &entry.path, "attachment"))
             .transpose()?;
+        let preview_url = is_file
+            .then(|| self.preview_url(entry.id.as_uuid()))
+            .transpose()?;
         let render = is_file.then(|| {
             render_kind(RenderKind::classify(
                 entry.name.as_str(),
@@ -270,6 +273,7 @@ impl ResponseMapper {
             permanent_url,
             content_url,
             download_url,
+            preview_url,
             // A reserved container has no proprietor to name.
             owner: (!entry.reserved).then(|| actor(&entry.owner)),
             origin_app_id: entry
@@ -317,6 +321,7 @@ impl ResponseMapper {
             render: None,
             content_url: None,
             download_url: None,
+            preview_url: None,
             owner: None,
             origin_app_id: None,
             effective_access: Vec::new(),
@@ -344,6 +349,29 @@ impl ResponseMapper {
             expires_at: access.expires_at,
             url,
         })
+    }
+
+    pub(crate) fn preview_url(&self, entry_id: uuid::Uuid) -> Result<Url, AppError> {
+        self.public_api_base
+            .join(&format!("entries/{entry_id}/preview"))
+            .map_err(|_| AppError::Internal {
+                category: "preview_url",
+            })
+    }
+
+    pub(crate) fn storage_usage(usage: StorageUsage) -> StorageUsageDto {
+        StorageUsageDto {
+            used_bytes: usage.used_bytes,
+            carbon_used_bytes: usage.carbon_used_bytes,
+            silicons: usage
+                .silicons
+                .into_iter()
+                .map(|item| ActorStorageUsageDto {
+                    actor: actor(&item.actor),
+                    used_bytes: item.used_bytes,
+                })
+                .collect(),
+        }
     }
 
     /// Builds the contracted clean permanent URL for one entry,

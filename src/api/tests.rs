@@ -37,7 +37,7 @@ pub(crate) const TEST_APP_SECRET: &str = "sa_app_briefcase_test_secret_012345678
 /// A well-formed webhook signing secret for tests.
 pub(crate) const TEST_WEBHOOK_SECRET: &str = "whsec_briefcase_test_signing_secret_0123456789";
 
-const CONTRACT: [(&str, &str, &str); 71] = [
+const CONTRACT: [(&str, &str, &str); 73] = [
     ("/accounts/{account}/share-review", "get", "200"),
     ("/accounts/{account}/share-review/{id}", "post", "204"),
     (
@@ -71,6 +71,7 @@ const CONTRACT: [(&str, &str, &str); 71] = [
     ("/entries/{entry_id}", "delete", "204"),
     ("/entries/{entry_id}/content", "get", "200"),
     ("/entries/{entry_id}/download", "get", "200"),
+    ("/entries/{entry_id}/preview", "get", "200"),
     ("/paths/{owner}/{path}", "get", "200"),
     ("/paths/{owner}", "get", "200"),
     ("/org/{org_id}/{path}", "get", "200"),
@@ -96,6 +97,7 @@ const CONTRACT: [(&str, &str, &str); 71] = [
     ("/permissions/effective", "post", "200"),
     ("/search", "get", "200"),
     ("/usage", "get", "200"),
+    ("/usage/storage", "get", "200"),
     ("/reports", "post", "200"),
     ("/notifications", "get", "200"),
     ("/notifications/read", "post", "200"),
@@ -559,6 +561,7 @@ pub(crate) fn test_state_with_store(
         mapper: ResponseMapper::new(&server.public_base_url, server.public_site_base_url.clone()),
         temporary_directory: s3.temporary_directory,
         webhook_settings: webhook.clone(),
+        gemini: None,
     };
     Ok((state, server, webhook))
 }

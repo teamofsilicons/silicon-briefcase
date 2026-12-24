@@ -2047,7 +2047,10 @@ async fn publish_next_version(
     sqlx::query(
         "UPDATE briefcase.search_documents \
             SET extracted_content = NULL, extraction_status = 'pending', \
-                extraction_error_code = NULL, indexed_at = NULL \
+                extraction_error_code = NULL, indexed_at = NULL, \
+                embedding = NULL, embedding_model = NULL, embedding_version_id = NULL, \
+                embedding_status = 'pending', embedding_error_code = NULL, \
+                embedding_updated_at = NULL \
           WHERE org_id = briefcase.current_org_id() AND entry_id = $1",
     )
     .bind(entry_id.as_uuid())

@@ -25,6 +25,7 @@ use crate::{
     config::{ServerSettings, Settings, WebhookSettings},
     infrastructure::{
         accounts::{AccountDirectory, AccountsGateway},
+        gemini::GeminiEmbeddingService,
         postgres::{self, PostgresContentRepository, PostgresRepository, accounts::AccountStore},
         s3::S3ObjectStore,
     },
@@ -63,6 +64,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     postgres::verify_tenant_isolated_role(&database).await?;
     let object_store: Arc<dyn ObjectStore> =
         Arc::new(S3ObjectStore::from_settings(&settings.s3).await);
+    let gemini = GeminiEmbeddingService::from_settings(&settings.gemini)?.map(Arc::new);
     let repository = PostgresRepository::new(database.clone());
     let metadata_repository: Arc<dyn MetadataRepository> = Arc::new(repository.clone());
     let concrete_content = Arc::new(PostgresContentRepository::new(
@@ -131,6 +133,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         ),
         temporary_directory: settings.s3.temporary_directory.clone(),
         webhook_settings: settings.webhook.clone(),
+        gemini,
     };
     let application = router(state, &settings.server, &settings.webhook);
     let listener = tokio::net::TcpListener::bind(settings.server.bind_addr).await?;
@@ -411,6 +414,7 @@ fn ordinary_routes() -> Router<AppState> {
             post(permissions::inspect_permissions),
         )
         .route("/api/v1/search", get(entries::search))
+        .route("/api/v1/entries/{entry_id}/preview", get(entries::preview))
         .route("/api/v1/reports", post(reports::submit))
         .route("/api/v1/telemetry", post(system::telemetry_removed))
         .route(
@@ -442,6 +446,7 @@ fn ordinary_routes() -> Router<AppState> {
             delete(entries::make_permanent),
         )
         .route("/api/v1/usage", get(usage::organization_usage))
+        .route("/api/v1/usage/storage", get(usage::storage_usage))
         .route("/api/v1/bin", get(entries::list_bin))
         .route(
             "/api/v1/bin/{entry_id}/restore",

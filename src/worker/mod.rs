@@ -3,11 +3,13 @@
 mod cleanup;
 mod delegated_cleanup;
 mod email;
+mod embeddings;
 mod extraction;
 pub(crate) mod lifetimes;
 mod maintenance;
 mod outbox;
 mod policy;
+mod previews;
 
 use std::io;
 
@@ -22,7 +24,7 @@ use tracing::{error, info};
 use crate::{
     application::ports::ObjectStore,
     config::{WorkerProcessSettings, WorkerSettings},
-    infrastructure::{postgres, s3::S3ObjectStore},
+    infrastructure::{gemini::GeminiEmbeddingService, postgres, s3::S3ObjectStore},
 };
 
 /// Runs the durable worker until an interrupt or termination signal arrives.
@@ -43,8 +45,9 @@ pub async fn run(settings: WorkerProcessSettings) -> anyhow::Result<()> {
     postgres::verify_cross_tenant_role(&pool).await?;
 
     let objects = S3ObjectStore::from_settings(&settings.s3).await;
+    let gemini = GeminiEmbeddingService::from_settings(&settings.gemini)?;
     let runtime = WorkerRuntime::new(settings.worker, settings.s3.operation_timeout)?;
-    let result = Box::pin(runtime.run(&pool, &objects)).await;
+    let result = Box::pin(runtime.run(&pool, &objects, gemini.as_ref())).await;
     pool.close().await;
     result
 }
@@ -82,7 +85,12 @@ impl WorkerRuntime {
         })
     }
 
-    async fn run<O>(self, pool: &PgPool, objects: &O) -> anyhow::Result<()>
+    async fn run<O>(
+        self,
+        pool: &PgPool,
+        objects: &O,
+        gemini: Option<&GeminiEmbeddingService>,
+    ) -> anyhow::Result<()>
     where
         O: ObjectStore + ?Sized,
     {
@@ -122,7 +130,7 @@ impl WorkerRuntime {
                     }
                 }
                 _ = maintenance.tick() => {
-                    self.run_maintenance(pool, objects).await;
+                    self.run_maintenance(pool, objects, gemini).await;
                 }
             }
         }
@@ -147,8 +155,12 @@ impl WorkerRuntime {
         }
     }
 
-    async fn run_maintenance<O>(&self, pool: &PgPool, objects: &O)
-    where
+    async fn run_maintenance<O>(
+        &self,
+        pool: &PgPool,
+        objects: &O,
+        gemini: Option<&GeminiEmbeddingService>,
+    ) where
         O: ObjectStore + ?Sized,
     {
         if let Ok(stats) = maintenance::run(pool).await {
@@ -158,6 +170,8 @@ impl WorkerRuntime {
                 removed_search_documents = stats.removed_search_documents,
                 expired_idempotency_records = stats.expired_idempotency_records,
                 pruned_notifications = stats.pruned_notifications,
+                reconciled_previews = stats.reconciled_previews,
+                reconciled_actor_usage = stats.reconciled_actor_usage,
                 "worker database maintenance completed"
             );
         } else {
@@ -166,6 +180,38 @@ impl WorkerRuntime {
                 error_code = "maintenance_database_error",
                 "worker database maintenance failed"
             );
+        }
+
+        match previews::run(pool, self.batch_size).await {
+            Ok(stats) => info!(
+                event = "preview_generation_completed",
+                generated = stats.generated,
+                deferred = stats.deferred,
+                "preview generation batch completed"
+            ),
+            Err(_) => error!(
+                event = "preview_generation_failed",
+                error_code = "preview_generation_database_error",
+                "preview generation batch failed"
+            ),
+        }
+
+        if let Some(gemini) = gemini {
+            match embeddings::run(pool, objects, gemini, self.batch_size).await {
+                Ok(stats) => info!(
+                    event = "embedding_index_completed",
+                    indexed = stats.indexed,
+                    failed = stats.failed,
+                    deferred = stats.deferred,
+                    model = gemini.model(),
+                    "Gemini embedding batch completed"
+                ),
+                Err(_) => error!(
+                    event = "embedding_index_failed",
+                    error_code = "embedding_database_error",
+                    "Gemini embedding batch failed"
+                ),
+            }
         }
 
         if let Ok(stats) = extraction::run(pool, objects, self.batch_size).await {

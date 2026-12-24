@@ -115,14 +115,14 @@ pub use error::{ApiError, Error, IncompatibleContract, OperationMismatch, Result
 pub use media::{DEFAULT_CONTENT_TYPE, guess_content_type};
 pub use models::{
     AccessRight, Account, AccountKind, AccountRef, AccountSummary, AccountsInfo, ActivityEvent,
-    ActorRef, ActorType, AllowedAccount, AllowedAccounts, ArchiveItem, ArchiveItemType,
-    ArchiveListing, BucketConfiguration, BucketConfigurationState, BucketConfigurationStatus,
-    DailyUsageMeasure, Drive, DriveList, DriveRelation, DriveUsage, EffectiveAccess,
-    EffectivePermission, EncryptionMode, Entry, EntryPage, EntryType, EntryVisibility, FileVersion,
-    FileVersionPage, IncomingShares, Moved, Notification, NotificationDecision, NotificationInbox,
-    NotificationKind, NotificationSubject, PermissionGrant, PermissionInspection, RenderKind,
-    SearchResult, ServiceStatus, ShareOffer, ShareReviewDecision, ShareReviewPage, SharedEntry,
-    SharedPage, UsageMeasure,
+    ActorRef, ActorStorageUsage, ActorType, AllowedAccount, AllowedAccounts, ArchiveItem,
+    ArchiveItemType, ArchiveListing, BucketConfiguration, BucketConfigurationState,
+    BucketConfigurationStatus, DailyUsageMeasure, Drive, DriveList, DriveRelation, DriveUsage,
+    EffectiveAccess, EffectivePermission, EncryptionMode, Entry, EntryPage, EntryType,
+    EntryVisibility, FileVersion, FileVersionPage, IncomingShares, Moved, Notification,
+    NotificationDecision, NotificationInbox, NotificationKind, NotificationSubject,
+    PermissionGrant, PermissionInspection, RenderKind, SearchResult, ServiceStatus, ShareOffer,
+    ShareReviewDecision, ShareReviewPage, SharedEntry, SharedPage, StorageUsage, UsageMeasure,
 };
 pub use requests::{
     ByteRange, Destination, EntryUpdate, ListEntries, NewFolder, NewGrant, PermissionQuery, Upload,

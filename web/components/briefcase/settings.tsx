@@ -6,12 +6,10 @@
  */
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CloudUpload, HardDrive, UserRound } from "lucide-react";
+import { HardDrive, UserRound } from "lucide-react";
 import { Alert } from "@teamofsilicons/silicon-ui/alert";
-import { Badge } from "@teamofsilicons/silicon-ui/badge";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { Input } from "@teamofsilicons/silicon-ui/input";
-import { Progress } from "@teamofsilicons/silicon-ui/progress";
 import { Switch } from "@teamofsilicons/silicon-ui/switch";
 import { Select } from "@teamofsilicons/silicon-ui/select";
 import { Page } from "@/components/foundation/layout/layout";
@@ -20,7 +18,7 @@ import { LinkItem, Row, Section, SectionSkeleton, Tile } from "@/components/foun
 import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
 import { api } from "@/lib/client/api";
 import { notify } from "@/lib/notify";
-import { date, message, size, type Drive, type Usage } from "@/lib/briefcase/types";
+import { message, size, type Drive, type StorageUsage } from "@/lib/briefcase/types";
 import styles from "./settings.module.css";
 
 export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } }) {
@@ -31,7 +29,7 @@ export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } 
   const [report, setReport] = useState("");
   const [bucket, setBucket] = useState({ bucket_name: "", region: "us-east-1", role_arn: "", prefix: "briefcase", aws_account_id: "", encryption_mode: "sse_s3", kms_key_arn: "" });
   const chosen = initialDrives.items.find(item => item.owner.uuid === drive);
-  const usage = useQuery({ queryKey: ["usage", drive], queryFn: () => api.get<Usage>("/v1/usage", { query: { drive } }), enabled: !!drive });
+  const usage = useQuery({ queryKey: ["storage-usage"], queryFn: () => api.get<StorageUsage>("/v1/usage/storage") });
   const shareSettingsPath = `/v1/accounts/${encodeURIComponent(drive)}/incoming-shares`;
   const shareSettingsKey = ["incoming-shares", drive];
   const incoming = useQuery({
@@ -53,10 +51,6 @@ export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } 
       cache.setQueryData(shareSettingsKey, saved);
     }, "Incoming share settings saved");
   }
-  const meters = usage.data ? [
-    { key: "storage", label: "Storage", icon: HardDrive, data: usage.data.storage, detail: `${size(usage.data.storage.used_bytes)} of ${size(usage.data.storage.limit_bytes)}` },
-    { key: "uploads", label: "Uploads today", icon: CloudUpload, data: usage.data.daily_uploads, detail: `${size(usage.data.daily_uploads.used_bytes)} of ${size(usage.data.daily_uploads.limit_bytes)} · returns ${date(usage.data.daily_uploads.resets_at)}` },
-  ] : [];
 
   return <>
     <PageBar title="Settings" />
@@ -70,18 +64,11 @@ export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } 
       ) : null}
 
       {usage.error ? <ErrorAlert error={usage.error} /> : null}
-      {usage.isPending && drive ? <SectionSkeleton rows={2} title label="Loading usage" /> : meters.length ? (
-        <Section id="usage" title="Usage">
-          {meters.map(meter => {
-            const Icon = meter.icon;
-            const percent = meter.data.limit_bytes ? Math.min(100, Math.round((meter.data.used_bytes / meter.data.limit_bytes) * 100)) : 0;
-            return (
-              <Row key={meter.key} lead={<Tile><Icon size={16} strokeWidth={2} /></Tile>} title={meter.label} detail={meter.detail}>
-                <span className={styles.meter} aria-hidden="true"><Progress value={meter.data.used_bytes} max={meter.data.limit_bytes || 1} /></span>
-                <Badge size="sm" tone={percent >= 90 ? "warning" : "neutral"} aria-label={`${percent}% used`}>{percent}%</Badge>
-              </Row>
-            );
-          })}
+      {usage.isPending ? <SectionSkeleton rows={3} title label="Loading storage usage" /> : usage.data ? (
+        <Section id="usage" title="Storage used">
+          <Row lead={<Tile><HardDrive size={16} strokeWidth={2} /></Tile>} title="All stored data" detail={size(usage.data.used_bytes)} />
+          <Row lead={<Tile><UserRound size={16} strokeWidth={2} /></Tile>} title="Carbon-owned files" detail={size(usage.data.carbon_used_bytes)} />
+          {usage.data.silicons.map(silicon => <Row key={silicon.actor.id} lead={<Tile><HardDrive size={16} strokeWidth={2} /></Tile>} title={silicon.actor.id} detail={size(silicon.used_bytes)} />)}
         </Section>
       ) : null}
 

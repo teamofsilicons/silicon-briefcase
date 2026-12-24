@@ -1,6 +1,6 @@
 # Operation inventory
 
-Contract **5.3.0**, API namespace **v1** (`/api/v1`). Generated from [openapi.yaml](../../openapi.yaml), which is
+Contract **5.4.0**, API namespace **v1** (`/api/v1`). Generated from [openapi.yaml](../../openapi.yaml), which is
 the wire reference; the service serves the same list at `GET /api/version`, and a client checks every operation's
 id, method, path and revision there before its first call.
 
@@ -43,6 +43,7 @@ Permanent addresses read `https://briefcase.teamofsilicons.com/{owner id}/{path}
 | `updateEntry` | `PATCH /entries/{entry_id}` | 1.1.0 | bearer |
 | `moveEntryToBin` | `DELETE /entries/{entry_id}` | 1.0.0 | bearer |
 | `readEntryContent` | `GET /entries/{entry_id}/content` | 1.0.0 | bearer |
+| `readEntryPreview` | `GET /entries/{entry_id}/preview` | 1.0.0 | bearer |
 | `downloadEntry` | `GET /entries/{entry_id}/download` | 1.0.0 | bearer |
 | `uploadFile` | `POST /uploads` | 1.1.0 | bearer |
 | `listPermissions` | `GET /entries/{entry_id}/permissions` | 1.0.0 | bearer |
@@ -67,6 +68,7 @@ Permanent addresses read `https://briefcase.teamofsilicons.com/{owner id}/{path}
 | `listVersions` | `GET /entries/{entry_id}/versions` | 1.0.0 | bearer |
 | `restoreVersion` | `POST /entries/{entry_id}/versions/{version_id}/restore` | 1.0.0 | bearer |
 | `readOrganizationUsage` | `GET /usage` | 2.0.0 | bearer |
+| `readStorageUsage` | `GET /usage/storage` | 1.0.0 | bearer |
 | `listBin` | `GET /bin` | 1.1.0 | bearer |
 | `restoreEntry` | `POST /bin/{entry_id}/restore` | 1.0.0 | bearer |
 | `configureOrganizationBucket` | `PUT /storage/configuration` | 2.0.0 | bearer |

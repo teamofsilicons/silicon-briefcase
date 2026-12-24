@@ -9,7 +9,28 @@
 
 use std::fmt;
 
+use super::actor::ActorRef;
 use super::multipart::{GIB, TIB};
+
+/// Bytes retained for one Carbon or Silicon in one drive.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActorStorageUsage {
+    /// The account that owns the stored entries.
+    pub actor: ActorRef,
+    /// Bytes across all retained versions.
+    pub used_bytes: u64,
+}
+
+/// Storage used across the drives visible to one Carbon.
+#[derive(Clone, Debug, Eq, PartialEq, Default)]
+pub struct StorageUsage {
+    /// Total bytes retained by the Carbon and its Silicons.
+    pub used_bytes: u64,
+    /// Bytes owned by Carbon drives.
+    pub carbon_used_bytes: u64,
+    /// Per-Silicon storage tallies.
+    pub silicons: Vec<ActorStorageUsage>,
+}
 
 /// One binary pebibyte.
 pub const PIB: u64 = 1_024 * TIB;

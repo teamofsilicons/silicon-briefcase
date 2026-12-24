@@ -25,7 +25,7 @@ pub const SELECTED_VERSION_HEADER: HeaderName = HeaderName::from_static("briefca
 pub const SUPPORTED_API_VERSIONS: [&str; 1] = ["v1"];
 
 /// Version of the published contract document, matching `openapi.yaml`.
-pub const CONTRACT_VERSION: &str = "5.3.0";
+pub const CONTRACT_VERSION: &str = "5.4.0";
 
 /// Service identity a client checks before trusting anything else it reads.
 pub const SERVICE_NAME: &str = "silicon-briefcase";
@@ -44,7 +44,7 @@ pub struct OperationVersion {
 }
 
 /// Every contracted operation, with the revision this build serves.
-pub const OPERATIONS: [OperationVersion; 71] = [
+pub const OPERATIONS: [OperationVersion; 73] = [
     operation(
         "listShareReview",
         "1.0.0",
@@ -259,6 +259,13 @@ pub const OPERATIONS: [OperationVersion; 71] = [
         "/entries/{entry_id}/versions/{version_id}/restore",
     ),
     operation("readOrganizationUsage", "2.0.0", "GET", "/usage"),
+    operation(
+        "readEntryPreview",
+        "1.0.0",
+        "GET",
+        "/entries/{entry_id}/preview",
+    ),
+    operation("readStorageUsage", "1.0.0", "GET", "/usage/storage"),
     operation("listBin", "1.1.0", "GET", "/bin"),
     operation("restoreEntry", "1.0.0", "POST", "/bin/{entry_id}/restore"),
     operation(

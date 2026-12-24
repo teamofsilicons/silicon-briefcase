@@ -79,7 +79,7 @@ async function handle(request: NextRequest): Promise<NextResponse> {
 
   const bodyless = method === "HEAD" || upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
   const response = new NextResponse(bodyless ? null : upstream.body, { status: upstream.status, headers: relayResponseHeaders(upstream.headers) });
-  if (/^v1\/(entries\/[^/]+\/(content|download)|paths\/)/.test(path) && !upstream.headers.get("content-type")?.includes("application/json")) response.headers.set("content-security-policy", "default-src 'none'; sandbox; style-src 'unsafe-inline'");
+  if (/^v1\/(entries\/[^/]+\/(content|download|preview)|paths\/)/.test(path) && !upstream.headers.get("content-type")?.includes("application/json")) response.headers.set("content-security-policy", "default-src 'none'; sandbox; style-src 'unsafe-inline'");
   if (rotated) writeSession(response, session);
   return response;
 }
