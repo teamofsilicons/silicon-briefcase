@@ -13,7 +13,9 @@ use thiserror::Error;
 use crate::config::GeminiSettings;
 
 const API_ORIGIN: &str = "https://generativelanguage.googleapis.com/v1beta/models";
-const MAX_TEXT_BYTES: usize = 1_000_000;
+// Gemini Embedding 2 accepts 8,192 input tokens. Keep extracted text well
+// below that ceiling so a filename, MIME type and provider framing still fit.
+const MAX_TEXT_BYTES: usize = 24_000;
 
 /// A configured Gemini embedding client.
 #[derive(Clone)]
@@ -96,13 +98,18 @@ impl GeminiEmbeddingService {
             });
             description.push_str(content_type);
         }
-        if let Some(extracted_text) = extracted_text {
-            description.push_str(if self.uses_embedding_two() {
-                " | text: "
-            } else {
-                "\n\nExtracted text:\n"
-            });
-            description.push_str(&truncate_utf8(extracted_text, MAX_TEXT_BYTES));
+        // When the original bytes are present, Gemini can read their visual and
+        // text content directly. Omitting the duplicate extraction keeps PDFs
+        // and multimodal files inside the model's shared input-token limit.
+        if inline_bytes.is_none() {
+            if let Some(extracted_text) = extracted_text {
+                description.push_str(if self.uses_embedding_two() {
+                    " | text: "
+                } else {
+                    "\n\nExtracted text:\n"
+                });
+                description.push_str(&truncate_utf8(extracted_text, MAX_TEXT_BYTES));
+            }
         }
         let mut parts = vec![json!({"text": description})];
         if let (Some(bytes), Some(content_type)) = (inline_bytes, content_type)
@@ -115,11 +122,26 @@ impl GeminiEmbeddingService {
                 }
             }));
         }
-        self.embed_parts(
+        let request = self.embed_parts(
             parts,
             (!self.uses_embedding_two()).then_some("RETRIEVAL_DOCUMENT"),
-        )
-        .await
+        );
+        match request.await {
+            Ok(values) => Ok(values),
+            Err(error) if inline_bytes.is_some() => {
+                // Some MIME types or oversized documents cannot be sent inline
+                // even though their metadata can still be indexed. Preserve
+                // natural-language search for those files with a text-only
+                // retry instead of marking the document permanently failed.
+                self.embed_parts(
+                    vec![json!({"text": description})],
+                    (!self.uses_embedding_two()).then_some("RETRIEVAL_DOCUMENT"),
+                )
+                .await
+                .map_err(|_| error)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// The configured model identifier.
