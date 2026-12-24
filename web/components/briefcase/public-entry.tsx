@@ -1,15 +1,35 @@
 /* eslint-disable next/no-img-element -- Shared images must retain the authenticated origin and cannot use a remote image optimizer. */
 /* eslint-disable jsx-a11y/media-has-caption -- User-uploaded media has no supplied captions; do not fabricate a caption track. */
 'use client';
+
+/**
+ * A shared link, opened by anyone: the account site's frame without the section list (brand, then Sign in or Open
+ * workspace at the end), the page bar with the file's name and Download, then its preview or, for a folder, its rows.
+ */
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
-import { File, Folder, Download, ArrowRight } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Download, LoaderCircle } from 'lucide-react';
+import { Alert } from '@teamofsilicons/silicon-ui/alert';
+import { Button } from '@teamofsilicons/silicon-ui/button';
+import { ButtonLink } from '@teamofsilicons/silicon-ui/button-link';
+import { EmptyState } from '@teamofsilicons/silicon-ui/empty-state';
 import { bytes } from '@/lib/api';
 import { readTextPreview } from '@/lib/text-preview';
 import { textFormat } from '@/lib/preview-document';
 import { richPreview } from '@/lib/rich-preview';
 import { fileLocation, readFileLocation } from '@/lib/file-location';
+import { AppShell } from '@/components/shell/app-shell';
+import {
+  Banner,
+  Lead,
+  Note,
+  Page,
+  PageBar,
+  RowLink,
+  Section,
+} from '@/components/shell/page';
+import { FileTile, format } from './file-list';
+import pageStyles from './file-page.module.css';
+import styles from './workspace.module.css';
 
 type PublicEntry = {
   id: string;
@@ -19,7 +39,14 @@ type PublicEntry = {
   content_type: string | null;
   size: number | null;
 };
-type Page = { items: PublicEntry[]; next_cursor: string | null };
+type Listing = { items: PublicEntry[]; next_cursor: string | null };
+
+const asEntry = (entry: PublicEntry) => ({
+  name: entry.name,
+  type: entry.entry_type,
+  render: null,
+  content_type: entry.content_type,
+});
 
 export default function PublicEntryView({
   onSignIn,
@@ -99,15 +126,15 @@ export default function PublicEntryView({
         );
         setEntry(item);
         if (item.entry_type === 'folder') {
-          const page = await read<Page>(
+          const page = await read<Listing>(
             endpoint(current.path, 'contents'),
             abort.signal,
           );
           setChildren(page.items);
           setCursor(page.next_cursor);
         } else {
-          const format = textFormat({ ...item, render: null });
-          if (format) {
+          const kind = textFormat({ ...item, render: null });
+          if (kind) {
             const excerpt = await readTextPreview(
               endpoint(item.path, 'inline'),
               abort.signal,
@@ -116,7 +143,7 @@ export default function PublicEntryView({
             );
             const rendered = await richPreview(
               excerpt.text,
-              format,
+              kind,
               abort.signal,
             );
             if (!abort.signal.aborted)
@@ -135,126 +162,176 @@ export default function PublicEntryView({
   }, [read]);
   const source = entry ? endpoint(entry.path, 'inline') : '';
   return (
-    <main className="public-share">
-      {testQuery() && (
-        <aside className="testing-view-banner">
-          Testing environment · Shared sandbox link
-        </aside>
-      )}
-      <header>
-        <Link href="/">Silicon Briefcase</Link>
-        <Button variant="outline" onClick={onSignIn}>
-          {authenticated ? 'Open workspace' : 'Sign in'}{' '}
-          <ArrowRight size={16} />
+    <AppShell
+      brandHref="/"
+      account={
+        <Button variant="secondary" size="sm" onClick={onSignIn}>
+          {authenticated ? 'Open Workspace' : 'Sign In'}
         </Button>
-      </header>
+      }
+    >
+      {testQuery() ? (
+        <Banner title="Testing environment">A shared sandbox link.</Banner>
+      ) : null}
       {loading ? (
-        <output>Opening shared link…</output>
+        <>
+          <PageBar title="Shared link" />
+          <Page>
+            <Lead>
+              <LoaderCircle className="spin" size={14} aria-hidden="true" />{' '}
+              Opening the shared link…
+            </Lead>
+          </Page>
+        </>
       ) : error ? (
-        <div role="alert">
-          <h1>{error}</h1>
-          <p>Sign in if this entry was shared with your account.</p>
-        </div>
-      ) : (
-        entry && (
-          <>
-            <p className="detail-hint">
-              Shared from {org} · Anyone with this link can view and download
-            </p>
-            <h1>{entry.name}</h1>
-            <p>
-              {entry.entry_type === 'folder'
-                ? 'Shared folder'
-                : bytes(entry.size)}
-            </p>
-            <a
-              className="download-link"
-              href={endpoint(entry.path, 'attachment')}
-            >
-              <Download size={16} />
-              Download{entry.entry_type === 'folder' ? ' .tar.zst' : ''}
-            </a>
+        <>
+          <PageBar title="Shared link" />
+          <Page>
+            <div className={styles.alert}>
+              <Alert tone="danger" title={error}>
+                Sign in if this was shared with your account.
+              </Alert>
+            </div>
+          </Page>
+        </>
+      ) : entry ? (
+        <>
+          <PageBar
+            title={entry.name}
+            actions={
+              <ButtonLink
+                href={endpoint(entry.path, 'attachment')}
+                variant={
+                  entry.entry_type === 'folder' ? 'secondary' : 'primary'
+                }
+                size="sm"
+              >
+                <Download size={16} strokeWidth={2} aria-hidden="true" />
+                Download{entry.entry_type === 'folder' ? ' (.tar.zst)' : ''}
+              </ButtonLink>
+            }
+          />
+          <Page>
+            <Lead>
+              Shared from <strong>{org}</strong>
+              {entry.entry_type === 'file'
+                ? ' · ' + format(asEntry(entry)) + ' · ' + bytes(entry.size)
+                : ''}
+              . Anyone with this link can view and download it.
+            </Lead>
             {entry.entry_type === 'folder' ? (
-              <div className="public-files">
-                {children.map((child) => (
-                  <a
-                    key={child.id}
-                    href={
-                      fileLocation(org, child.path) +
-                      (testQuery() ? '?' + testQuery() : '')
-                    }
+              <>
+                {children.length ? (
+                  <Section
+                    id="shared-contents"
+                    title="Inside"
+                    count={children.length}
                   >
-                    {child.entry_type === 'folder' ? (
-                      <Folder size={20} />
-                    ) : (
-                      <File size={20} />
-                    )}
-                    <span>{child.name}</span>
-                    <small>{bytes(child.size)}</small>
-                  </a>
-                ))}
-                {!children.length && <p>This folder is empty.</p>}
-                {cursor && (
-                  <Button
-                    disabled={loading}
-                    onClick={async () => {
-                      setLoading(true);
-                      try {
-                        const page = await read<Page>(
-                          endpoint(entry.path, 'contents', cursor),
-                        );
-                        setChildren((v) => [...v, ...page.items]);
-                        setCursor(page.next_cursor);
-                      } catch (e) {
-                        setError(
-                          e instanceof Error
-                            ? e.message
-                            : 'Unable to load more.',
-                        );
-                      } finally {
-                        setLoading(false);
-                      }
-                    }}
-                  >
-                    More files
-                  </Button>
+                    {children.map((child) => (
+                      <RowLink
+                        key={child.id}
+                        href={
+                          fileLocation(org, child.path) +
+                          (testQuery() ? '?' + testQuery() : '')
+                        }
+                        lead={<FileTile entry={asEntry(child)} />}
+                        title={child.name}
+                        detail={
+                          child.entry_type === 'folder'
+                            ? 'Folder'
+                            : format(asEntry(child)) + ' · ' + bytes(child.size)
+                        }
+                      />
+                    ))}
+                  </Section>
+                ) : (
+                  <div className={styles.empty}>
+                    <EmptyState
+                      title="This folder is empty"
+                      description="Nothing has been added to it yet."
+                    />
+                  </div>
                 )}
-              </div>
-            ) : entry.content_type?.startsWith('image/') ? (
-              <img className="public-preview" src={source} alt={entry.name} />
-            ) : entry.content_type?.startsWith('video/') ? (
-              <video className="public-preview" controls src={source} />
-            ) : entry.content_type?.startsWith('audio/') ? (
-              <audio controls src={source} />
-            ) : preview ? (
-              <div className="text-preview">
-                {preview.truncated && (
-                  <p>
-                    Showing the first 1 MiB. Download for the complete contents.
-                  </p>
-                )}
-                {preview.note && <p>{preview.note}</p>}
-                <iframe
-                  className="public-preview"
-                  title={entry.name}
-                  sandbox=""
-                  referrerPolicy="no-referrer"
-                  srcDoc={preview.document}
-                />
-              </div>
-            ) : entry.content_type === 'application/pdf' ? (
-              <iframe
-                className="public-preview"
-                title={entry.name}
-                sandbox=""
-                src={source}
-              />
+                {cursor ? (
+                  <div className={styles.listFoot}>
+                    <span>{children.length} items</span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={loading}
+                      onClick={async () => {
+                        setLoading(true);
+                        try {
+                          const page = await read<Listing>(
+                            endpoint(entry.path, 'contents', cursor),
+                          );
+                          setChildren((v) => [...v, ...page.items]);
+                          setCursor(page.next_cursor);
+                        } catch (e) {
+                          setError(
+                            e instanceof Error
+                              ? e.message
+                              : 'Unable to load more.',
+                          );
+                        } finally {
+                          setLoading(false);
+                        }
+                      }}
+                    >
+                      More Files
+                    </Button>
+                  </div>
+                ) : null}
+              </>
             ) : (
-              <p>Preview unavailable for this format. Download to open it.</p>
+              <div data-sq="surface" className={pageStyles.preview}>
+                {entry.content_type?.startsWith('image/') ? (
+                  <img
+                    className={pageStyles.media}
+                    src={source}
+                    alt={entry.name}
+                  />
+                ) : entry.content_type?.startsWith('video/') ? (
+                  <video className={pageStyles.media} controls src={source} />
+                ) : entry.content_type?.startsWith('audio/') ? (
+                  <audio controls src={source} />
+                ) : preview ? (
+                  <div className={pageStyles.document}>
+                    {preview.truncated || preview.note ? (
+                      <p className={pageStyles.previewNote}>
+                        {preview.truncated
+                          ? 'Showing the first 1 MiB. Download for the complete contents. '
+                          : ''}
+                        {preview.note}
+                      </p>
+                    ) : null}
+                    <iframe
+                      title={entry.name}
+                      sandbox=""
+                      referrerPolicy="no-referrer"
+                      srcDoc={preview.document}
+                    />
+                  </div>
+                ) : entry.content_type === 'application/pdf' ? (
+                  <iframe
+                    className={pageStyles.frame}
+                    title={entry.name}
+                    sandbox=""
+                    src={source}
+                  />
+                ) : (
+                  <div className={pageStyles.noPreview}>
+                    <FileTile entry={asEntry(entry)} />
+                    <Note>
+                      No preview for this format. Download it to open it.
+                    </Note>
+                  </div>
+                )}
+              </div>
             )}
-          </>
-        )
-      )}
-    </main>
+          </Page>
+        </>
+      ) : null}
+    </AppShell>
   );
 }

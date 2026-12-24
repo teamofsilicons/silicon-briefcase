@@ -371,6 +371,26 @@ Authority: bearerAuth **or** bearerAuth + testingEnvironmentKey.
 | 206 | Requested byte range of the file | `application/octet-stream` string (binary) |
 | default | Error | `application/json` Error |
 
+## Read the generated preview image attached to a file
+
+`GET /entries/{entry_id}/preview` · `readEntryPreview`
+
+Returns the current file's attached preview image. A deterministic SVG card is
+returned while the worker is generating the persisted preview, so an interface
+can render the URL immediately after an upload.
+
+Authority: bearerAuth **or** bearerAuth + testingEnvironmentKey.
+
+| Parameter | Location | Required | Meaning |
+| --- | --- | --- | --- |
+| `X-Org-ID` | header | yes | string |
+| `entry_id` | path | yes | string (uuid) |
+
+| Response | Meaning | Body |
+| --- | --- | --- |
+| 200 | Preview image | `image/svg+xml` or another image media type |
+| default | Error | `application/json` Error |
+
 ## Download current file bytes as an attachment
 
 `GET /entries/{entry_id}/download` · `downloadEntry`
@@ -900,6 +920,25 @@ Authority: bearerAuth **or** bearerAuth + testingEnvironmentKey.
 | Response | Meaning | Body |
 | --- | --- | --- |
 | 200 | Consumption and limits | `application/json` OrganizationUsage |
+| default | Error | `application/json` Error |
+
+## Report retained bytes for Carbon and each Silicon
+
+`GET /usage/storage` · `readStorageUsage`
+
+Returns exact stored bytes for the organization, Carbon-owned files, and each
+active Silicon. Retained historical versions and bin items are included. The
+response contains no limits, tiers, or available-space figure.
+
+Authority: bearerAuth **or** bearerAuth + testingEnvironmentKey.
+
+| Parameter | Location | Required | Meaning |
+| --- | --- | --- | --- |
+| `X-Org-ID` | header | yes | string |
+
+| Response | Meaning | Body |
+| --- | --- | --- |
+| 200 | Retained bytes by owner | `application/json` StorageUsage |
 | default | Error | `application/json` Error |
 
 ## List recoverable entries, newest deletion first

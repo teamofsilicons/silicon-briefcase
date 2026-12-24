@@ -19,6 +19,7 @@ export type Entry = {
   updated_at: string | null;
   content_type: string | null;
   render: string | null;
+  preview_url?: string | null;
   effective_access: string[];
   visibility: string;
   owner: { type: string; id: string } | null;

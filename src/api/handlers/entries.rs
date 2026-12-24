@@ -372,6 +372,21 @@ pub(crate) async fn search(
     let context = extract::authenticate(&state, &headers, IamAction::Search, &resource).await?;
     let query = SearchQuery::new(query.q, query.limit.unwrap_or(20))
         .map_err(|_| AppError::validation("invalid_search"))?;
+    let query = if let Some(gemini) = &state.gemini {
+        match gemini.embed_query(&query.query).await {
+            Ok(embedding) => query.with_embedding(embedding),
+            Err(error) => {
+                tracing::warn!(
+                    event = "semantic_search_embedding_failed",
+                    error = %error,
+                    "semantic search fell back to lexical search"
+                );
+                query
+            }
+        }
+    } else {
+        query
+    };
     let results = extract::scoped(&context, state.metadata.search(&context, &query))
         .await
         .map_err(metadata_error)?;

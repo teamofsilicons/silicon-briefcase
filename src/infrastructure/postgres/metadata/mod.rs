@@ -32,7 +32,7 @@ use crate::{
         ids::{EntryId, GrantId, VersionId},
         notification::{NotificationInbox, NotificationKind},
         permission::{AccessRight, Capability, GrantedAccess, PermissionGrant},
-        quota::OrganizationUsage,
+        quota::{OrganizationUsage, ActorStorageUsage, StorageUsage},
         version::{VersionNumber, VersionSource},
     },
 };
@@ -1092,11 +1092,17 @@ impl MetadataRepository for PostgresRepository {
         builder.push_bind(query.query.clone());
         builder.push(
             "))) AS term \
-                     ) AS lexemes \
+                     ) AS lexemes, \
+             ",
+        );
+        builder.push_bind(query.embedding.clone());
+        builder.push(
+            "::real[] AS embedding \
              ) \
              SELECT document.entry_id, \
                     (2.0 * ts_rank(document.filename_search, search_query.value) \
-                         + ts_rank(document.content_search, search_query.value))::real AS score, \
+                         + ts_rank(document.content_search, search_query.value) \
+                         + semantic.score)::real AS score, \
                     document.filename_search @@ search_query.value AS filename_match, \
                     content.hits AS content_hits, \
                     CASE WHEN document.content_search @@ search_query.value \
@@ -1115,11 +1121,19 @@ impl MetadataRepository for PostgresRepository {
                       FROM unnest(document.content_search) AS word \
                      WHERE word.lexeme = ANY(search_query.lexemes) \
                  ) AS content \
+          CROSS JOIN LATERAL ( \
+                    SELECT COALESCE(SUM(query_value * document_value), 0)::double precision AS score \
+                      FROM unnest(search_query.embedding) WITH ORDINALITY AS query_vector(query_value, position) \
+                      JOIN unnest(document.embedding) WITH ORDINALITY AS document_vector(document_value, position) \
+                        USING (position) \
+                 ) AS semantic \
           LEFT JOIN briefcase.organization_tags AS tag \
                  ON tag.org_id = entry.org_id AND tag.tag_id = entry.tag_id \
               WHERE document.org_id = briefcase.current_org_id() AND entry.deleted_at IS NULL \
-                AND (document.filename_search @@ search_query.value \
-                     OR document.content_search @@ search_query.value) \
+                AND ((document.filename_search @@ search_query.value \
+                      OR document.content_search @@ search_query.value) \
+                     OR (search_query.embedding IS NOT NULL AND document.embedding IS NOT NULL \
+                         AND document.embedding_version_id = entry.current_version_id)) \
                 AND (",
         );
         builder.push_bind(authorization.role().has_administrative_access());
@@ -1156,7 +1170,7 @@ impl MetadataRepository for PostgresRepository {
                 id: actor.id().as_str(),
             },
         );
-        builder.push(") ORDER BY filename_match DESC, content_hits DESC, score DESC, document.entry_id LIMIT ");
+        builder.push(") ORDER BY score DESC, filename_match DESC, content_hits DESC, document.entry_id LIMIT ");
         builder.push_bind(i64::from(query.limit));
         let rows = builder
             .build_query_as::<SearchHit>()
@@ -1689,6 +1703,63 @@ impl MetadataRepository for PostgresRepository {
             .map_err(|_| MetadataRepositoryError::Unavailable)?;
         request.transaction.commit().await.map_err(map_sql)?;
         Ok(usage)
+    }
+
+    async fn load_storage_usage(&self, context: &ExecutionContext) -> Result<StorageUsage> {
+        #[derive(sqlx::FromRow)]
+        struct SiliconUsageRow {
+            actor_id: String,
+            used_bytes: i64,
+        }
+
+        let mut request = begin(self, context).await?;
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(stored_bytes, 0) FROM briefcase.organization_usage \
+              WHERE org_id = briefcase.current_org_id()",
+        )
+        .fetch_optional(&mut *request.transaction)
+        .await
+        .map_err(map_sql)?
+        .unwrap_or(0);
+        let carbon: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(stored_bytes), 0) \
+               FROM briefcase.actor_storage_usage \
+              WHERE org_id = briefcase.current_org_id() AND actor_type = 'carbon'",
+        )
+        .fetch_one(&mut *request.transaction)
+        .await
+        .map_err(map_sql)?;
+        let silicons = sqlx::query_as::<_, SiliconUsageRow>(
+            "SELECT member.actor_id, COALESCE(usage.stored_bytes, 0) AS used_bytes \
+               FROM briefcase.organization_members AS member \
+          LEFT JOIN briefcase.actor_storage_usage AS usage \
+                 ON usage.org_id = member.org_id \
+                AND usage.actor_type = member.actor_type \
+                AND usage.actor_id = member.actor_id \
+              WHERE member.org_id = briefcase.current_org_id() \
+                AND member.actor_type = 'silicon' \
+                AND member.membership_status = 'active' \
+              ORDER BY member.actor_id",
+        )
+        .fetch_all(&mut *request.transaction)
+        .await
+        .map_err(map_sql)?;
+        request.transaction.commit().await.map_err(map_sql)?;
+
+        Ok(StorageUsage {
+            used_bytes: u64::try_from(total).map_err(internal_data)?,
+            carbon_used_bytes: u64::try_from(carbon).map_err(internal_data)?,
+            silicons: silicons
+                .into_iter()
+                .map(|row| {
+                    Ok(ActorStorageUsage {
+                        actor_type: "silicon".to_owned(),
+                        actor_id: row.actor_id,
+                        used_bytes: u64::try_from(row.used_bytes).map_err(internal_data)?,
+                    })
+                })
+                .collect::<Result<_>>()?,
+        })
     }
 
     async fn mark_notifications_read(

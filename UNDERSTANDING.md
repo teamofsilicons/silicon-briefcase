@@ -592,14 +592,3 @@ Space Station also support web, for web it has 2 possible pathways: analytics & 
 # Configurability
 
 We ship highly configurable apps with sensible defaults. Very much like VS Code. flags to toggle / customize behaviors.
-
-
-# Updates
-
-For each Briefcase app release, provide one Honeycomb-compatible .tar.gz with [honeycomb.yaml](honeycomb.yaml) at the archive root and the prebuilt CLI for all required targets. Use this file to map the `briefcase` command for app_id `briefcase` to each target's executable. Before packaging, set the version to the app release version and include the binaries at the paths defined in the file. Run `honeycomb validate` and then `honeycomb pack` to create the archive. Refer to [Honeycomb docs](https://docs.honeycomb.teamofsilicons.com/) for packaging, installation and updates. The CLI uses the app's release version. Installation and updates would be handled by Honeycomb, so Briefcase must not run its own updater for a Honeycomb-managed installation. The Rust client package remains a normal project dependency.
-
-# Identifier schema
-
-Silicon IDs use `si:{silicon_id}` (for example `si:cos`), Carbon IDs use `c:{carbon_id}` (for example `c:saket`), and application IDs use the bare `{app_id}` (for example `briefcase`). The components after `si:` and `c:` are handles; each prefix appears exactly once. Silicon IDs and application IDs do not contain an organisation component. Organisation membership and application ownership are stored separately under `org_id`.
-
-Outside the schema patterns above, fields and standalone placeholders named `silicon_id`, `sid`, `carbon_id`, or `cid` carry the complete prefixed public ID; `app_id` carries the bare application ID. This applies to authentication, API and CLI inputs and outputs, configuration, permissions, URLs, events and stored identity references. Where a CLI selector uses `@`, it precedes the complete ID, such as `@si:cos` or `@c:saket`.

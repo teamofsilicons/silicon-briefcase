@@ -138,6 +138,8 @@ pub struct EntryDto {
     pub content_url: Option<Url>,
     /// Authenticated attachment URL for a file.
     pub download_url: Option<Url>,
+    /// Authenticated preview-image URL for a file.
+    pub preview_url: Option<Url>,
     /// Represented actor who owns the entry; absent for a traversal folder.
     pub owner: Option<ActorRefDto>,
     /// Verified application that originated the entry.
@@ -424,6 +426,28 @@ pub struct OrganizationUsageDto {
     pub storage: UsageMeasureDto,
     /// Upload volume within the current UTC day.
     pub daily_uploads: DailyUsageMeasureDto,
+}
+
+/// Storage consumed by the account and each Silicon.
+#[derive(Clone, Debug, Serialize)]
+pub struct StorageUsageDto {
+    /// Bytes retained by every Carbon and Silicon in the organization.
+    pub used_bytes: u64,
+    /// Bytes retained by Carbon-owned files.
+    pub carbon_used_bytes: u64,
+    /// Per-Silicon retained bytes.
+    pub silicons: Vec<ActorStorageUsageDto>,
+}
+
+/// One Silicon's retained storage.
+#[derive(Clone, Debug, Serialize)]
+pub struct ActorStorageUsageDto {
+    /// Actor namespace, always `silicon` in this response.
+    pub actor_type: String,
+    /// IAM actor identifier.
+    pub actor_id: String,
+    /// Bytes retained by this Silicon's files and versions.
+    pub used_bytes: u64,
 }
 
 /// One consumption figure against its limit.

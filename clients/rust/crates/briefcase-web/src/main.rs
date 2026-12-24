@@ -167,6 +167,7 @@ async fn main() -> anyhow::Result<()> {
             get(files::stat).patch(files::rename).delete(files::trash),
         )
         .route("/browser/entries/{id}/content", get(files::content))
+        .route("/browser/entries/{id}/preview", get(files::preview))
         .route("/browser/entries/{id}/versions", get(files::versions))
         .route(
             "/browser/entries/{id}/versions/{version}/restore",
@@ -203,6 +204,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/browser/bin/{id}/restore", post(files::restore_bin))
         .route("/browser/search", get(files::search))
         .route("/browser/usage", get(files::usage))
+        .route("/browser/usage/storage", get(organization::storage_usage))
         .route(
             "/browser/environments",
             get(environments::list).post(environments::create),

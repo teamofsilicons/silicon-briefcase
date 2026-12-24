@@ -1,8 +1,10 @@
 'use client';
 import { useRef, useState, type SubmitEvent } from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Button } from '@teamofsilicons/silicon-ui/button';
+import { Input } from '@teamofsilicons/silicon-ui/input';
 import { api, enterTestingEnvironment, type BrowserSession } from '@/lib/api';
+import { Note } from '@/components/shell/page';
+import styles from './entry.module.css';
 
 export default function TestSignIn() {
   const [expanded, setExpanded] = useState(false);
@@ -44,9 +46,10 @@ export default function TestSignIn() {
     }
   }
   return (
-    <section className="test-sign-in">
+    <div className={styles.actions}>
       <Button
-        variant="outline"
+        className={styles.full}
+        variant="secondary"
         disabled={busy}
         aria-expanded={expanded}
         onClick={() => {
@@ -57,26 +60,24 @@ export default function TestSignIn() {
           operation.current = '';
         }}
       >
-        {expanded ? 'Close testing sign-in' : 'Sign in to a test environment'}
+        {expanded ? 'Close Testing Sign-In' : 'Sign In to a Test Environment'}
       </Button>
-      {expanded && (
-        <form onSubmit={submit} className="test-sign-in-form">
-          <p>
+      {expanded ? (
+        <form onSubmit={submit} className={styles.testForm}>
+          <p className={styles.testIntro}>
             Use your IAM test application secret and a test identity. A
-            production login is optional.
+            production sign-in is optional.
           </p>
-          <label htmlFor="test-org">Test organisation (optional)</label>
           <Input
-            id="test-org"
+            label="Test organisation (optional)"
             value={org}
             disabled={busy}
             autoComplete="off"
             onChange={(e) => changed(setOrg, e.target.value)}
             placeholder="tos"
           />
-          <label htmlFor="test-app-secret">Test app secret</label>
           <Input
-            id="test-app-secret"
+            label="Test app secret"
             required
             type="password"
             value={secret}
@@ -84,9 +85,8 @@ export default function TestSignIn() {
             autoComplete="off"
             onChange={(e) => changed(setSecret, e.target.value)}
           />
-          <label htmlFor="test-slt">IAM test SLT or Carbon/Silicon ID</label>
           <Input
-            id="test-slt"
+            label="IAM test SLT or Carbon/Silicon ID"
             required
             type="password"
             value={slt}
@@ -94,16 +94,12 @@ export default function TestSignIn() {
             autoComplete="off"
             onChange={(e) => changed(setSlt, e.target.value)}
           />
-          {error && (
-            <p className="error-box" role="alert">
-              {error}
-            </p>
-          )}
-          <Button type="submit" disabled={busy}>
-            {busy ? 'Opening test environment…' : 'Enter test environment'}
+          {error ? <Note tone="danger">{error}</Note> : null}
+          <Button type="submit" loading={busy} disabled={busy}>
+            Enter Test Environment
           </Button>
         </form>
-      )}
-    </section>
+      ) : null}
+    </div>
   );
 }

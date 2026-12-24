@@ -65,9 +65,15 @@ Prepare a private JSON file using a secure editor/secret manager. Its schema is:
   "BRIEFCASE_TELEMETRY_TABLE_KEY": "<siliconbriefcase-table-key>",
   "BRIEFCASE_TEST_ENVIRONMENT_ENCRYPTION_KEY": "<base64-encoded-random-32-bytes>",
   "BRIEFCASE_API_DATABASE_PASSWORD": "<strong-random-runtime-password>",
-  "BRIEFCASE_WORKER_DATABASE_PASSWORD": "<different-strong-random-runtime-password>"
+  "BRIEFCASE_WORKER_DATABASE_PASSWORD": "<different-strong-random-runtime-password>",
+  "BRIEFCASE_GEMINI_API_KEY": "<Gemini API key for semantic file search>"
 }
 ```
+
+`BRIEFCASE_GEMINI_API_KEY` is optional. When present, the worker indexes every
+file with `gemini-embedding-2` and the search endpoint adds natural-language
+ranking. The API and worker read the key from the existing application secret,
+so it never belongs in an image or a command-line argument.
 
 These are placeholders, not values to deploy. Generate credentials using a
 cryptographically secure generator and place the real values only in that

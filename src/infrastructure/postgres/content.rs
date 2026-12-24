@@ -61,6 +61,15 @@ pub struct PostgresContentRepository {
     platform: S3Settings,
 }
 
+/// A persisted preview image ready to relay to an authorized interface.
+#[derive(Clone, Debug)]
+pub(crate) struct PreviewAsset {
+    /// Media type of the preview bytes.
+    pub content_type: String,
+    /// Image bytes.
+    pub bytes: Vec<u8>,
+}
+
 impl PostgresContentRepository {
     pub(crate) async fn public_download(
         &self,
@@ -136,6 +145,39 @@ impl PostgresContentRepository {
 
     pub(crate) fn metadata_repository(&self) -> &PostgresRepository {
         &self.repository
+    }
+
+    /// Loads the current persisted preview image for one entry.
+    pub(crate) async fn read_preview(
+        &self,
+        context: &ExecutionContext,
+        entry_id: EntryId,
+    ) -> Result<Option<PreviewAsset>, AppError> {
+        let mut request = content_begin(&self.repository, context).await?;
+        #[derive(sqlx::FromRow)]
+        struct Row {
+            content_type: String,
+            image_bytes: Vec<u8>,
+        }
+        let row = sqlx::query_as::<_, Row>(
+            "SELECT preview.content_type, preview.image_bytes \
+               FROM briefcase.entry_previews AS preview \
+               JOIN briefcase.entries AS entry \
+                 ON entry.org_id = preview.org_id AND entry.entry_id = preview.entry_id \
+              WHERE preview.org_id = briefcase.current_org_id() \
+                AND preview.entry_id = $1 \
+                AND preview.version_id = entry.current_version_id \
+                AND preview.status = 'ready'",
+        )
+        .bind(entry_id.as_uuid())
+        .fetch_optional(&mut *request.transaction)
+        .await
+        .map_err(database_error)?;
+        request.transaction.commit().await.map_err(database_error)?;
+        Ok(row.map(|row| PreviewAsset {
+            content_type: row.content_type,
+            bytes: row.image_bytes,
+        }))
     }
 
     fn platform_target(&self, context: &ExecutionContext) -> StorageTarget {
@@ -1051,9 +1093,9 @@ impl ContentRepository for PostgresContentRepository {
                     storage_region, storage_prefix, storage_encryption_mode, storage_kms_key_arn, \
                     object_key, object_version_id, etag, checksum_algorithm, checksum_type, \
                     checksum_value, size_bytes, \
-                    content_type, created_by_type, created_by_id, content_sha256 \
+                    content_type, created_by_type, created_by_id, content_sha256, owner_type, owner_id \
              ) VALUES (briefcase.current_org_id(), $1, $2, $3, 'restore', $4, $5, $6, $7, \
-                       $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, (SELECT content_sha256 FROM briefcase.entry_versions WHERE org_id=briefcase.current_org_id() AND entry_id=$1 AND version_id=$4))",
+                       $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, (SELECT content_sha256 FROM briefcase.entry_versions WHERE org_id=briefcase.current_org_id() AND entry_id=$1 AND version_id=$4), $22, $23)",
         )
         .bind(command.entry_id.as_uuid())
         .bind(preparation.new_version_id.as_uuid())
@@ -1076,6 +1118,8 @@ impl ContentRepository for PostgresContentRepository {
         .bind(&preparation.content_type)
         .bind(actor_kind(actor.kind()))
         .bind(actor.id().as_str())
+        .bind(actor_kind(entry.entry.owner.kind()))
+        .bind(entry.entry.owner.id().as_str())
         .execute(&mut *request.transaction)
         .await
         .map_err(database_error)?;
@@ -1890,9 +1934,9 @@ async fn publish_file_content(
                 storage_config_id, bucket_name, storage_region, storage_prefix, \
                 storage_encryption_mode, storage_kms_key_arn, object_key, object_version_id, etag, \
                 checksum_algorithm, checksum_type, checksum_value, size_bytes, content_type, \
-                created_by_type, created_by_id, content_sha256 \
+                created_by_type, created_by_id, content_sha256, owner_type, owner_id \
          ) VALUES (briefcase.current_org_id(), $1, $2, 1, 'upload', $3, $4, $5, $6, $7, \
-                   $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)",
+                   $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)",
     )
     .bind(entry_id.as_uuid())
     .bind(version_id.as_uuid())
@@ -1914,6 +1958,8 @@ async fn publish_file_content(
     .bind(actor_kind(actor.kind()))
     .bind(actor.id().as_str())
     .bind(content_sha256)
+    .bind(actor_kind(actor.kind()))
+    .bind(actor.id().as_str())
     .execute(&mut **transaction)
     .await
     .map_err(database_error)?;
@@ -2017,9 +2063,9 @@ async fn publish_next_version(
                 storage_config_id, bucket_name, storage_region, storage_prefix, \
                 storage_encryption_mode, storage_kms_key_arn, object_key, object_version_id, etag, \
                 checksum_algorithm, checksum_type, checksum_value, size_bytes, content_type, \
-                created_by_type, created_by_id, content_sha256 \
+                created_by_type, created_by_id, content_sha256, owner_type, owner_id \
          ) VALUES (briefcase.current_org_id(), $1, $2, $3, 'upload', $4, $5, $6, $7, $8, \
-                   $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+                   $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)",
     )
     .bind(entry_id.as_uuid())
     .bind(version_id.as_uuid())
@@ -2042,6 +2088,8 @@ async fn publish_next_version(
     .bind(actor_kind(actor.kind()))
     .bind(actor.id().as_str())
     .bind(content_sha256)
+    .bind(actor_kind(entry.entry.owner.kind()))
+    .bind(entry.entry.owner.id().as_str())
     .execute(&mut **transaction)
     .await
     .map_err(database_error)?;

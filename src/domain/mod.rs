@@ -13,6 +13,7 @@ pub mod media;
 pub mod multipart;
 pub mod notification;
 pub mod permission;
+pub mod preview;
 pub mod quota;
 pub mod storage;
 pub mod version;

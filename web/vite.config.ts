@@ -1,5 +1,4 @@
 import { sites } from '@openai/sites-vite-plugin';
-import tailwindcss from '@tailwindcss/postcss';
 import vinext from 'vinext';
 import { defineConfig, type ProxyOptions, type ViteDevServer } from 'vite';
 import hostingConfig from './.openai/hosting.json' with { type: 'json' };
@@ -10,7 +9,7 @@ const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
 const { d1, r2 } = hostingConfig;
 
 const browserProxy: ProxyOptions = {
-  target: 'http://127.0.0.1:4318',
+  target: process.env.BRIEFCASE_DEV_GATEWAY || 'http://127.0.0.1:4318',
   changeOrigin: false,
   configure(proxy) {
     proxy.on('proxyReq', (outgoing, incoming) => {
@@ -62,12 +61,11 @@ export default defineConfig(async () => {
   const { cloudflare } = await import('@cloudflare/vite-plugin');
 
   return {
-    css: { postcss: { plugins: [tailwindcss()] } },
     server: {
       proxy: {
         '/browser': browserProxy,
         '/auth/callback': {
-          target: 'http://127.0.0.1:4318',
+          target: process.env.BRIEFCASE_DEV_GATEWAY || 'http://127.0.0.1:4318',
           changeOrigin: false,
         },
       },

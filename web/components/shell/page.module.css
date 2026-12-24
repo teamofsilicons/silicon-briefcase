@@ -1,0 +1,99 @@
+/* Page primitives (page.tsx), on the account site's rules (silicon-accounts components/account/parts/page-bar.module.css,
+   rows.module.css and components/foundation/layout/layout.module.css). */
+
+/* The page bar: pinned to the top of the scrolling page box, on its white so content passes behind (under the top bar
+   on phones), with a line under it. The current page is the title, so its crumb is hidden. */
+.bar { position: sticky; z-index: var(--layer-sticky); top: var(--top-height, 0px); padding: var(--space-related) var(--space-inset); border-bottom: 1px solid var(--border); background: var(--surface); }
+.bar li:last-child { display: none; }
+.barRow { display: flex; min-height: var(--control-height-sm); align-items: center; justify-content: space-between; gap: var(--space-group); padding-inline: var(--space-hair); }
+.barTitle { min-width: 0; margin: 0; overflow: hidden; color: var(--foreground); font: var(--h1); letter-spacing: var(--h1-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.barActions { display: flex; flex: none; align-items: center; gap: var(--space-related); }
+
+/* The page column: narrow and centred for lists; the full width for grids. */
+.page { display: grid; width: 100%; max-width: calc(var(--page-narrow) + 2 * var(--gutter)); min-width: 0; align-content: start; margin-inline: auto; padding: var(--space-section) var(--gutter) var(--page-end); }
+.page[data-width="wide"] { max-width: calc(var(--page-max) + 2 * var(--gutter)); }
+.page > * { min-width: 0; }
+.lead { max-width: 70ch; margin: var(--space-section) 0 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
+.page > .lead:first-child { margin-top: var(--space-related); }
+
+/* Sections: an h2 8px above its boxed list, 32px between sections. */
+.section { display: grid; gap: var(--space-related); margin-top: var(--space-section); }
+.head { display: flex; min-height: var(--control-height-sm); align-items: center; gap: var(--space-related); }
+.title { margin: 0; color: var(--foreground); font: var(--h2); letter-spacing: var(--h2-tracking); }
+.headActions { display: flex; align-items: center; gap: var(--space-related); margin-left: auto; }
+.headBlock { display: grid; gap: var(--space-tight); }
+.description { max-width: 70ch; margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
+
+/* One white list with a clear border; rows 8px high and 12px at the sides, straight dividers between them. */
+.rows { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--sq-stroke); background: var(--sq-fill); list-style: none; }
+.rows[data-tone="danger"] { --sq-stroke: color-mix(in oklab, var(--danger) 35%, var(--border)); }
+.rows > * + * { border-top: 1px solid var(--border-subtle); }
+.rows[data-tone="danger"] > * + * { border-top-color: color-mix(in oklab, var(--danger) 20%, var(--border-subtle)); }
+.row, .link { display: flex; min-width: 0; align-items: center; gap: var(--space-group); padding: var(--space-related) var(--space-group); }
+.row { min-height: 52px; }
+.text { display: grid; min-width: 0; flex: 1; gap: 0; }
+.rowTitle { min-width: 0; overflow: hidden; color: var(--foreground); font: var(--body); letter-spacing: var(--body-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.rowDetail { min-width: 0; overflow: hidden; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.strong { color: var(--foreground); font-variant-numeric: tabular-nums; }
+.rowError { color: var(--danger); font: var(--small); letter-spacing: var(--small-tracking); }
+.actions, .end { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--space-related); }
+
+/* A linked row: the whole row is the link (its menu sits beside it); the row darkens a step on hover. */
+.linkItem { display: flex; min-width: 0; align-items: center; transition: background-color var(--duration-fast) var(--ease-standard); }
+.link { min-height: 52px; flex: 1; color: inherit; text-decoration: none; }
+.link:hover { color: inherit; }
+@media (hover: hover) and (pointer: fine) { .linkItem:hover { background: var(--neutral-1); } }
+.linkItem[data-selected] { background: var(--accent-subtle); }
+.link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu { display: flex; flex: none; align-items: center; padding-right: var(--space-group); }
+.chevron { flex: none; color: var(--text-muted); }
+
+/* 28px tiles: a grey tile with an icon; a file's tile takes its kind's tint. */
+.tile { --sq-r: var(--radius-control); --sq-fill: var(--surface-muted); position: relative; display: grid; width: calc(var(--control-height-xs) + var(--space-tight)); height: calc(var(--control-height-xs) + var(--space-tight)); flex: none; place-items: center; overflow: hidden; background: var(--sq-fill); color: var(--text-secondary); }
+.tile[data-tone] { --sq-fill: color-mix(in oklab, var(--tile-tone) 10%, var(--surface)); color: var(--tile-tone); }
+.tile svg { width: 16px; height: 16px; }
+.tile img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Label and value pairs in a box, hairlines between them. */
+.facts { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; margin: 0; overflow: hidden; border: 1px solid var(--sq-stroke); background: var(--sq-fill); }
+.fact { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); gap: var(--space-inset); padding: var(--space-group); font: var(--small); letter-spacing: var(--small-tracking); }
+.fact + .fact { border-top: 1px solid var(--border-subtle); }
+.fact dt { color: var(--text-secondary); }
+.fact dd { min-width: 0; margin: 0; color: var(--foreground); overflow-wrap: anywhere; }
+@media (max-width: 480px) { .fact { grid-template-columns: minmax(0, 1fr); gap: var(--space-tight); } }
+
+/* Dialogs: fields 16px apart, then the actions at the end. */
+.fields { display: grid; gap: var(--space-inset); }
+.dialogActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-related); margin-top: var(--space-block); }
+/* A question with no fields (a confirmation): the actions sit right under the header. */
+.dialogActions:first-child { margin-top: 0; }
+@media (max-width: 520px) {
+  .dialogActions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .dialogActions > * { width: 100%; }
+}
+.note { margin: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+.note[data-tone="danger"] { color: var(--danger); }
+
+@media (prefers-reduced-motion: reduce) { .linkItem { transition: none; } }
+@media (max-width: 639px) {
+  .row[data-wide] { flex-wrap: wrap; }
+  .row[data-wide] .actions { width: 100%; justify-content: flex-start; padding-left: calc(var(--control-height-xs) + var(--space-tight) + var(--space-group)); }
+  .barRow { flex-wrap: wrap; padding-block: var(--space-tight); }
+}
+
+/* A row that is a button (a choice in a dialog): the link's layout with the button's defaults cleared. */
+.rowButton { width: 100%; margin: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.rowButton:disabled { cursor: default; opacity: .55; }
+.rowButton:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* A banner across the top of the page box: a quiet warning tint, the words, then one action. */
+.banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-related) var(--space-inset); padding: var(--space-related) var(--space-inset); border-bottom: 1px solid color-mix(in oklab, var(--warning) 22%, var(--border)); background: color-mix(in oklab, var(--warning) 8%, var(--surface)); color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); }
+.bannerText { display: flex; min-width: 0; flex-wrap: wrap; gap: 0 var(--space-related); }
+.bannerText strong { font-weight: var(--weight-medium); }
+.bannerText span { color: var(--text-secondary); }
+
+/* Free content inside a box (a form under the row it changes), indented to the row's words. */
+.rowBody { display: grid; gap: var(--space-group); padding: var(--space-group) var(--space-group) var(--space-inset) calc(var(--space-group) * 2 + var(--control-height-xs) + var(--space-tight)); background: var(--neutral-1); }
+@media (max-width: 639px) { .rowBody { padding-left: var(--space-group); } }
+.rowBody[data-plain] { padding: var(--space-inset); background: var(--surface); }
+.inlineActions { display: flex; flex-wrap: wrap; gap: var(--space-related); }

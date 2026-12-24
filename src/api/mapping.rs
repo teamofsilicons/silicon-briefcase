@@ -17,19 +17,20 @@ use crate::{
         media::RenderKind,
         notification::{Notification, NotificationDecision, NotificationInbox, NotificationKind},
         permission::{AccessRight, EffectiveAccess, GrantedAccess, PermissionGrant},
-        quota::OrganizationUsage,
+        quota::{OrganizationUsage, StorageUsage},
     },
     error::AppError,
 };
 
 use super::dto::{
-    ActivityEventDto, ActivityPageDto, ActorRefDto, ActorTypeDto, DailyUsageMeasureDto,
+    ActivityEventDto, ActivityPageDto, ActorRefDto, ActorStorageUsageDto, ActorTypeDto,
+    DailyUsageMeasureDto,
     EffectiveAccessDto, EffectivePermissionDto, EntryDto, EntryPageDto, EntryTypeDto,
     EntryVisibilityDto, FileVersionDto, FileVersionSourceDto, GrantAccessDto,
     NotificationDecisionDto, NotificationDto, NotificationInboxDto, NotificationKindDto,
     NotificationSubjectDto, OrganizationUsageDto, PermissionGrantDto, PermissionGrantPageDto,
     PermissionInspectionResultDto, RenderKindDto, RootTypeDto, SearchPageDto, SearchResultDto,
-    UsageMeasureDto,
+    StorageUsageDto, UsageMeasureDto,
 };
 
 /// Returns the next midnight UTC, when a daily allowance returns.
@@ -207,6 +208,9 @@ impl ResponseMapper {
         let download_url = is_file
             .then(|| self.content_url(&organization_id, &entry.path, "attachment"))
             .transpose()?;
+        let preview_url = is_file
+            .then(|| self.preview_url(entry.id))
+            .transpose()?;
         let render = is_file.then(|| {
             render_kind(RenderKind::classify(
                 entry.name.as_str(),
@@ -230,6 +234,7 @@ impl ResponseMapper {
             permanent_url,
             content_url,
             download_url,
+            preview_url,
             // A reserved container has no proprietor to name.
             owner: (!entry.reserved).then(|| actor(&entry.owner)),
             origin_app_id: entry
@@ -277,6 +282,7 @@ impl ResponseMapper {
             render: None,
             content_url: None,
             download_url: None,
+            preview_url: None,
             owner: None,
             origin_app_id: None,
             effective_access: Vec::new(),
@@ -354,6 +360,14 @@ impl ResponseMapper {
         Ok(url)
     }
 
+    fn preview_url(&self, entry_id: EntryId) -> Result<Url, AppError> {
+        self.public_api_origin
+            .join(&format!("entries/{}/preview", entry_id.as_uuid()))
+            .map_err(|_| AppError::Internal {
+                category: "preview_url",
+            })
+    }
+
     pub(crate) fn entry_page(
         &self,
         page: Page<AuthorizedEntryView>,
@@ -383,6 +397,23 @@ impl ResponseMapper {
                 remaining_bytes: usage.daily_upload_remaining(),
                 resets_at: next_utc_midnight(),
             },
+        }
+    }
+
+    /// Maps the owner-level storage tally without exposing limits or remaining space.
+    pub(crate) fn storage_usage(usage: StorageUsage) -> StorageUsageDto {
+        StorageUsageDto {
+            used_bytes: usage.used_bytes,
+            carbon_used_bytes: usage.carbon_used_bytes,
+            silicons: usage
+                .silicons
+                .into_iter()
+                .map(|silicon| ActorStorageUsageDto {
+                    actor_type: silicon.actor_type,
+                    actor_id: silicon.actor_id,
+                    used_bytes: silicon.used_bytes,
+                })
+                .collect(),
         }
     }
 

@@ -1,14 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { Hourglass, Timer } from 'lucide-react';
-import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Badge } from '@teamofsilicons/silicon-ui/badge';
+import { ChipGroup } from '@teamofsilicons/silicon-ui/chip-group';
+import { Input } from '@teamofsilicons/silicon-ui/input';
+import { Select } from '@teamofsilicons/silicon-ui/select';
+import styles from './lifetime.module.css';
 
 // Expiring shares and self destruct both last 1 minute to 30 days, in whole minutes.
 export const MAX_LIFETIME_MINUTES = 43_200;
@@ -81,8 +78,8 @@ function useNow(interval = 10_000) {
 }
 
 /**
- * Time left on an expiring share or a self-destructing file. Calls `onElapsed`
- * once when the time passes, so the caller can drop or refresh what ended.
+ * Time left on an expiring share or a self-destructing file, as a Silicon UI badge. Calls `onElapsed` once when the
+ * time passes, so the caller can drop or refresh what ended.
  */
 export function Lifetime({
   at,
@@ -105,37 +102,50 @@ export function Lifetime({
   const Icon = kind === 'expiring' ? Timer : Hourglass;
   return (
     <time
-      className="lifetime-badge"
-      data-kind={kind}
+      className={styles.lifetime}
       dateTime={at}
       title={
         (kind === 'expiring' ? 'Access ends ' : 'Deleted for good ') +
         absoluteTime(at)
       }
     >
-      <Icon size={13} aria-hidden="true" />
-      {kind === 'expiring' ? 'Expires' : 'Self-destructs'} · {timeLeft(at, now)}
+      <Badge
+        size="sm"
+        tone={kind === 'expiring' ? 'info' : 'warning'}
+        icon={<Icon size={12} strokeWidth={2} aria-hidden="true" />}
+      >
+        {kind === 'expiring' ? 'Expires' : 'Self-destructs'} ·{' '}
+        {timeLeft(at, now)}
+      </Badge>
     </time>
   );
 }
 
 export function DurationPicker({
   id,
+  label = 'How long',
   value,
   onChange,
   disabled,
 }: {
   id: string;
+  label?: string;
   value: Duration;
   onChange: (value: Duration) => void;
   disabled?: boolean;
 }) {
   const valid = durationMinutes(value) !== null;
+  const preset = PRESETS.find(
+    (entry) =>
+      entry.value.amount === value.amount.trim() &&
+      entry.value.unit === value.unit,
+  );
   return (
-    <div className="duration-picker">
-      <div className="duration-fields">
+    <div className={styles.picker}>
+      <div className={styles.fields}>
         <Input
           id={id}
+          label={label}
           type="number"
           inputMode="numeric"
           min={1}
@@ -145,53 +155,38 @@ export function DurationPicker({
           disabled={disabled}
           aria-invalid={!valid}
           value={value.amount}
+          error={
+            valid ? undefined : 'Choose 1 minute to 30 days, in whole minutes.'
+          }
           onChange={(e) => onChange({ ...value, amount: e.target.value })}
         />
         <Select
+          label="Unit"
           value={value.unit}
           disabled={disabled}
+          options={[
+            { value: 'minutes', label: 'Minutes' },
+            { value: 'hours', label: 'Hours' },
+            { value: 'days', label: 'Days' },
+          ]}
           onValueChange={(unit) => {
             if (unit === 'minutes' || unit === 'hours' || unit === 'days')
               onChange({ ...value, unit });
           }}
-        >
-          <SelectTrigger aria-label="Unit">
-            <SelectValue>
-              {value.unit === 'minutes'
-                ? 'Minutes'
-                : value.unit === 'hours'
-                  ? 'Hours'
-                  : 'Days'}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="minutes">Minutes</SelectItem>
-            <SelectItem value="hours">Hours</SelectItem>
-            <SelectItem value="days">Days</SelectItem>
-          </SelectContent>
-        </Select>
+        />
       </div>
-      <div className="duration-presets">
-        {PRESETS.map((preset) => (
-          <button
-            key={preset.label}
-            type="button"
-            disabled={disabled}
-            aria-pressed={
-              preset.value.amount === value.amount.trim() &&
-              preset.value.unit === value.unit
-            }
-            onClick={() => onChange(preset.value)}
-          >
-            {preset.label}
-          </button>
-        ))}
-      </div>
-      {!valid && (
-        <p className="field-note" role="alert">
-          Choose 1 minute to 30 days, in whole minutes.
-        </p>
-      )}
+      <ChipGroup
+        label="Common lengths"
+        options={PRESETS.map((entry) => ({
+          value: entry.label,
+          label: entry.label,
+        }))}
+        value={preset ? [preset.label] : []}
+        onValueChange={(chosen) => {
+          const next = PRESETS.find((entry) => entry.label === chosen[0]);
+          if (next && !disabled) onChange(next.value);
+        }}
+      />
     </div>
   );
 }

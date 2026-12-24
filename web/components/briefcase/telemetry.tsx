@@ -1,33 +1,48 @@
 'use client';
 import { useEffect, useSyncExternalStore } from 'react';
+import { Checkbox } from '@teamofsilicons/silicon-ui/checkbox';
+import { Switch } from '@teamofsilicons/silicon-ui/switch';
 import {
   startTelemetry,
   telemetryEnabled,
   setTelemetryEnabled,
 } from '@/lib/telemetry';
 
+export const TELEMETRY_LABEL = 'Share usage and diagnostic events';
+export const TELEMETRY_NOTE =
+  'Applies to this browser. File contents, names, credentials and typed text are excluded.';
+
 export function TelemetryProvider() {
   useEffect(startTelemetry, []);
   return null;
 }
 
+export function useTelemetryPreference() {
+  return useSyncExternalStore(subscribe, telemetryEnabled, () => true);
+}
+
+/** The preference as a checkbox with its note, for the sign-in card. */
 export function TelemetryPreference() {
-  const enabled = useSyncExternalStore(subscribe, telemetryEnabled, () => true);
+  const enabled = useTelemetryPreference();
   return (
-    <label className="telemetry-preference">
-      <input
-        type="checkbox"
-        checked={enabled}
-        onChange={(event) => {
-          setTelemetryEnabled(event.target.checked);
-        }}
-      />{' '}
-      Share usage and diagnostic events{' '}
-      <span>
-        Applies to this browser. File contents, names, credentials and typed
-        text are excluded.
-      </span>
-    </label>
+    <Checkbox
+      checked={enabled}
+      label={TELEMETRY_LABEL}
+      description={TELEMETRY_NOTE}
+      onCheckedChange={(checked) => setTelemetryEnabled(checked === true)}
+    />
+  );
+}
+
+/** The preference as a switch, for a settings row. */
+export function TelemetrySwitch() {
+  const enabled = useTelemetryPreference();
+  return (
+    <Switch
+      checked={enabled}
+      aria-label={TELEMETRY_LABEL}
+      onCheckedChange={(checked) => setTelemetryEnabled(checked)}
+    />
   );
 }
 

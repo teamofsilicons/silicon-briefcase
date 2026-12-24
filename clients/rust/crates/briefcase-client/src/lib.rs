@@ -107,7 +107,8 @@ pub use models::{
     PermissionInspection, RenderKind, RootType, SearchResult, ServiceStatus, SessionActor,
     SessionTokens, TestingEnvironment, TestingEnvironmentCleaning, TestingEnvironmentCreator,
     TestingEnvironmentKey, TestingEnvironmentPage, TestingEnvironmentSelf,
-    TestingEnvironmentStatus, TestingEnvironmentWithKey, UsageMeasure,
+    TestingEnvironmentStatus, TestingEnvironmentWithKey, UsageMeasure, ActorStorageUsage,
+    StorageUsage,
 };
 pub use requests::{
     ByteRange, Destination, EntryUpdate, ListEntries, NewFolder, NewGrant, OnBehalfOfUpload,

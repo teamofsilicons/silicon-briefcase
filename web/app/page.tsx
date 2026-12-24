@@ -1,17 +1,20 @@
 'use client';
-import { TelemetryPreference } from '@/components/briefcase/telemetry';
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
+import { ArrowUpRight, LoaderCircle, ShieldCheck } from 'lucide-react';
+import { Alert } from '@teamofsilicons/silicon-ui/alert';
+import { Button } from '@teamofsilicons/silicon-ui/button';
 import {
-  ArrowRight,
-  BriefcaseBusiness,
-  KeyRound,
-  ShieldCheck,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
+  ToastStack,
+  ToastStackProvider,
+} from '@teamofsilicons/silicon-ui/toast-stack';
+import { TelemetryPreference } from '@/components/briefcase/telemetry';
 import Workspace from '@/components/briefcase/workspace';
 import TestSignIn from '@/components/briefcase/test-sign-in';
 import PublicEntryView from '@/components/briefcase/public-entry';
 import IamOrganizationsLink from '@/components/briefcase/iam-organizations-link';
+import { AppIcon } from '@/components/shell/brand';
+import { CardScreen } from '@/components/shell/app-shell';
+import { RowButton, Section } from '@/components/shell/page';
 import {
   api,
   setWorkspaceOrganization,
@@ -21,7 +24,18 @@ import {
   type BrowserSession,
 } from '@/lib/api';
 import { readFileLocation } from '@/lib/file-location';
+import styles from '@/components/briefcase/entry.module.css';
+
 export default function Home() {
+  return (
+    <ToastStackProvider>
+      <Briefcase />
+      <ToastStack label="Briefcase notifications" position="bottom-center" />
+    </ToastStackProvider>
+  );
+}
+
+function Briefcase() {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [session, setSession] = useState<
@@ -155,13 +169,21 @@ export default function Home() {
       setBusy(false);
     }
   }
-  if (!checking && !publicDismissed && returnTo.startsWith('/org/'))
+  if (
+    !checking &&
+    !publicDismissed &&
+    returnTo.startsWith('/org/') &&
+    readFileLocation(returnTo)?.path
+  )
     return <PublicEntryView authenticated={!!session} onSignIn={openPrivate} />;
   if (checking)
     return (
-      <main className="loading-page">
-        <BriefcaseBusiness size={32} />
-        <output>Opening Briefcase…</output>
+      <main className={styles.opening} aria-busy="true">
+        <AppIcon />
+        <output className={styles.openingText}>
+          <LoaderCircle className="spin" size={14} aria-hidden="true" /> Opening
+          Briefcase…
+        </output>
       </main>
     );
   if (session?.org != null && !choosingOrganization)
@@ -173,168 +195,147 @@ export default function Home() {
         onChooseOrganization={() => setChoosingOrganization(true)}
       />
     );
+  const testing = testingEnvironment();
   return (
-    <div className="entry-screen">
-      {testingEnvironment() && (
-        <aside className="testing-view-banner">
-          <span>
-            Your testing session needs a new sign-in. Return to production and
-            open the environment again.
-          </span>
-          <Button onClick={returnToProduction}>Return to production</Button>
-        </aside>
-      )}
-      <header className="masthead">
-        {/* Full-page navigation resets a deep-link sign-in attempt. */}
-        {/* eslint-disable-next-line next/no-html-link-for-pages */}
-        <a className="brand" href="/">
-          {/* eslint-disable-next-line next/no-img-element -- Local shared Silicon brand asset. */}
-          <img src="/brand/mark.svg" alt="" width={28} height={28} />
-          <strong>silicon</strong>
-          <span>BRIEFCASE</span>
+    <CardScreen
+      footer={
+        <a
+          className={styles.footerLink}
+          href="https://docs.briefcase.teamofsilicons.com/"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Help and guides
+          <ArrowUpRight size={14} strokeWidth={2} aria-hidden="true" />
         </a>
-        <a href="https://docs.briefcase.teamofsilicons.com/">
-          Documentation <ArrowRight size={15} />
-        </a>
-      </header>
-      <main className="signin-grid">
-        <section className="signin-intro">
-          <div className="eyebrow">
-            {session ? 'YOUR ACCOUNT' : 'YOUR FILES'}
-          </div>
-          <h1>
-            Open your <br />
-            Briefcase<span className="blue">.</span>
-          </h1>
-          <p>
-            Sign in as yourself. Your files, shared folders, and organisation
-            spaces will be waiting.
-          </p>
-          <dl className="principles">
-            <div>
-              <dt>01 / Public</dt>
-              <dd>Shared across your organisation.</dd>
-            </div>
-            <div>
-              <dt>02 / Private</dt>
-              <dd>Your files, with access you control.</dd>
-            </div>
-            <div>
-              <dt>03 / Tags</dt>
-              <dd>Spaces for the teams you belong to.</dd>
-            </div>
-          </dl>
-          <div className="identity-note">
-            <ShieldCheck size={19} />
-            <span>Identity by Silicon IAM. Permissions by Briefcase.</span>
-          </div>
-        </section>
-        <section className="signin-panel" aria-labelledby="signin-title">
-          <div className="panel-kicker">
-            <KeyRound size={18} /> MEMBER ACCESS
-          </div>
-          <h2 id="signin-title">
-            {session ? 'Your organisations' : 'Sign in with IAM'}
-          </h2>
-          {session ? (
-            <>
-              <p>Signed in as {session.actor.public_id}.</p>
-              <p>Open a workspace you authorised in IAM.</p>
-              <div className="organization-list">
+      }
+    >
+      {testing ? (
+        <Alert tone="warning" title="Your testing session needs a new sign-in">
+          Return to production, then open the environment again.
+        </Alert>
+      ) : null}
+      <div className={styles.identity}>
+        <AppIcon />
+        <span>Briefcase</span>
+      </div>
+      {session ? (
+        <>
+          <header className={styles.header}>
+            <h1 className={styles.title}>Choose a workspace</h1>
+            <p className={styles.subtitle}>
+              Signed in as{' '}
+              <span className="mono">{session.actor.public_id}</span>. Pick the
+              organisation whose files you want to open.
+            </p>
+          </header>
+          {session.organizations.length ? (
+            <div className={styles.choices}>
+              <Section id="workspaces" label="Workspaces">
                 {session.organizations.map((organization) => (
-                  <Button
-                    className="primary-action"
+                  <RowButton
                     key={organization}
                     disabled={busy}
-                    onClick={() => selectOrganization(organization)}
-                  >
-                    {organization}
-                    <ArrowRight size={18} />
-                  </Button>
+                    onClick={() => void selectOrganization(organization)}
+                    lead={
+                      <span data-sq="surface" className={styles.orgMark}>
+                        {organization.slice(0, 1).toUpperCase()}
+                      </span>
+                    }
+                    title={organization}
+                  />
                 ))}
-              </div>
-              {session.organizations.length === 0 && (
-                <output className="notice">
-                  Organisation access needs reauthorisation. Continue with IAM
-                  and choose the organisations Briefcase may access.
-                </output>
-              )}
-              <IamOrganizationsLink />
-              <form onSubmit={login}>
-                <Button
-                  className="primary-action"
-                  disabled={busy}
-                  type="submit"
-                >
-                  {busy ? 'Continuing…' : 'Review organisation access in IAM'}
-                  <ArrowRight size={18} />
-                </Button>
-              </form>
-              {error && (
-                <p className="error-box" role="alert">
-                  {error}
-                </p>
-              )}
-              <Button
-                className="primary-action"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  setError('');
-                  try {
-                    await api('/session', 'DELETE');
-                    signOut();
-                  } catch (e) {
-                    setError(
-                      e instanceof Error ? e.message : 'Unable to sign out.',
-                    );
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                Sign out
-              </Button>
-            </>
+              </Section>
+            </div>
           ) : (
-            <>
-              <p>
-                Continue to Silicon IAM to verify your identity. You’ll return
-                here automatically.
-              </p>
-              <form onSubmit={login}>
-                {error && (
-                  <p className="error-box" role="alert">
-                    {error}
-                  </p>
-                )}
-                <Button
-                  className="primary-action"
-                  type="submit"
-                  disabled={busy}
-                >
-                  {testingEnvironment()
-                    ? 'Return to production to sign in'
-                    : busy
-                      ? 'Continuing to IAM…'
-                      : 'Continue with IAM'}
-                  <ArrowRight size={18} />
-                </Button>
-              </form>
-            </>
+            <Alert tone="info" title="No workspace is shared with Briefcase">
+              Continue with IAM and choose the organisations Briefcase may open.
+            </Alert>
           )}
-          {!testingEnvironment() && <TestSignIn />}
-          <TelemetryPreference />
-          <p className="session-note">
-            Your session stays on the server. Tokens aren’t saved in browser
-            storage.
-          </p>
-        </section>
-      </main>
-      <footer className="entry-footer">
-        <span>TEAM OF SILICONS</span>
-        <span>Files for Carbons & Silicons</span>
-      </footer>
-    </div>
+          {error ? (
+            <Alert tone="danger" title="That did not work">
+              {error}
+            </Alert>
+          ) : null}
+          <IamOrganizationsLink />
+          <div className={styles.actions}>
+            <form onSubmit={login}>
+              <Button
+                className={styles.full}
+                variant="secondary"
+                disabled={busy}
+                type="submit"
+              >
+                Review Workspace Access
+              </Button>
+            </form>
+            <Button
+              className={styles.full}
+              variant="ghost"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError('');
+                try {
+                  await api('/session', 'DELETE');
+                  signOut();
+                } catch (e) {
+                  setError(
+                    e instanceof Error ? e.message : 'Unable to sign out.',
+                  );
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Sign Out
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <header className={styles.header}>
+            <h1 className={styles.title}>Sign in to Briefcase</h1>
+            <p className={styles.subtitle}>
+              Your organisation’s files, for every Carbon and Silicon. We’ll
+              bring you right back here.
+            </p>
+          </header>
+          <form onSubmit={login} className={styles.actions}>
+            {error ? (
+              <Alert tone="danger" title="Sign-in did not finish">
+                {error}
+              </Alert>
+            ) : null}
+            <Button
+              className={styles.full}
+              type="submit"
+              loading={busy}
+              disabled={busy}
+            >
+              {testing
+                ? 'Return to Production to Sign In'
+                : 'Continue with Silicon IAM'}
+            </Button>
+          </form>
+          {!testing ? (
+            <>
+              <div className={styles.or}>
+                <span>or</span>
+              </div>
+              <TestSignIn />
+            </>
+          ) : null}
+          <div className={styles.fine}>
+            <TelemetryPreference />
+            <p className={styles.note}>
+              <ShieldCheck size={14} strokeWidth={2} aria-hidden="true" />
+              Your identity stays with Silicon IAM, and you decide who can open
+              your files.
+            </p>
+          </div>
+        </>
+      )}
+    </CardScreen>
   );
 }

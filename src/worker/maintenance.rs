@@ -13,6 +13,8 @@ const RETAINED_NOTIFICATIONS_PER_RECIPIENT: i64 = 200;
 pub(super) struct MaintenanceStats {
     pub(super) indexed_entries: u64,
     pub(super) removed_search_documents: u64,
+    pub(super) indexed_previews: u64,
+    pub(super) reconciled_actor_usage: u64,
     pub(super) expired_idempotency_records: u64,
     pub(super) pruned_notifications: u64,
 }
@@ -21,14 +23,19 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
     let mut transaction = pool.begin().await?;
 
     let indexed_entries = sqlx::query(
-        "INSERT INTO briefcase.search_documents (org_id, entry_id, filename) \
-         SELECT entry.org_id, entry.entry_id, entry.name \
+        "INSERT INTO briefcase.search_documents (org_id, entry_id, filename, embedding_version_id) \
+         SELECT entry.org_id, entry.entry_id, entry.name, entry.current_version_id \
            FROM briefcase.entries AS entry \
           WHERE entry.entry_type = 'file' \
             AND entry.deleted_at IS NULL \
          ON CONFLICT (org_id, entry_id) DO UPDATE \
-             SET filename = EXCLUDED.filename \
-           WHERE briefcase.search_documents.filename IS DISTINCT FROM EXCLUDED.filename",
+             SET filename = EXCLUDED.filename, \
+                 embedding_version_id = EXCLUDED.embedding_version_id, \
+                 embedding = NULL, embedding_model = NULL, \
+                 embedding_status = 'pending', embedding_error_code = NULL, \
+                 embedding_updated_at = NULL \
+           WHERE briefcase.search_documents.filename IS DISTINCT FROM EXCLUDED.filename \
+              OR briefcase.search_documents.embedding_version_id IS DISTINCT FROM EXCLUDED.embedding_version_id",
     )
     .execute(&mut *transaction)
     .await?
@@ -44,6 +51,38 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
                  AND entry.entry_type = 'file' \
                  AND entry.deleted_at IS NULL \
           )",
+    )
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+
+    let indexed_previews = sqlx::query(
+        "INSERT INTO briefcase.entry_previews (org_id, entry_id, version_id) \
+         SELECT entry.org_id, entry.entry_id, entry.current_version_id \
+           FROM briefcase.entries AS entry \
+          WHERE entry.entry_type = 'file' \
+            AND entry.deleted_at IS NULL \
+            AND entry.current_version_id IS NOT NULL \
+         ON CONFLICT (org_id, entry_id) DO UPDATE \
+             SET version_id = EXCLUDED.version_id, status = 'pending', \
+                 content_type = 'image/svg+xml', image_bytes = NULL, \
+                 error_code = NULL, generated_at = NULL \
+           WHERE briefcase.entry_previews.version_id IS DISTINCT FROM EXCLUDED.version_id",
+    )
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+
+    let reconciled_actor_usage = sqlx::query(
+        "INSERT INTO briefcase.actor_storage_usage (org_id, actor_type, actor_id, stored_bytes) \
+         SELECT entry.org_id, entry.owner_type, entry.owner_id, COALESCE(SUM(version.size_bytes), 0) \
+           FROM briefcase.entries AS entry \
+      LEFT JOIN briefcase.entry_versions AS version \
+             ON version.org_id = entry.org_id AND version.entry_id = entry.entry_id \
+          WHERE entry.org_id = briefcase.current_org_id() \
+         GROUP BY entry.org_id, entry.owner_type, entry.owner_id \
+         ON CONFLICT (org_id, actor_type, actor_id) DO UPDATE \
+             SET stored_bytes = EXCLUDED.stored_bytes",
     )
     .execute(&mut *transaction)
     .await?
@@ -95,6 +134,8 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
     Ok(MaintenanceStats {
         indexed_entries,
         removed_search_documents,
+        indexed_previews,
+        reconciled_actor_usage,
         expired_idempotency_records,
         pruned_notifications,
     })

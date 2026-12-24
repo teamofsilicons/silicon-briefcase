@@ -34,6 +34,7 @@ Contract **2.1.0**, API route namespace **v1**. The 62 operations carry the revi
 | `updateEntry` | `PATCH /entries/{entry_id}` | 1.0.0 |
 | `moveEntryToBin` | `DELETE /entries/{entry_id}` | 1.0.0 |
 | `readEntryContent` | `GET /entries/{entry_id}/content` | 1.0.0 |
+| `readEntryPreview` | `GET /entries/{entry_id}/preview` | 1.0.0 |
 | `downloadEntry` | `GET /entries/{entry_id}/download` | 1.0.0 |
 | `uploadFile` | `POST /uploads` | 1.0.0 |
 | `listPermissions` | `GET /entries/{entry_id}/permissions` | 1.0.0 |
@@ -58,6 +59,7 @@ Contract **2.1.0**, API route namespace **v1**. The 62 operations carry the revi
 | `listVersions` | `GET /entries/{entry_id}/versions` | 1.0.0 |
 | `restoreVersion` | `POST /entries/{entry_id}/versions/{version_id}/restore` | 1.0.0 |
 | `readOrganizationUsage` | `GET /usage` | 1.0.0 |
+| `readStorageUsage` | `GET /usage/storage` | 1.0.0 |
 | `listBin` | `GET /bin` | 1.0.0 |
 | `restoreEntry` | `POST /bin/{entry_id}/restore` | 1.0.0 |
 | `configureOrganizationBucket` | `PUT /storage/configuration` | 1.0.0 |

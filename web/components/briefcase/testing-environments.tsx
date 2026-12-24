@@ -1,30 +1,29 @@
 'use client';
 import { useRef, useState } from 'react';
-import { FlaskConical } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from '@/components/ui/sheet';
+import { Button } from '@teamofsilicons/silicon-ui/button';
+import { Dialog, DialogContent } from '@teamofsilicons/silicon-ui/dialog';
+import { Input } from '@teamofsilicons/silicon-ui/input';
 import {
   api,
   ApiError,
   enterTestingEnvironment,
   type BrowserSession,
 } from '@/lib/api';
+import { DialogActions, Fields, Note } from '@/components/shell/page';
+import styles from './dialogs.module.css';
 
+/** Enter an existing test environment for this workspace (Honeycomb creates and manages them). */
 export default function TestingEnvironments({
   session,
+  open,
+  onOpenChange,
   onUnauthorized,
 }: {
   session: BrowserSession;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onUnauthorized: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [appSecret, setAppSecret] = useState('');
   const [slt, setSlt] = useState('');
   const [busy, setBusy] = useState(false);
@@ -59,97 +58,78 @@ export default function TestingEnvironments({
     }
   }
   return (
-    <>
-      <Button
-        variant="ghost"
-        className="organization-settings-trigger"
-        onClick={() => setOpen(true)}
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (busy) return;
+        onOpenChange(value);
+        if (!value) {
+          setAppSecret('');
+          setSlt('');
+          setError('');
+          operation.current = '';
+        }
+      }}
+    >
+      <DialogContent
+        title="Enter a test environment"
+        description={
+          <>
+            Files and changes stay in the environment you enter, for{' '}
+            <strong>{session.org}</strong>. IAM checks the test identity, and
+            file actions follow its permissions.
+          </>
+        }
+        className={styles.narrow}
       >
-        <FlaskConical size={17} /> Test environments
-      </Button>
-      <Sheet
-        open={open}
-        onOpenChange={(value) => {
-          if (busy) return;
-          setOpen(value);
-          if (!value) {
-            setAppSecret('');
-            setSlt('');
-            setError('');
-            operation.current = '';
-          }
-        }}
-      >
-        <SheetContent className="details-sheet data-[side=right]:sm:max-w-2xl">
-          <SheetHeader>
-            <SheetTitle>Test environments</SheetTitle>
-            <SheetDescription>
-              Create, clean, disable, or restore shared environments in
-              Honeycomb. Enter an existing environment here to test Briefcase
-              files and permissions.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="detail-body">
-            <a
-              className="underline"
-              href="https://console.honeycomb.teamofsilicons.com"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Manage environments in Honeycomb ↗
-            </a>
-            <form
-              className="mt-6 space-y-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void enter();
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void enter();
+          }}
+        >
+          <Fields>
+            <Input
+              label="Briefcase test app secret"
+              type="password"
+              autoComplete="off"
+              value={appSecret}
+              required
+              disabled={busy}
+              onChange={(event) => {
+                setAppSecret(event.target.value);
+                operation.current = '';
               }}
+            />
+            <Input
+              label="Test SLT or Carbon/Silicon ID"
+              type="password"
+              autoComplete="off"
+              value={slt}
+              required
+              disabled={busy}
+              onChange={(event) => {
+                setSlt(event.target.value);
+                operation.current = '';
+              }}
+            />
+            {error ? <Note tone="danger">{error}</Note> : null}
+          </Fields>
+          <DialogActions>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => onOpenChange(false)}
             >
-              <h3 className="environment-section-title">
-                Enter an existing environment
-              </h3>
-              <label className="block" htmlFor="briefcase-test-app-secret">
-                Briefcase test app secret
-                <Input
-                  id="briefcase-test-app-secret"
-                  type="password"
-                  autoComplete="off"
-                  value={appSecret}
-                  required
-                  disabled={busy}
-                  onChange={(event) => {
-                    setAppSecret(event.target.value);
-                    operation.current = '';
-                  }}
-                />
-              </label>
-              <label className="block" htmlFor="briefcase-test-slt">
-                Test SLT or Carbon/Silicon ID
-                <Input
-                  id="briefcase-test-slt"
-                  type="password"
-                  autoComplete="off"
-                  value={slt}
-                  required
-                  disabled={busy}
-                  onChange={(event) => {
-                    setSlt(event.target.value);
-                    operation.current = '';
-                  }}
-                />
-              </label>
-              <p className="text-sm text-muted-foreground">
-                IAM authenticates the test identity. File actions follow that
-                identity’s permissions.
-              </p>
-              {error && <p role="alert">{error}</p>}
-              <Button type="submit" disabled={busy}>
-                {busy ? 'Entering…' : 'Enter testing mode'}
-              </Button>
-            </form>
-          </div>
-        </SheetContent>
-      </Sheet>
-    </>
+              Cancel
+            </Button>
+            <Button type="submit" loading={busy} disabled={busy}>
+              Enter Testing Mode
+            </Button>
+          </DialogActions>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

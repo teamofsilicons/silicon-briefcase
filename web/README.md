@@ -6,6 +6,32 @@ client for file operations through the `briefcase-web` gateway.
 See the [browser user guide](../docs/browser.md) for file management, links,
 sharing, and notifications.
 
+## Design
+
+Briefcase shares its interface with [Silicon Accounts](https://accounts.teamofsilicons.com/):
+the same frame, type, colours and components, so the two read as one product.
+
+- Components come from Silicon UI (`@teamofsilicons/silicon-ui`, pinned to the
+  version Accounts uses). Import each from its own path; don't restyle them.
+- `styles/tokens.css` holds the shared look (colours, type roles, compact
+  density), copied from Accounts' `web/styles/tokens.css`. Keep the two in step.
+  `styles/squircle.css` and `styles/base.css` come from Accounts too.
+- `components/shell` is the Accounts frame: the top bar (brand, ⌘K search,
+  account menu), the section list beside a white page box from 900px (a bottom
+  sheet below that), the page bar, and the boxed row lists every page uses.
+- Each page is a section: a folder is rows (or Home-style cards in grid view), a
+  file is its own page with tabs, and Notifications, Bin and Settings sit in the
+  sidebar. Sections have addresses (`?view=recent|bin|notifications|settings`).
+- Light only, as Accounts is.
+
+To review the interface without a gateway, run the local fixture server and point
+the development proxy at it:
+
+```sh
+node scripts/design-preview.mjs
+BRIEFCASE_DEV_GATEWAY=http://127.0.0.1:4328 npm run dev -- --host 127.0.0.1 --port 4317
+```
+
 ## Sign-in
 
 1. Select **Continue with IAM**. No organisation ID is required.

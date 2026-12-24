@@ -247,6 +247,9 @@ pub struct Entry {
     pub content_url: Option<Url>,
     /// Authenticated attachment URL for a file.
     pub download_url: Option<Url>,
+    /// Authenticated preview-image URL for a file.
+    #[serde(default)]
+    pub preview_url: Option<Url>,
     /// Owner, absent for a traversal folder and for a reserved container.
     pub owner: Option<ActorRef>,
     /// Application that originally created the entry.
@@ -449,6 +452,28 @@ pub struct OrganizationUsage {
     pub storage: UsageMeasure,
     /// Upload volume within the current UTC day.
     pub daily_uploads: DailyUsageMeasure,
+}
+
+/// Storage consumed by an organization and its Silicons.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct StorageUsage {
+    /// Bytes retained across every owner.
+    pub used_bytes: u64,
+    /// Bytes retained by Carbon-owned files.
+    pub carbon_used_bytes: u64,
+    /// One row per current Silicon member.
+    pub silicons: Vec<ActorStorageUsage>,
+}
+
+/// One Silicon's retained storage.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ActorStorageUsage {
+    /// Actor namespace.
+    pub actor_type: String,
+    /// IAM actor identifier.
+    pub actor_id: String,
+    /// Bytes retained by this Silicon's files and versions.
+    pub used_bytes: u64,
 }
 
 /// One search hit.

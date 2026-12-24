@@ -43,7 +43,7 @@ const fn operation(
 }
 
 /// Every operation this client calls, with the revision it expects.
-pub const OPERATIONS: [OperationRevision; 62] = [
+pub const OPERATIONS: [OperationRevision; 64] = [
     operation(
         "reserveDelegatedUpload",
         "2.0.0",
@@ -162,6 +162,12 @@ pub const OPERATIONS: [OperationRevision; 62] = [
         "/entries/{entry_id}/content",
     ),
     operation(
+        "readEntryPreview",
+        "1.0.0",
+        "GET",
+        "/entries/{entry_id}/preview",
+    ),
+    operation(
         "downloadEntry",
         "1.0.0",
         "GET",
@@ -247,6 +253,7 @@ pub const OPERATIONS: [OperationRevision; 62] = [
         "/entries/{entry_id}/versions/{version_id}/restore",
     ),
     operation("readOrganizationUsage", "1.0.0", "GET", "/usage"),
+    operation("readStorageUsage", "1.0.0", "GET", "/usage/storage"),
     operation("listBin", "1.0.0", "GET", "/bin"),
     operation("restoreEntry", "1.0.0", "POST", "/bin/{entry_id}/restore"),
     operation(

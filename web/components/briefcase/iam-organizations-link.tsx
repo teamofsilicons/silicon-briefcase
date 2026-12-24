@@ -1,21 +1,22 @@
 import { ArrowUpRight } from 'lucide-react';
+import styles from './entry.module.css';
 
 export default function IamOrganizationsLink() {
   return (
-    <div className="space-y-2 text-sm">
+    <div className={styles.iam}>
       <a
-        className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4"
+        className={styles.iamLink}
         href="https://iam.teamofsilicons.com/"
         target="_blank"
         rel="noopener noreferrer"
       >
         Create or manage organisations in IAM
-        <ArrowUpRight size={16} aria-hidden="true" />
+        <ArrowUpRight size={14} strokeWidth={2} aria-hidden="true" />
         <span className="sr-only"> (opens in a new tab)</span>
       </a>
-      <p className="text-muted-foreground">
-        Manage organisations and invitations in IAM. After joining or creating
-        one, review your IAM access selection to share it with Briefcase.
+      <p className={styles.iamNote}>
+        After joining or creating one, review your IAM access selection to share
+        it with Briefcase.
       </p>
     </div>
   );

@@ -1,0 +1,33 @@
+/* Placement inside Silicon UI's dialogs: widths fit their content (the account site's dialog rules), lists scroll in
+   place. The dialog's own type and colours come from [role="dialog"] in styles/tokens.css. */
+.wide.wide { width: min(calc(100vw - var(--space-block)), 560px); }
+.narrow.narrow { width: min(calc(100vw - var(--space-block)), 460px); }
+.search.search { width: min(calc(100vw - var(--space-block)), 600px); }
+
+.pickerPath { display: flex; min-width: 0; align-items: center; gap: var(--space-related); margin-bottom: var(--space-related); }
+.pickerHere { min-width: 0; overflow: hidden; color: var(--foreground); font: var(--label); letter-spacing: var(--label-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.pickerList { display: grid; max-height: min(46vh, 380px); overflow-y: auto; overscroll-behavior: contain; }
+.pickerList > section { margin-top: 0; }
+.pickerEmpty { display: flex; align-items: center; justify-content: center; gap: var(--space-related); margin: 0; padding: var(--space-block) 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+.pickerMore { display: flex; justify-content: center; padding-top: var(--space-related); }
+.pickerHelp { display: flex; align-items: center; gap: var(--space-tight); margin: var(--space-group) 0 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+
+/* A choice of file: the button, then the chosen name. */
+.fileChoice { display: flex; min-width: 0; align-items: center; gap: var(--space-group); }
+.fileName { min-width: 0; overflow: hidden; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.fieldLabel { margin: 0 0 var(--space-related); color: var(--foreground); font: var(--label); letter-spacing: var(--label-tracking); }
+.rights { display: grid; gap: var(--space-related); }
+.group { display: grid; gap: var(--space-related); }
+
+/* The search dialog: Silicon UI's headerless dialog draws no panel, so this is the panel (as its CommandPalette's):
+   the field on top, then results or places to go as rows, without a second box around them. */
+.palette { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; overflow: hidden; border: 1px solid var(--sq-stroke); background: var(--sq-fill); box-shadow: var(--shadow-floating); }
+.paletteField { padding: var(--space-group); border-bottom: 1px solid var(--border-subtle); }
+/* The field's label names it for screen readers; the panel itself says what it is for. */
+.paletteField label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.searchHint { color: var(--text-muted); }
+.searchList { display: grid; max-height: min(50vh, 420px); overflow-y: auto; padding-bottom: var(--space-related); }
+.searchList:empty { display: none; }
+.searchList section { margin-top: 0; }
+.searchList ul { border: 0; border-radius: 0; }
+.searchGroup { margin: 0; padding: var(--space-group) var(--space-group) var(--space-tight); color: var(--text-muted); font: var(--caption); letter-spacing: var(--caption-tracking); }

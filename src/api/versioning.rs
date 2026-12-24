@@ -44,7 +44,7 @@ pub struct OperationVersion {
 }
 
 /// Every contracted operation, with the revision this build serves.
-pub const OPERATIONS: [OperationVersion; 62] = [
+pub const OPERATIONS: [OperationVersion; 64] = [
     operation(
         "reserveDelegatedUpload",
         "2.0.0",
@@ -163,6 +163,12 @@ pub const OPERATIONS: [OperationVersion; 62] = [
         "/entries/{entry_id}/content",
     ),
     operation(
+        "readEntryPreview",
+        "1.0.0",
+        "GET",
+        "/entries/{entry_id}/preview",
+    ),
+    operation(
         "downloadEntry",
         "1.0.0",
         "GET",
@@ -248,6 +254,7 @@ pub const OPERATIONS: [OperationVersion; 62] = [
         "/entries/{entry_id}/versions/{version_id}/restore",
     ),
     operation("readOrganizationUsage", "1.0.0", "GET", "/usage"),
+    operation("readStorageUsage", "1.0.0", "GET", "/usage/storage"),
     operation("listBin", "1.0.0", "GET", "/bin"),
     operation("restoreEntry", "1.0.0", "POST", "/bin/{entry_id}/restore"),
     operation(

@@ -3,11 +3,13 @@
 mod cleanup;
 mod delegated_cleanup;
 mod email;
+mod embeddings;
 mod extraction;
 pub(crate) mod lifetimes;
 mod maintenance;
 mod outbox;
 mod policy;
+mod previews;
 
 use std::io;
 
@@ -22,7 +24,7 @@ use tracing::{error, info};
 use crate::{
     application::ports::ObjectStore,
     config::{WorkerProcessSettings, WorkerSettings},
-    infrastructure::{postgres, s3::S3ObjectStore},
+    infrastructure::{gemini::GeminiEmbeddingService, postgres, s3::S3ObjectStore},
 };
 
 // A sandbox's persisted tenant key is not its IAM organization handle. Use
@@ -65,7 +67,8 @@ pub async fn run(settings: WorkerProcessSettings) -> anyhow::Result<()> {
     };
 
     let objects = S3ObjectStore::from_settings(&settings.s3).await;
-    let runtime = WorkerRuntime::new(settings.worker, settings.s3.operation_timeout)?;
+    let gemini = GeminiEmbeddingService::from_settings(&settings.gemini)?.map(std::sync::Arc::new);
+    let runtime = WorkerRuntime::new(settings.worker, settings.s3.operation_timeout, gemini)?;
     let result = Box::pin(runtime.run(&pool, test_pool.as_ref(), &objects)).await;
     if let Some(test_pool) = test_pool {
         test_pool.close().await;
@@ -79,12 +82,14 @@ struct WorkerRuntime {
     batch_size: i64,
     lease_duration_millis: i64,
     cleanup_lease_duration_millis: i64,
+    gemini: Option<std::sync::Arc<GeminiEmbeddingService>>,
 }
 
 impl WorkerRuntime {
     fn new(
         settings: WorkerSettings,
         object_operation_timeout: std::time::Duration,
+        gemini: Option<std::sync::Arc<GeminiEmbeddingService>>,
     ) -> anyhow::Result<Self> {
         let batch_size = i64::try_from(settings.batch_size.get())
             .context("worker batch size cannot be represented by PostgreSQL")?;
@@ -104,6 +109,7 @@ impl WorkerRuntime {
             batch_size,
             lease_duration_millis,
             cleanup_lease_duration_millis,
+            gemini,
         })
     }
 
@@ -226,6 +232,8 @@ impl WorkerRuntime {
                 event = "worker_maintenance_completed",
                 indexed_entries = stats.indexed_entries,
                 removed_search_documents = stats.removed_search_documents,
+                indexed_previews = stats.indexed_previews,
+                reconciled_actor_usage = stats.reconciled_actor_usage,
                 expired_idempotency_records = stats.expired_idempotency_records,
                 pruned_notifications = stats.pruned_notifications,
                 "worker database maintenance completed"
@@ -252,6 +260,39 @@ impl WorkerRuntime {
                 error_code = "extraction_database_error",
                 "search extraction batch failed"
             );
+        }
+
+        match previews::run(pool, self.batch_size).await {
+            Ok(stats) => info!(
+                event = "preview_generation_completed",
+                previews_generated = stats.generated,
+                previews_deferred = stats.deferred,
+                "preview image generation batch completed"
+            ),
+            Err(_error) => {
+                error!(
+                    event = "preview_generation_failed",
+                    error_code = "preview_database_error",
+                    "preview image generation batch failed"
+                );
+            }
+        }
+
+        if let Some(gemini) = &self.gemini {
+            match embeddings::run(pool, objects, gemini, self.batch_size).await {
+                Ok(stats) => info!(
+                    event = "semantic_embedding_completed",
+                    documents_indexed = stats.indexed,
+                    documents_failed = stats.failed,
+                    documents_deferred = stats.deferred,
+                    "Gemini semantic embedding batch completed"
+                ),
+                Err(_error) => error!(
+                    event = "semantic_embedding_failed",
+                    error_code = "embedding_database_error",
+                    "Gemini semantic embedding batch failed"
+                ),
+            }
         }
 
         if let Ok(stats) = delegated_cleanup::process_batch(

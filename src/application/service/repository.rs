@@ -12,7 +12,7 @@ use crate::{
         ids::{EntryId, GrantId},
         notification::NotificationInbox,
         permission::{Capability, PermissionGrant},
-        quota::OrganizationUsage,
+        quota::{OrganizationUsage, StorageUsage},
     },
 };
 
@@ -247,6 +247,12 @@ pub trait MetadataRepository: Send + Sync {
         &self,
         context: &ExecutionContext,
     ) -> Result<OrganizationUsage, MetadataRepositoryError>;
+
+    /// Reads storage consumed by Carbon-owned files and each current Silicon.
+    async fn load_storage_usage(
+        &self,
+        context: &ExecutionContext,
+    ) -> Result<StorageUsage, MetadataRepositoryError>;
 
     /// Marks the caller's complete inbox read and returns it afterwards.
     async fn mark_notifications_read(

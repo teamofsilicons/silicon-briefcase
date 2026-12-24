@@ -1,126 +1,106 @@
 'use client';
+
+/**
+ * The signed-in workspace, in the account site's frame (components/shell): the top bar (brand, search, account menu),
+ * the section list (sidebar.tsx) and the page box. A folder is a page of rows (file-list.tsx); a file is its own page
+ * (file-page.tsx); Notifications and Settings are pages beside them. Uploads, sharing and moving keep their logic:
+ * every write carries one operation id per logical action, and listings are generation-fenced against late replies.
+ */
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
+  type MouseEvent,
   type SubmitEvent,
 } from 'react';
 import {
+  ArrowLeft,
+  BookOpen,
   Folder,
-  File as FileIcon,
-  Globe,
-  LockKeyhole,
-  Tags,
-  Trash2,
-  Clock3,
-  Search,
-  Plus,
-  Upload,
-  ArrowUpRight,
-  Download,
-  MoreHorizontal,
-  LogOut,
-  RefreshCw,
-  Link as LinkIcon,
-  X,
-  ChevronDown,
+  FolderPlus,
   Hourglass,
+  LayoutGrid,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  Upload,
 } from 'lucide-react';
+import { Alert } from '@teamofsilicons/silicon-ui/alert';
+import { Button } from '@teamofsilicons/silicon-ui/button';
+import { Checkbox } from '@teamofsilicons/silicon-ui/checkbox';
+import { Dialog, DialogContent } from '@teamofsilicons/silicon-ui/dialog';
 import {
-  SidebarProvider,
-  Sidebar,
-  SidebarContent,
-  SidebarHeader,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
-  SidebarInset,
-  SidebarTrigger,
-} from '@/components/ui/sidebar';
-import {
-  Table,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableBody,
-  TableCell,
-} from '@/components/ui/table';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from '@/components/ui/sheet';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-} from '@/components/ui/alert-dialog';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-} from '@/components/ui/dropdown-menu';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Button } from '@/components/ui/button';
-import { ButtonGroup } from '@/components/ui/button-group';
-import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
+} from '@teamofsilicons/silicon-ui/dropdown-menu';
+import { EmptyState } from '@teamofsilicons/silicon-ui/empty-state';
+import { Input } from '@teamofsilicons/silicon-ui/input';
+import { Progress } from '@teamofsilicons/silicon-ui/progress';
+import SegmentedControl from '@teamofsilicons/silicon-ui/segmented-control';
+import { Select } from '@teamofsilicons/silicon-ui/select';
+import { Skeleton } from '@teamofsilicons/silicon-ui/skeleton';
+import { useToastStack } from '@teamofsilicons/silicon-ui/toast-stack';
+import { UserMenu } from '@teamofsilicons/silicon-ui/user-menu';
 import {
   api,
   browserUrl,
   returnToProduction,
   ApiError,
-  bytes,
-  date,
   type Entry,
-  type Page,
+  type Page as Listing,
   type BrowserSession,
 } from '@/lib/api';
-
 import { fileLocation, readFileLocation } from '@/lib/file-location';
-import { textPreview } from '@/lib/text-preview';
-import { textFormat } from '@/lib/preview-document';
-import { richPreview } from '@/lib/rich-preview';
-import Notifications from './notifications';
-import OrganizationSettings from './organization-settings';
-import TestingEnvironments from './testing-environments';
+import { useVisibleFilesTool } from '@/lib/use-visible-files-tool';
+import { AppShell, usePhone } from '@/components/shell/app-shell';
+import {
+  Banner,
+  DialogActions,
+  Fields,
+  Lead,
+  Note,
+  Page,
+  PageBar,
+  type Crumb,
+} from '@/components/shell/page';
+import FilePage from './file-page';
+import { FileList, type FileAction } from './file-list';
+import FolderPicker from './folder-picker';
 import {
   DEFAULT_DURATION,
   DurationPicker,
-  Lifetime,
   absoluteTime,
   durationMinutes,
   spokenDuration,
   type Duration,
 } from './lifetime';
-import { useVisibleFilesTool } from '@/lib/use-visible-files-tool';
+import { NotificationsPage, useInbox } from './notifications';
+import SearchDialog from './search-dialog';
+import SettingsPage from './settings-page';
+import {
+  SECTION_ICONS,
+  Sidebar,
+  type SectionKey,
+  type SidebarSection,
+} from './sidebar';
+import dialogs from './dialogs.module.css';
+import styles from './workspace.module.css';
 
-type Scope = 'files' | 'recent' | 'bin' | 'search';
+type Scope =
+  | 'files'
+  | 'recent'
+  | 'bin'
+  | 'search'
+  | 'notifications'
+  | 'settings';
+/** Scopes with an address of their own (`?view=`), so Back and a new tab land on them. */
+const VIEWS = ['recent', 'bin', 'notifications', 'settings'] as const;
 type Editor = {
   kind: 'folder' | 'rename' | 'move' | 'share';
   entry?: Entry;
@@ -132,48 +112,35 @@ type Editor = {
   /** An expiring share lasts this long, then only its own access ends. */
   expiring?: Duration;
 };
-type Usage = {
-  storage: { used_bytes: number; limit_bytes: number; remaining_bytes: number };
-  daily_uploads: { used_bytes: number; limit_bytes: number };
-};
-type Version = {
-  id: string;
-  number: number;
-  sha256: string | null;
-  source: string;
-  size: number;
-  created_at: string;
-  created_by: { id: string };
-};
-type Activity = {
-  action: string;
-  actor_type: string;
-  actor_id: string;
-  metadata: Record<string, unknown>;
-  app_id: string | null;
-  occurred_at: string;
-};
-type Grant = {
-  id: string;
-  principal: { type: string; id: string };
-  access: string[];
-  inherit: boolean;
-  /** When an expiring share ends; absent for a permanent share. */
-  expires_at?: string | null;
-};
-type LinkAccess = {
-  can_manage: boolean;
-  enabled: boolean;
-  effective: boolean;
-  inherited_from: string | null;
-  url: string | null;
-  /** When this entry's own expiring link stops working. */
-  expires_at?: string | null;
-};
+type Recipient = 'email' | 'c' | 'si' | 'tag';
+const RECIPIENTS: { value: Recipient; label: string }[] = [
+  { value: 'email', label: 'Email address' },
+  { value: 'c', label: 'Carbon ID' },
+  { value: 'si', label: 'Silicon ID' },
+  { value: 'tag', label: 'Team tag' },
+];
 
 function invalidateRequestGeneration(counter: { current: number }) {
   // Invalidate the latest asynchronous lookup. This is not a rendered DOM ref.
   counter.current += 1;
+}
+
+/** True when the event target is a text field, so global shortcuts never steal keys from typing. */
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true;
+  if (target.tagName !== 'INPUT') return false;
+  return ![
+    'button',
+    'checkbox',
+    'radio',
+    'submit',
+    'reset',
+    'range',
+    'color',
+    'file',
+  ].includes((target as HTMLInputElement).type);
 }
 
 export default function Workspace({
@@ -185,62 +152,90 @@ export default function Workspace({
   onSignOut: () => void;
   onChooseOrganization: () => void;
 }) {
+  const actor = session.actor.public_id;
+  const { toast } = useToastStack();
+  const notify = useCallback(
+    (title: string) => {
+      toast({ type: 'success', title });
+    },
+    [toast],
+  );
   const [scope, setScope] = useState<Scope>('files'),
     [path, setPath] = useState(''),
     [items, setItems] = useState<Entry[]>([]),
     [roots, setRoots] = useState<Entry[]>([]),
     [cursor, setCursor] = useState<string | null>(null),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState('');
-  const [query, setQuery] = useState(''),
-    [search, setSearch] = useState(''),
+    [error, setError] = useState('');
+  const [search, setSearch] = useState(''),
+    [searchOpen, setSearchOpen] = useState(false),
     [filter, setFilter] = useState(''),
     [advanced, setAdvanced] = useState(false),
-    [usage, setUsage] = useState<Usage | null>(null),
     [selected, setSelected] = useState<Entry | null>(null),
-    [tab, setTab] = useState('preview');
+    [tab, setTab] = useState('preview'),
+    [detailReload, setDetailReload] = useState(0);
   const [editor, setEditor] = useState<Editor | null>(null),
     [confirm, setConfirm] = useState<Entry | null>(null),
     [working, setWorking] = useState(false),
+    [dialogError, setDialogError] = useState(''),
     [rights, setRights] = useState<string[]>(['read']);
-  const [versionCursor, setVersionCursor] = useState<string | null>(null);
-  const [logCursor, setLogCursor] = useState<string | null>(null);
-  const [linkAccess, setLinkAccess] = useState<LinkAccess | null>(null);
-  const linkIntent = useRef<{
-    id: string;
-    action: string;
-    operation: string;
+  const [selfDestructUpload, setSelfDestructUpload] = useState<{
+    file: File | null;
+    duration: Duration;
   } | null>(null);
-  // A chosen expiring time for the link: before it is on, or while changing it.
-  const [linkExpiring, setLinkExpiring] = useState<Duration | null>(null),
-    [grantChange, setGrantChange] = useState<{
-      id: string;
-      duration: Duration;
-    } | null>(null),
-    [selfDestructUpload, setSelfDestructUpload] = useState<{
-      file: File | null;
-      duration: Duration;
-    } | null>(null);
-  const [versions, setVersions] = useState<Version[]>([]),
-    [grants, setGrants] = useState<Grant[]>([]),
-    [grantCursor, setGrantCursor] = useState<string | null>(null),
-    [activity, setActivity] = useState<Activity[]>([]),
-    [detailError, setDetailError] = useState(''),
-    [detailLoading, setDetailLoading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null),
     [retryUpload, setRetryUpload] = useState(false);
+  useEffect(() => {
+    if (uploadProgress === null && !retryUpload) return;
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [uploadProgress, retryUpload]);
   const [routeLoading, setRouteLoading] = useState(true),
     [missingPath, setMissingPath] = useState<string | null>(null),
     [locationError, setLocationError] = useState(''),
     [parent, setParent] = useState<Entry | null>(null);
-  const [preview, setPreview] = useState<{
-    id: string;
-    document: string;
-    note: string;
-    truncated: boolean;
-  } | null>(null);
   const [navigation, setNavigation] = useState(0);
+  const [view, setView] = useState<'grid' | 'list'>('list');
+  const [dragging, setDragging] = useState(false);
+  const [destination, setDestination] = useState<{
+    files: File[];
+    move?: Entry;
+    moveOperations?: Map<string, string>;
+  } | null>(null);
+  const [uploadName, setUploadName] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const [uploadRejected, setUploadRejected] = useState(false);
+  const uploadXhr = useRef<XMLHttpRequest | null>(null);
+  const uploadLive = useRef(true);
+  const [uploadCount, setUploadCount] = useState(0);
+  const [recipientType, setRecipientType] = useState<Recipient>('email');
+  const searchReturn = useRef({ path: '', scope: 'files' as Scope });
+  const dragDepth = useRef(0);
+  const uploadQueue = useRef<{ file: File; parent: string }[]>([]);
+  const uploadTarget = useRef<string | null>(null);
+  const refreshCurrent = useRef<() => Promise<void>>(async () => {});
+  const inbox = useInbox(onSignOut);
+  useEffect(() => {
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem('briefcase-file-view');
+    } catch {
+      stored = null;
+    }
+    // eslint-disable-next-line react/react-compiler -- Restore a local presentation preference after hydration.
+    if (stored === 'list' || stored === 'grid') setView(stored);
+  }, []);
+  function chooseView(next: 'grid' | 'list') {
+    setView(next);
+    try {
+      localStorage.setItem('briefcase-file-view', next);
+    } catch {
+      // A private window may refuse storage; the choice still holds for this visit.
+    }
+  }
   useVisibleFilesTool({
     org: session.org,
     path,
@@ -250,7 +245,6 @@ export default function Workspace({
     unavailable: !!error || !!locationError || !!missingPath,
   });
   const routeGeneration = useRef(0),
-    versionIntents = useRef(new Map<string, string>()),
     binRestoreIntents = useRef(new Map<string, string>());
   const fileInput = useRef<HTMLInputElement>(null),
     uploadIntent = useRef<{
@@ -260,6 +254,21 @@ export default function Workspace({
       selfDestruct?: number;
     } | null>(null),
     generation = useRef(0);
+  useEffect(() => {
+    uploadLive.current = true;
+    return () => {
+      uploadLive.current = false;
+      uploadQueue.current = [];
+      const xhr = uploadXhr.current;
+      if (xhr) {
+        xhr.onload = null;
+        xhr.onerror = null;
+        xhr.ontimeout = null;
+        xhr.upload.onprogress = null;
+        xhr.abort();
+      }
+    };
+  }, []);
   const fail = useCallback(
     (e: unknown) => {
       if (e instanceof ApiError && e.status === 401) {
@@ -272,13 +281,13 @@ export default function Workspace({
     },
     [onSignOut],
   );
-  // Actions inside the details sheet report there, beside what they changed.
-  function detailFail(e: unknown) {
+  // Actions inside a dialog report there, beside what they change.
+  function dialogFail(e: unknown) {
     if (e instanceof ApiError && e.status === 401) {
       onSignOut();
       return;
     }
-    setDetailError(
+    setDialogError(
       e instanceof Error ? e.message : 'The request could not be completed.',
     );
   }
@@ -307,6 +316,9 @@ export default function Workspace({
       }
       if (!target?.path) {
         setPath('');
+        const asked = new URLSearchParams(location.search).get('view');
+        const known = VIEWS.find((value) => value === asked);
+        if (known) setScope(known);
         return;
       }
       const entry = await api<Entry>(
@@ -352,17 +364,23 @@ export default function Workspace({
     async (next?: string) => {
       if (routeLoading || missingPath || locationError) return;
       const ticket = ++generation.current;
+      if (scope === 'notifications' || scope === 'settings') {
+        setItems([]);
+        setCursor(null);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setError('');
       try {
-        let data: Page;
+        let data: Listing;
         if (scope === 'search') {
           const result = await api<{ entry: Entry }[]>(
             '/search?q=' + encodeURIComponent(search),
           );
           data = { items: result.map((r) => r.entry), next_cursor: null };
         } else if (scope === 'bin')
-          data = await api<Page>(
+          data = await api<Listing>(
             '/bin' + (next ? '?cursor=' + encodeURIComponent(next) : ''),
           );
         else {
@@ -372,7 +390,7 @@ export default function Workspace({
           else if (filter) p.set('filter', filter);
           if (next) p.set('cursor', next);
           const [page, folder] = await Promise.all([
-            api<Page>('/entries?' + p),
+            api<Listing>('/entries?' + p),
             path
               ? api<Entry>('/resolve?path=' + encodeURIComponent(path))
               : Promise.resolve(null),
@@ -405,22 +423,32 @@ export default function Workspace({
     ],
   );
   useEffect(() => {
+    refreshCurrent.current = load;
+  }, [load]);
+  useEffect(() => {
     // eslint-disable-next-line react/react-compiler -- Set pending state when starting an external listing request; response writes are generation-fenced.
     void load();
   }, [load, navigation]);
   useEffect(() => {
-    api<Page>('/entries')
+    api<Listing>('/entries')
       .then((p) => setRoots(p.items))
       .catch(fail);
-    api<Usage>('/usage').then(setUsage).catch(fail);
   }, [fail]);
+  function addressOf(p: string, s: Scope) {
+    const base = fileLocation(session.org, p);
+    return (VIEWS as readonly string[]).includes(s)
+      ? base + '?view=' + s
+      : base;
+  }
   function navigate(p: string, s: Scope = 'files') {
+    setAdvanced(false);
     setNavigation((value) => value + 1);
     routeGeneration.current++;
     generation.current++;
     setRouteLoading(false);
     setMissingPath(null);
     setLocationError('');
+    setError('');
     setItems([]);
     setCursor(null);
     setParent(null);
@@ -428,17 +456,17 @@ export default function Workspace({
     setScope(s);
     setSelected(null);
     setFilter('');
-    setNotice('');
-    history.pushState(null, '', fileLocation(session.org, p));
+    history.pushState(null, '', addressOf(p, s));
+    document.getElementById('main')?.scrollTo({ top: 0 });
   }
-  function closeDetails() {
+  /** Leave a file's page for its folder, without a new history entry. */
+  function leaveFile() {
     setSelected(null);
-    history.replaceState(null, '', fileLocation(session.org, path));
+    history.replaceState(null, '', addressOf(path, scope));
   }
   async function refreshed(message: string) {
-    setNotice(message);
+    notify(message);
     await load();
-    api<Usage>('/usage').then(setUsage).catch(fail);
   }
   function open(entry: Entry) {
     if (entry.type === 'folder' && scope !== 'bin') {
@@ -449,9 +477,12 @@ export default function Workspace({
     setTab('preview');
     if (scope !== 'bin')
       history.pushState(null, '', fileLocation(session.org, entry.path));
+    document.getElementById('main')?.scrollTo({ top: 0 });
   }
   function edit(kind: Editor['kind'], entry?: Entry) {
+    setRecipientType('email');
     setRights(['read']);
+    setDialogError('');
     setEditor({
       kind,
       entry,
@@ -460,13 +491,12 @@ export default function Workspace({
       parent: kind === 'folder' ? path : undefined,
       rootType: kind === 'folder' && !path ? 'private' : undefined,
     });
-    setError('');
   }
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (!editor) return;
     setWorking(true);
-    setError('');
+    setDialogError('');
     try {
       let created: Entry | undefined;
       if (editor.kind === 'folder')
@@ -494,19 +524,22 @@ export default function Workspace({
         });
       }
       if (editor.kind === 'share') {
-        const expiring = editor.expiring ? durationMinutes(editor.expiring) : undefined;
+        const expiring = editor.expiring
+          ? durationMinutes(editor.expiring)
+          : undefined;
         if (expiring === null)
           throw new Error('Choose a time between 1 minute and 30 days.');
-        const [type, ...name] = editor.value.split(':');
-        if (
-          !['c', 'si', 'email', 'tag'].includes(type) ||
-          !name.join(':')
-        )
-          throw new Error(
-            'Use c:ID, si:ID, email:address, or tag:tag.',
-          );
+        const recipient = /^(c|si|email|tag):/.test(editor.value.trim())
+          ? editor.value.trim()
+          : recipientType + ':' + editor.value.trim();
+        const [type, ...name] = recipient.split(':');
+        if (!['c', 'si', 'email', 'tag'].includes(type) || !name.join(':'))
+          throw new Error('Use c:ID, si:ID, email:address, or tag:tag.');
         await api('/entries/' + editor.entry!.id + '/invitations', 'POST', {
-          principal: { type: type === 'c' ? 'carbon' : type === 'si' ? 'silicon' : type, id: type === 'c' || type === 'si' ? editor.value : name.join(':') },
+          principal: {
+            type: type === 'c' ? 'carbon' : type === 'si' ? 'silicon' : type,
+            id: type === 'c' || type === 'si' ? recipient : name.join(':'),
+          },
           // An expiring share only ever lets people view and download.
           access: expiring ? ['read'] : rights,
           expires_in_minutes: expiring,
@@ -515,15 +548,43 @@ export default function Workspace({
         });
       }
       setEditor(null);
-      setSelected(null);
-      if (created && editor.parent === '') {
-        navigate(created.path.split('/').slice(0, -1).join('/'));
-        setNotice('Created ' + created.name + '.');
+      const onItsPage = !!selected && selected.id === editor.entry?.id;
+      if (editor.kind === 'share' && onItsPage) {
+        // Stay on the file's page; its Access tab reloads to show the new share.
+        setDetailReload((value) => value + 1);
+        await refreshed('Shared ' + editor.entry!.name + '.');
         return;
       }
-      await refreshed(editor.kind === 'share' ? 'Access updated.' : 'Saved.');
+      if (editor.kind === 'rename' && onItsPage) {
+        const renamed = await api<Entry>('/entries/' + editor.entry!.id).catch(
+          () => null,
+        );
+        if (renamed) {
+          setSelected(renamed);
+          history.replaceState(
+            null,
+            '',
+            fileLocation(session.org, renamed.path),
+          );
+        } else leaveFile();
+        await refreshed('Renamed to ' + editor.value + '.');
+        return;
+      }
+      if (selected) leaveFile();
+      if (created && editor.parent === '') {
+        navigate(created.path.split('/').slice(0, -1).join('/'));
+        notify('Created ' + created.name + '.');
+        return;
+      }
+      await refreshed(
+        editor.kind === 'share'
+          ? 'Shared ' + editor.entry!.name + '.'
+          : editor.kind === 'folder'
+            ? 'Created ' + editor.value + '.'
+            : 'Saved.',
+      );
     } catch (e) {
-      fail(e);
+      dialogFail(e);
     } finally {
       setWorking(false);
     }
@@ -531,17 +592,20 @@ export default function Workspace({
   async function remove() {
     if (!confirm) return;
     setWorking(true);
+    setDialogError('');
     try {
       await api('/entries/' + confirm.id, 'DELETE');
       setConfirm(null);
-      setSelected(null);
+      if (selected) leaveFile();
       await refreshed(
         confirm.self_destruct_at
-          ? 'Deleted ' + confirm.name + ' permanently.'
-          : 'Moved to the bin. Recoverable for 45 days.',
+          ? 'Deleted ' + confirm.name + ' for good.'
+          : 'Moved ' +
+              confirm.name +
+              ' to the bin. You can restore it for 45 days.',
       );
     } catch (e) {
-      fail(e);
+      dialogFail(e);
     } finally {
       setWorking(false);
     }
@@ -561,24 +625,31 @@ export default function Workspace({
       await api('/bin/' + entry.id + '/restore', 'POST', {
         operation_id: operation,
       });
-      setSelected(null);
-      await refreshed('Restored from the bin.');
+      await refreshed('Restored ' + entry.name + '.');
     } catch (e) {
       fail(e);
     } finally {
       setWorking(false);
     }
   }
-  async function upload(file?: File, selfDestruct?: number) {
+  async function upload(
+    file?: File,
+    selfDestruct?: number,
+    targetPath?: string,
+  ) {
     if (file)
       uploadIntent.current = {
         file,
-        parent: path,
+        parent: targetPath ?? uploadTarget.current ?? path,
         operation: crypto.randomUUID(),
         selfDestruct,
       };
     const intent = uploadIntent.current;
-    if (!intent) return;
+    if (!intent || !uploadLive.current) return;
+    setUploadError('');
+    setUploadRejected(false);
+    setUploadName(intent.file.name);
+    setUploadCount(uploadQueue.current.length + 1);
     setUploadProgress(0);
     setRetryUpload(false);
     setError('');
@@ -591,6 +662,7 @@ export default function Workspace({
     if (intent.selfDestruct)
       p.set('self_destruct_minutes', String(intent.selfDestruct));
     const xhr = new XMLHttpRequest();
+    uploadXhr.current = xhr;
     xhr.open('POST', browserUrl('/browser/upload?' + p));
     xhr.setRequestHeader('X-Briefcase-Browser', '1');
     xhr.setRequestHeader('X-Briefcase-Organization', session.org);
@@ -599,10 +671,12 @@ export default function Workspace({
       if (e.lengthComputable)
         setUploadProgress(Math.round((e.loaded / e.total) * 100));
     };
-    const failed = (message: string) => {
+    const failed = (message: string, rejected = false) => {
+      if (!uploadLive.current) return;
       setUploadProgress(null);
       setRetryUpload(true);
-      setError(message);
+      setUploadError(message);
+      setUploadRejected(rejected);
     };
     xhr.onerror = () =>
       failed(
@@ -613,6 +687,11 @@ export default function Workspace({
         'The upload timed out. Retry this same upload to recover its result.',
       );
     xhr.onload = () => {
+      if (!uploadLive.current) return;
+      if (xhr.status === 401) {
+        onSignOut();
+        return;
+      }
       let result;
       try {
         result = JSON.parse(xhr.responseText);
@@ -621,12 +700,28 @@ export default function Workspace({
         return;
       }
       if (xhr.status < 200 || xhr.status >= 300) {
-        failed(result.error?.message || 'Upload failed.');
+        const message = result.error?.message || 'Upload failed.';
+        const rejectedConflict =
+          xhr.status === 409 &&
+          (message.startsWith('Self destruct only applies to new files') ||
+            message.startsWith('The destination changed during upload'));
+        failed(
+          message,
+          rejectedConflict ||
+            [400, 403, 404, 413, 415, 422].includes(xhr.status),
+        );
         return;
       }
-      setUploadProgress(null);
       uploadIntent.current = null;
-      void refreshed(
+      const next = uploadQueue.current.shift();
+      if (next) void upload(next.file, undefined, next.parent);
+      else {
+        setUploadProgress(null);
+        setUploadCount(0);
+        uploadTarget.current = null;
+      }
+      void refreshCurrent.current();
+      notify(
         'Uploaded ' +
           intent.file.name +
           (result.self_destruct_at
@@ -638,225 +733,14 @@ export default function Workspace({
     };
     xhr.send(intent.file);
   }
-  async function changeLink(
-    entry: Entry,
-    change: { enabled: boolean; minutes?: number },
-  ) {
-    const action = !change.enabled
-      ? 'off'
-      : change.minutes
-        ? 'expiring:' + change.minutes
-        : 'on';
-    if (
-      !linkIntent.current ||
-      linkIntent.current.id !== entry.id ||
-      linkIntent.current.action !== action
-    )
-      linkIntent.current = {
-        id: entry.id,
-        action,
-        operation: crypto.randomUUID(),
-      };
-    setWorking(true);
-    setDetailError('');
-    try {
-      const result = await api<LinkAccess>(
-        '/entries/' + entry.id + '/link-access',
-        'PUT',
-        {
-          enabled: change.enabled,
-          expires_in_minutes: change.minutes,
-          operation_id: linkIntent.current.operation,
-        },
-      );
-      setLinkAccess(result);
-      setLinkExpiring(null);
-      linkIntent.current = null;
-    } catch (e) {
-      detailFail(e);
-    } finally {
-      setWorking(false);
-    }
-  }
-  async function refreshLink(entry: Entry) {
-    try {
-      setLinkAccess(
-        await api<LinkAccess>('/entries/' + entry.id + '/link-access'),
-      );
-    } catch (e) {
-      detailFail(e);
-    }
-  }
-  async function changeExpiring(
-    entry: Entry,
-    grant: Grant,
-    change: { minutes: number } | { permanent: true },
-  ) {
-    setWorking(true);
-    setDetailError('');
-    try {
-      const result = await api<Grant>(
-        '/entries/' + entry.id + '/invitations/' + grant.id,
-        'PATCH',
-        {
-          ...('minutes' in change
-            ? { expires_in_minutes: change.minutes }
-            : { permanent: true }),
-          operation_id: crypto.randomUUID(),
-        },
-      );
-      // Made permanent, a share can fold into the recipient's existing grant.
-      setGrants((value) => {
-        const next = value.map((g) => (g.id === grant.id ? result : g));
-        return next.filter(
-          (g, i) => next.findIndex((other) => other.id === g.id) === i,
-        );
-      });
-      setGrantChange(null);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 404)
-        setGrants((value) => value.filter((g) => g.id !== grant.id));
-      detailFail(e);
-    } finally {
-      setWorking(false);
-    }
-  }
-  async function keepFile(entry: Entry) {
-    setWorking(true);
-    setDetailError('');
-    try {
-      await api('/entries/' + entry.id + '/self-destruct', 'DELETE');
-      const kept = { ...entry, self_destruct_at: null };
-      setSelected(kept);
-      setItems((value) =>
-        value.map((item) => (item.id === entry.id ? kept : item)),
-      );
-      setNotice('Kept ' + entry.name + '. It will no longer self destruct.');
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        // Its timer already stopped: show the file as it is now.
-        const current = await api<Entry>('/entries/' + entry.id).catch(
-          () => null,
-        );
-        if (current) {
-          setSelected(current);
-          setItems((value) =>
-            value.map((item) => (item.id === entry.id ? current : item)),
-          );
-        }
-      }
-      detailFail(e);
-    } finally {
-      setWorking(false);
-    }
-  }
   // The file is already gone upstream; drop it rather than offer dead actions.
   function selfDestructed(entry: Entry) {
     setItems((value) => value.filter((item) => item.id !== entry.id));
     if (selected?.id === entry.id) {
-      closeDetails();
-      setNotice(entry.name + ' self-destructed and was deleted for good.');
+      leaveFile();
+      notify(entry.name + ' self-destructed and was deleted for good.');
     }
   }
-  useEffect(() => {
-    let current = true;
-    const abort = new AbortController();
-    // eslint-disable-next-line react/react-compiler -- Clear the previous entry's preview before starting a cancellable request for the new selection.
-    setDetailError('');
-    setPreview(null);
-    setVersions([]);
-    setVersionCursor(null);
-    setLogCursor(null);
-    setLinkAccess(null);
-    setLinkExpiring(null);
-    setGrantChange(null);
-    setGrants([]);
-    setGrantCursor(null);
-    setActivity([]);
-    if (!selected || scope === 'bin') {
-      setDetailLoading(false);
-      return;
-    }
-    setDetailLoading(true);
-    const run = async () => {
-      try {
-        if (tab === 'versions') {
-          const v = await api<{ items: Version[]; next_cursor: string | null }>(
-            '/entries/' + selected.id + '/versions',
-          );
-          if (current) {
-            setVersions(v.items);
-            setVersionCursor(v.next_cursor);
-          }
-        } else if (tab === 'access') {
-          const link = await api<LinkAccess>(
-            '/entries/' + selected.id + '/link-access',
-          );
-          if (current) setLinkAccess(link);
-          if (selected.effective_access.includes('manage_permissions')) {
-            const g = await api<{ items: Grant[]; next_cursor: string | null }>(
-              '/entries/' + selected.id + '/invitations',
-            );
-            if (current) {
-              setGrants(g.items);
-              setGrantCursor(g.next_cursor);
-            }
-          }
-        } else if (tab === 'activity') {
-          const a = await api<{
-            items: Activity[];
-            next_cursor: string | null;
-          }>('/entries/' + selected.id + '/logs');
-          if (current) {
-            setActivity(a.items);
-            setLogCursor(a.next_cursor);
-          }
-        } else if (selected.type === 'file') {
-          const format = textFormat(selected);
-          if (format) {
-            const excerpt = await textPreview(
-              selected.id,
-              abort.signal,
-              selected.size === 0,
-            );
-            const rendered = await richPreview(
-              excerpt.text,
-              format,
-              abort.signal,
-            );
-            if (current)
-              setPreview({
-                id: selected.id,
-                ...rendered,
-                truncated: excerpt.truncated,
-              });
-          }
-        }
-      } catch (e) {
-        if (current)
-          setDetailError(
-            e instanceof Error ? e.message : 'Unable to load details.',
-          );
-      } finally {
-        if (current) setDetailLoading(false);
-      }
-    };
-    void run();
-    return () => {
-      current = false;
-      abort.abort();
-    };
-  }, [selected, tab, scope]);
-  const title =
-    scope === 'bin'
-      ? 'Bin'
-      : scope === 'recent'
-        ? 'Recent files'
-        : scope === 'search'
-          ? 'Search results'
-          : path
-            ? path.split('/').at(-1)
-            : 'All files';
   const canUpload =
     scope === 'files' &&
     !routeLoading &&
@@ -866,6 +750,61 @@ export default function Workspace({
     !!path &&
     path !== 'private' &&
     !!parent?.effective_access.includes('write');
+  const uploadBusy = uploadProgress !== null || retryUpload;
+  function beginUpload(files: File[], target?: string) {
+    if (!files.length || uploadBusy || uploadIntent.current) return;
+    if (!target && !canUpload) {
+      setDestination({ files });
+      return;
+    }
+    const parentPath = target ?? path;
+    uploadQueue.current = files
+      .slice(1)
+      .map((file) => ({ file, parent: parentPath }));
+    void upload(files[0], undefined, parentPath);
+  }
+  function chooseFiles() {
+    if (canUpload) {
+      uploadTarget.current = path;
+      fileInput.current?.click();
+    } else setDestination({ files: [] });
+  }
+  function searchFiles(query: string) {
+    if (scope !== 'search') searchReturn.current = { path, scope };
+    navigate('', 'search');
+    setSearch(query);
+  }
+  function leaveSearch() {
+    setSearch('');
+    navigate(searchReturn.current.path, searchReturn.current.scope);
+  }
+  function fileAction(action: FileAction, entry: Entry) {
+    if (action === 'download')
+      window.location.assign(
+        browserUrl('/browser/entries/' + entry.id + '/content?download=true'),
+      );
+    else if (action === 'delete') {
+      setDialogError('');
+      setConfirm(entry);
+    } else if (action === 'restore') void restore(entry);
+    else if (action === 'details') {
+      setSelected(entry);
+      setTab('activity');
+      if (entry.type === 'file')
+        history.pushState(null, '', fileLocation(session.org, entry.path));
+    } else if (action === 'move')
+      setDestination({ files: [], move: entry, moveOperations: new Map() });
+    else edit(action, entry);
+  }
+  /** The workspace now shows this entry as it is (kept, a version restored). */
+  function entryChanged(entry: Entry, message?: string) {
+    setSelected(entry);
+    setItems((value) =>
+      value.map((item) => (item.id === entry.id ? entry : item)),
+    );
+    if (message) notify(message);
+    void refreshCurrent.current();
+  }
   // Self destruct is refused for a new version of a file already listed here.
   const selfDestructName = selfDestructUpload?.file?.name.trim();
   const selfDestructClash =
@@ -873,9 +812,6 @@ export default function Workspace({
     items.some(
       (item) => item.type === 'file' && item.name === selfDestructName,
     );
-  const contentUrl = selected
-    ? browserUrl('/browser/entries/' + selected.id + '/content')
-    : '';
   const canCreateFolder =
     canUpload ||
     (scope === 'files' &&
@@ -897,774 +833,1099 @@ export default function Workspace({
         .map((root) => [root.tag, root]),
     ).values(),
   ];
-  return (
-    <SidebarProvider>
-      <Sidebar className="briefcase-sidebar">
-        <SidebarHeader>
-          {/* Full-page navigation intentionally resets the workspace and its browser-bound state. */}
-          {/* eslint-disable-next-line next/no-html-link-for-pages */}
-          <a href="/" className="brand workspace-brand">
-            {/* eslint-disable-next-line next/no-img-element -- Local shared Silicon brand asset. */}
-            <img src="/brand/mark.svg" alt="" width={28} height={28} />
-            <strong>silicon</strong>
-            <span>BRIEFCASE</span>
-          </a>
-          <div className="org-label">
-            <div className="org-heading">ORGANISATION</div>
-            <span>{session.org}</span>
-            <Button variant="ghost" onClick={onChooseOrganization}>
-              Workspaces & access
-            </Button>
-            <small>
-              {session.testing
-                ? 'Testing environment'
-                : 'Organisation workspace'}
-            </small>
-          </div>
-        </SidebarHeader>
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupLabel>LIBRARY</SidebarGroupLabel>
-            <SidebarMenu>
-              {[
-                { label: 'All files', icon: Folder, p: '', s: 'files' },
-                { label: 'Recent', icon: Clock3, p: '', s: 'recent' },
-                { label: 'Public', icon: Globe, p: 'public', s: 'files' },
-                {
-                  label: 'My files',
-                  icon: LockKeyhole,
-                  p: 'private/' + session.actor.public_id,
-                  s: 'files',
-                },
-                { label: 'Bin', icon: Trash2, p: '', s: 'bin' },
-              ].map((n) => (
-                <SidebarMenuItem key={n.label}>
-                  <SidebarMenuButton
-                    isActive={scope === n.s && path === n.p}
-                    onClick={() => navigate(n.p, n.s as Scope)}
-                  >
-                    <n.icon />
-                    <span>{n.label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroup>
-          {roots.some((r) => r.root_type === 'tag') && (
-            <SidebarGroup>
-              <SidebarGroupLabel>TEAM SPACES</SidebarGroupLabel>
-              <SidebarMenu>
-                {roots
-                  .filter((r) => r.root_type === 'tag')
-                  .map((r) => (
-                    <SidebarMenuItem key={r.id}>
-                      <SidebarMenuButton
-                        onClick={() => navigate(r.path)}
-                        isActive={path === r.path}
-                      >
-                        <Tags />
-                        <span>{r.name}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-              </SidebarMenu>
-            </SidebarGroup>
-          )}
-        </SidebarContent>
-        <SidebarFooter>
-          <TestingEnvironments session={session} onUnauthorized={onSignOut} />
-          <OrganizationSettings session={session} onUnauthorized={onSignOut} />
-          {usage && (
-            <div className="storage-meter">
-              <div>
-                <span>Storage</span>
-                <span>{bytes(usage.storage.used_bytes)}</span>
-              </div>
-              <meter
-                min={0}
-                max={usage.storage.limit_bytes || 1}
-                value={usage.storage.used_bytes}
-              />
-              <small>
-                {bytes(usage.storage.limit_bytes)} available capacity
-              </small>
-            </div>
-          )}
-          <div className="member">
-            <span className="avatar">
-              {session.actor.public_id.slice(0, 2).toUpperCase()}
-            </span>
-            <span>
-              <strong>{session.actor.public_id}</strong>
-              <small>{session.actor.type}</small>
-            </span>
+
+  // Sections: where each lives and how it is found from where you are.
+  const privateRoot = 'private/' + actor;
+  const tagRoots = roots.filter((root) => root.root_type === 'tag');
+  const files: SidebarSection[] = [
+    {
+      key: 'files',
+      label: 'All files',
+      href: addressOf('', 'files'),
+      icon: SECTION_ICONS.files,
+    },
+    {
+      key: 'recent',
+      label: 'Recent',
+      href: addressOf('', 'recent'),
+      icon: SECTION_ICONS.recent,
+    },
+    {
+      key: 'public',
+      label: 'Public',
+      href: addressOf('public', 'files'),
+      icon: SECTION_ICONS.public,
+    },
+    {
+      key: 'private',
+      label: 'Private',
+      href: addressOf(privateRoot, 'files'),
+      icon: SECTION_ICONS.private,
+    },
+  ];
+  const spaces: SidebarSection[] = tagRoots.map((root) => ({
+    key: `space:${root.path}`,
+    label: root.name,
+    href: addressOf(root.path, 'files'),
+    icon: SECTION_ICONS.space,
+  }));
+  const more: SidebarSection[] = [
+    {
+      key: 'notifications',
+      label: 'Notifications',
+      href: addressOf('', 'notifications'),
+      icon: SECTION_ICONS.notifications,
+    },
+    {
+      key: 'bin',
+      label: 'Bin',
+      href: addressOf('', 'bin'),
+      icon: SECTION_ICONS.bin,
+    },
+    {
+      key: 'settings',
+      label: 'Settings',
+      href: addressOf('', 'settings'),
+      icon: SECTION_ICONS.settings,
+    },
+  ];
+  const within = (prefix: string) =>
+    path === prefix || path.startsWith(prefix + '/');
+  const active: SectionKey | undefined =
+    scope === 'files'
+      ? within('public')
+        ? 'public'
+        : within(privateRoot)
+          ? 'private'
+          : (spaces.find((space) => within(space.key.slice(6)))?.key ?? 'files')
+      : scope === 'search'
+        ? undefined
+        : scope;
+  function go(key: SectionKey) {
+    if (key === 'files') navigate('');
+    else if (key === 'public') navigate('public');
+    else if (key === 'private') navigate(privateRoot);
+    else if (key.startsWith('space:')) navigate(key.slice(6));
+    else navigate('', key as Scope);
+  }
+  const goRef = useRef(go);
+  useEffect(() => {
+    goRef.current = go;
+  });
+  // ⌘K opens search; 1 to 7 jump to sections (never while typing or with a layer open).
+  useEffect(() => {
+    const shortcuts: SectionKey[] = [
+      'files',
+      'recent',
+      'public',
+      'private',
+      'notifications',
+      'bin',
+      'settings',
+    ];
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'k'
+      ) {
+        event.preventDefault();
+        setSearchOpen((value) => !value);
+        return;
+      }
+      if (
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.repeat ||
+        isTypingTarget(event.target)
+      )
+        return;
+      const layers = document.querySelectorAll(
+        "[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']",
+      );
+      if ([...layers].some((layer) => layer.getClientRects().length > 0))
+        return;
+      const index = Number(event.key) - 1;
+      if (!(index >= 0 && index < shortcuts.length)) return;
+      event.preventDefault();
+      goRef.current(shortcuts[index]);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  /** A folder path as the crumbs above a title: All files, then each folder, with the private root named Private. */
+  function trail(of: string): Crumb[] {
+    const parts = of.split('/').filter(Boolean);
+    const crumbs: Crumb[] = [];
+    let index = 0;
+    if (parts[0] === 'private' && parts[1] === actor) {
+      crumbs.push({ label: 'Private', ...crumbTo(privateRoot) });
+      index = 2;
+    } else if (parts[0] === 'public') {
+      crumbs.push({ label: 'Public', ...crumbTo('public') });
+      index = 1;
+    }
+    for (; index < parts.length; index++)
+      crumbs.push({
+        label: parts[index],
+        ...crumbTo(parts.slice(0, index + 1).join('/')),
+      });
+    return crumbs;
+  }
+  function crumbTo(to: string) {
+    return {
+      href: addressOf(to, 'files'),
+      onClick: (event: MouseEvent<HTMLElement>) => {
+        if (
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey
+        )
+          return;
+        event.preventDefault();
+        navigate(to);
+      },
+    };
+  }
+  const allFiles: Crumb = { label: 'All files', ...crumbTo('') };
+
+  const folderTrail = trail(path);
+  const title =
+    scope === 'bin'
+      ? 'Bin'
+      : scope === 'recent'
+        ? 'Recent'
+        : scope === 'search'
+          ? 'Search results'
+          : folderTrail.at(-1)?.label || 'All files';
+  const folders = items.filter((item) => item.type === 'folder');
+  const plainFiles = items.filter((item) => item.type === 'file');
+  const hrefFor = (entry: Entry) => fileLocation(session.org, entry.path);
+  const phone = usePhone();
+  const mode = phone ? 'list' : view;
+  const listing = {
+    mode,
+    hrefFor,
+    onOpen: open,
+    onAction: fileAction,
+    onSelfDestruct: selfDestructed,
+    busy: working,
+  } as const;
+  const showEmpty =
+    !loading &&
+    !routeLoading &&
+    !missingPath &&
+    !locationError &&
+    !error &&
+    items.length === 0;
+
+  const folderPage = (
+    <>
+      <PageBar
+        crumbs={
+          scope === 'files' && path
+            ? [allFiles, ...folderTrail.slice(0, -1)]
+            : undefined
+        }
+        title={title}
+        actions={
+          <>
+            {scope === 'search' ? (
+              <Button variant="ghost" size="sm" onClick={leaveSearch}>
+                <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" />
+                Back
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
-              size="icon"
-              title="Sign out"
-              aria-label="Sign out"
-              onClick={async () => {
-                try {
-                  await api('/session', 'DELETE');
-                  onSignOut();
-                } catch (e) {
-                  fail(e);
-                }
-              }}
+              size="sm"
+              aria-label="Refresh"
+              disabled={loading}
+              onClick={() => void load()}
             >
-              <LogOut size={17} />
+              <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
             </Button>
-          </div>
-        </SidebarFooter>
-      </Sidebar>
-      <SidebarInset className="workspace-main">
-        {session.testing && (
-          <aside
-            className="testing-view-banner"
-            aria-label="Testing environment"
-          >
-            <div>
-              <strong>
-                Testing environment · {session.test_environment?.name}
-              </strong>
-              <p>
-                Files and changes stay in this environment. Signed in as{' '}
-                {session.actor.public_id}.
-              </p>
-            </div>
-            <Button variant="outline" onClick={returnToProduction}>
-              Return to production
-            </Button>
-          </aside>
-        )}
-        <header className="workspace-top">
-          <SidebarTrigger />
-          <div className="workspace-context">
-            <span>Silicon / Briefcase</span>
-            <span className="workspace-environment">
-              <i aria-hidden="true" />
-              {session.testing ? 'Testing' : 'Production'}
-            </span>
-          </div>
+            {scope === 'files' ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Filter files"
+                aria-expanded={advanced}
+                onClick={() => setAdvanced((value) => !value)}
+              >
+                <SlidersHorizontal
+                  size={16}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+              </Button>
+            ) : null}
+            {scope !== 'bin' ? (
+              <span className={styles.viewSwitch}>
+                <SegmentedControl
+                  label="Show files as"
+                  size="xs"
+                  value={view}
+                  onValueChange={(value) =>
+                    chooseView(value === 'grid' ? 'grid' : 'list')
+                  }
+                  options={[
+                    { value: 'list', label: 'List' },
+                    { value: 'grid', label: 'Grid' },
+                  ]}
+                />
+              </span>
+            ) : null}
+            {scope === 'files' || scope === 'recent' ? (
+              <DropdownMenuRoot>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" disabled={uploadBusy}>
+                    <Plus size={16} strokeWidth={2} aria-hidden="true" />
+                    Add
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    icon={<Upload size={16} strokeWidth={2} />}
+                    onSelect={chooseFiles}
+                  >
+                    Upload Files
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<FolderPlus size={16} strokeWidth={2} />}
+                    disabled={!canCreateFolder || working}
+                    onSelect={() => edit('folder')}
+                  >
+                    New Folder
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    icon={<Hourglass size={16} strokeWidth={2} />}
+                    disabled={!canUpload}
+                    onSelect={() => {
+                      setError('');
+                      uploadTarget.current = path;
+                      setSelfDestructUpload({
+                        file: null,
+                        duration: DEFAULT_DURATION,
+                      });
+                    }}
+                  >
+                    Self-Destructing File
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenuRoot>
+            ) : null}
+          </>
+        }
+      />
+      <Page width={mode === 'grid' && scope !== 'bin' ? 'wide' : 'narrow'}>
+        {scope === 'bin' ? (
+          <Lead>
+            A second chance: restore what you deleted within 45 days. Files that
+            self-destruct never come here.
+          </Lead>
+        ) : scope === 'search' ? (
+          <Lead>
+            Files matching <strong>“{search}”</strong>, by name and by the words
+            inside documents.
+          </Lead>
+        ) : scope === 'recent' ? (
+          <Lead>The latest 20 changes across your workspace.</Lead>
+        ) : !path ? (
+          <Lead>
+            Every space you can open in <strong>{session.org}</strong>. Drop
+            files on a folder’s page to add them there.
+          </Lead>
+        ) : null}
+        {advanced && scope === 'files' ? (
           <form
-            className="search-box"
+            className={styles.filter}
             onSubmit={(e) => {
               e.preventDefault();
-              if (query.trim()) {
-                setSearch(query.trim());
-                setScope('search');
-                setPath('');
-              }
+              const value = new FormData(e.currentTarget).get('filter');
+              setFilter(typeof value === 'string' ? value : '');
             }}
           >
-            <Search size={18} />
             <Input
-              aria-label="Search filenames and contents"
-              placeholder="Search your files and their contents"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              name="filter"
+              label="Filter"
+              placeholder="is:pdf after:01-09-2026 sort:newest"
+              description="Kinds, dates and order, such as is:pdf after:01-09-2026 sort:newest."
+              defaultValue={filter}
             />
-            <Button variant="ghost" type="submit">
-              Search
-            </Button>
-          </form>
-          <Notifications
-            onEntry={(entry) => {
-              navigate(
-                entry.type === 'folder'
-                  ? entry.path
-                  : entry.path.split('/').slice(0, -1).join('/'),
-              );
-              if (entry.type === 'file') {
-                setSelected(entry);
-                setTab('preview');
-                history.replaceState(
-                  null,
-                  '',
-                  fileLocation(session.org, entry.path),
-                );
-              }
-            }}
-            onUnauthorized={onSignOut}
-          />
-          <a
-            className="docs-link"
-            href="https://docs.briefcase.teamofsilicons.com/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Help <ArrowUpRight size={15} />
-          </a>
-        </header>
-        <main className="file-surface">
-          <nav className="breadcrumbs" aria-label="Folder path">
-            <button onClick={() => navigate('')}>{session.org}</button>
-            {path
-              .split('/')
-              .filter(Boolean)
-              .map((part, i, all) => (
-                <span key={i}>
-                  {' '}
-                  /{' '}
-                  <button
-                    onClick={() => navigate(all.slice(0, i + 1).join('/'))}
-                  >
-                    {part}
-                  </button>
-                </span>
-              ))}
-          </nav>
-          <div className="file-title">
-            <div>
-              <div className="eyebrow">
-                {scope === 'bin'
-                  ? 'RECOVERABLE FOR 45 DAYS'
-                  : session.testing
-                    ? 'ISOLATED TEST DATA'
-                    : 'YOUR LIBRARY'}
-              </div>
-              <h1>{title}</h1>
-            </div>
-            <div className="toolbar">
-              {scope === 'files' && (
+            <span className={styles.filterActions}>
+              {filter ? (
                 <Button
-                  variant="outline"
-                  onClick={() => setAdvanced((v) => !v)}
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setFilter('')}
                 >
-                  Filter
+                  Clear
                 </Button>
-              )}
-              <Button
-                variant="outline"
-                disabled={!canCreateFolder || working}
-                onClick={() => edit('folder')}
-              >
-                <Plus size={16} /> New folder
+              ) : null}
+              <Button type="submit" variant="secondary" size="sm">
+                Apply
               </Button>
-              <ButtonGroup className="upload-group">
-                <Button
-                  disabled={!canUpload || uploadProgress !== null}
-                  onClick={() => fileInput.current?.click()}
-                >
-                  <Upload size={16} /> Upload file
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        size="icon"
-                        disabled={!canUpload || uploadProgress !== null}
-                        aria-label="More upload options"
-                      />
-                    }
-                  >
-                    <ChevronDown size={16} />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setError('');
-                        setSelfDestructUpload({
-                          file: null,
-                          duration: DEFAULT_DURATION,
-                        });
-                      }}
-                    >
-                      <Hourglass size={15} /> Self-destructing upload…
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </ButtonGroup>
-              <input
-                ref={fileInput}
-                type="file"
-                hidden
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void upload(file);
-                  e.currentTarget.value = '';
-                }}
-              />
-            </div>
-          </div>
-          {advanced && scope === 'files' && (
-            <form
-              className="filter-bar"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const value = new FormData(e.currentTarget).get('filter');
-                setFilter(typeof value === 'string' ? value : '');
-              }}
-            >
-              <Input
-                name="filter"
-                aria-label="Advanced file filter"
-                placeholder="is:pdf after:01-09-2026 sort:newest"
-                defaultValue={filter}
-              />
-              <Button type="submit" variant="outline">
-                Apply filter
-              </Button>
-            </form>
-          )}
-          {locationError && (
-            <p className="error-box" role="alert">
-              {locationError}
-            </p>
-          )}
-          {missingPath && (
-            <p className="error-box" role="alert">
-              File not found
-            </p>
-          )}
-          {parent &&
-            (parent.visibility === 'traversal' ||
-              (parent.root_type === 'private' &&
-                parent.owner?.id !== session.actor.public_id)) && (
-              <p className="detail-hint">
-                You might not be seeing all the contents of this folder. This is
-                a permission-based folder.
-              </p>
-            )}
-          {error && (
-            <div role="alert" className="error-box">
-              {error}
-              {retryUpload && (
-                <Button variant="outline" onClick={() => void upload()}>
-                  Retry same upload
-                </Button>
-              )}
-            </div>
-          )}
-          {notice && (
-            <output className="notice">
-              {notice}
-              <button aria-label="Dismiss" onClick={() => setNotice('')}>
-                <X size={16} />
-              </button>
-            </output>
-          )}
-          {uploadProgress !== null && (
-            <output className="upload-status">
-              <Upload size={17} />
-              {uploadProgress === 100
-                ? 'Storing your file…'
-                : `Uploading ${uploadProgress}%`}
-              <progress value={uploadProgress} max={100} />
-            </output>
-          )}
-          <Table className="file-table">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Kind</TableHead>
-                <TableHead>Modified</TableHead>
-                <TableHead>Size</TableHead>
-                <TableHead>
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((entry) => (
-                <TableRow key={entry.id}>
-                  <TableCell>
-                    <button className="file-name" onClick={() => open(entry)}>
-                      {entry.type === 'folder' ? (
-                        <Folder size={22} />
-                      ) : (
-                        <FileIcon size={22} />
-                      )}
-                      <span>
-                        <strong>{entry.name}</strong>
-                        {scope !== 'files' && <small>{entry.path}</small>}
-                        {entry.visibility === 'traversal' && (
-                          <small>Only shared contents are visible</small>
-                        )}
-                        {entry.self_destruct_at && scope !== 'bin' && (
-                          <Lifetime
-                            kind="self-destruct"
-                            at={entry.self_destruct_at}
-                            onElapsed={() => selfDestructed(entry)}
-                          />
-                        )}
-                      </span>
-                    </button>
-                  </TableCell>
-                  <TableCell>
-                    {entry.type === 'folder'
-                      ? 'Folder'
-                      : entry.render || 'File'}
-                  </TableCell>
-                  <TableCell>{date(entry.updated_at)}</TableCell>
-                  <TableCell>
-                    {entry.type === 'folder' ? '—' : bytes(entry.size)}
-                  </TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={'Actions for ' + entry.name}
-                          />
-                        }
-                      >
-                        <MoreHorizontal size={18} />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {scope === 'bin' ? (
-                          <DropdownMenuItem onClick={() => void restore(entry)}>
-                            Restore
-                          </DropdownMenuItem>
-                        ) : (
-                          <>
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setSelected(entry);
-                                setTab('activity');
-                              }}
-                            >
-                              Details & history
-                            </DropdownMenuItem>
-                            {
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  window.location.assign(
-                                    browserUrl(
-                                      '/browser/entries/' +
-                                        entry.id +
-                                        '/content?download=true',
-                                    ),
-                                  )
-                                }
-                              >
-                                Download
-                              </DropdownMenuItem>
-                            }
-                            {entry.effective_access.includes('update') && (
-                              <>
-                                <DropdownMenuItem
-                                  onClick={() => edit('rename', entry)}
-                                >
-                                  Rename
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => edit('move', entry)}
-                                >
-                                  Move
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                            {entry.effective_access.includes(
-                              'manage_permissions',
-                            ) && (
-                              <DropdownMenuItem
-                                onClick={() => edit('share', entry)}
-                              >
-                                Share
-                              </DropdownMenuItem>
-                            )}
-                            {entry.effective_access.includes('delete') && (
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => setConfirm(entry)}
-                              >
-                                {entry.self_destruct_at
-                                  ? 'Delete permanently'
-                                  : 'Move to bin'}
-                              </DropdownMenuItem>
-                            )}
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          {(loading || routeLoading) && (
-            <output className="empty-state">Loading files…</output>
-          )}
-          {!loading &&
-            !routeLoading &&
-            !missingPath &&
-            !locationError &&
-            !error &&
-            items.length === 0 && (
-              <div className="empty-state">
-                <Folder size={38} />
-                <h2>
-                  {scope === 'search'
-                    ? 'No matching files'
-                    : scope === 'bin'
-                      ? 'Your bin is empty'
-                      : 'Nothing here yet'}
-                </h2>
-                <p>
-                  {canUpload
-                    ? 'Upload a file or create a folder to get started.'
-                    : scope === 'search'
-                      ? 'Try a different filename or a word inside a document.'
-                      : 'Only files and folders you can access appear here.'}
-                </p>
-              </div>
-            )}
-          <div className="listing-footer">
-            <span>
-              {items.length} {items.length === 1 ? 'entry' : 'entries'}
             </span>
-            {cursor && (
+          </form>
+        ) : null}
+        {locationError ? (
+          <div className={styles.alert}>
+            <Alert tone="danger" title="This link did not open">
+              {locationError}
+            </Alert>
+          </div>
+        ) : null}
+        {missingPath ? (
+          <div className={styles.alert}>
+            <Alert tone="warning" title="File not found">
+              Nothing is at <span className="mono">{missingPath}</span>, or it
+              is not shared with you. Here is everything you can open instead.
+            </Alert>
+          </div>
+        ) : null}
+        {parent &&
+        (parent.visibility === 'traversal' ||
+          (parent.root_type === 'private' && parent.owner?.id !== actor)) ? (
+          <div className={styles.alert}>
+            <Alert tone="info" title="You may not see everything here">
+              This folder shows only what is shared with you.
+            </Alert>
+          </div>
+        ) : null}
+        {error ? (
+          <div className={styles.alert}>
+            <Alert
+              tone="danger"
+              title="That did not work"
+              onDismiss={() => setError('')}
+            >
+              {error}
+            </Alert>
+          </div>
+        ) : null}
+        {(loading || routeLoading) && !items.length ? (
+          <div className={styles.loading}>
+            <Skeleton label="Loading files" lines={5} avatar />
+          </div>
+        ) : null}
+        {scope === 'files' ? (
+          <>
+            <FileList
+              id="folders"
+              title={path ? 'Folders' : 'Spaces'}
+              entries={folders}
+              scope="files"
+              {...listing}
+            />
+            <FileList
+              id="files"
+              title="Files"
+              entries={plainFiles}
+              scope="files"
+              {...listing}
+            />
+          </>
+        ) : scope === 'recent' || scope === 'search' || scope === 'bin' ? (
+          <FileList
+            id="entries"
+            title={
+              scope === 'bin'
+                ? 'Deleted'
+                : scope === 'recent'
+                  ? 'Latest'
+                  : 'Results'
+            }
+            entries={items}
+            scope={scope}
+            {...listing}
+          />
+        ) : null}
+        {showEmpty ? (
+          <div className={styles.empty}>
+            <EmptyState
+              icon={<Folder size={20} strokeWidth={2} />}
+              title={
+                scope === 'search'
+                  ? 'No matching files'
+                  : scope === 'bin'
+                    ? 'The bin is empty'
+                    : 'Nothing here yet'
+              }
+              description={
+                canUpload
+                  ? 'Upload a file or make a folder. You can also drop files anywhere on this page.'
+                  : scope === 'search'
+                    ? 'Try another name, or a word inside a document.'
+                    : scope === 'bin'
+                      ? 'What you delete stays here for 45 days.'
+                      : 'Only files and folders you can open appear here.'
+              }
+              action={
+                canUpload ? (
+                  <Button size="sm" onClick={chooseFiles}>
+                    <Upload size={16} strokeWidth={2} aria-hidden="true" />
+                    Upload Files
+                  </Button>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : null}
+        {items.length ? (
+          <div className={styles.listFoot}>
+            <span>
+              {items.length} {items.length === 1 ? 'item' : 'items'}
+            </span>
+            {cursor ? (
               <Button
-                variant="outline"
+                variant="secondary"
+                size="sm"
                 onClick={() => void load(cursor)}
                 disabled={loading}
               >
-                Load more
+                Load More
               </Button>
-            )}
-            <Button
-              variant="ghost"
-              onClick={() => void load()}
-              disabled={loading}
-            >
-              <RefreshCw size={14} /> Refresh
-            </Button>
+            ) : null}
           </div>
-        </main>
-      </SidebarInset>
+        ) : null}
+      </Page>
+    </>
+  );
+
+  const page =
+    scope === 'notifications' ? (
+      <NotificationsPage
+        org={session.org}
+        state={inbox}
+        onEntry={(entry) => {
+          navigate(
+            entry.type === 'folder'
+              ? entry.path
+              : entry.path.split('/').slice(0, -1).join('/'),
+          );
+          if (entry.type === 'file') {
+            setSelected(entry);
+            setTab('preview');
+            history.replaceState(
+              null,
+              '',
+              fileLocation(session.org, entry.path),
+            );
+          }
+        }}
+      />
+    ) : scope === 'settings' ? (
+      <SettingsPage
+        session={session}
+        uploadBusy={uploadBusy}
+        onUnauthorized={onSignOut}
+      />
+    ) : selected && scope !== 'bin' ? (
+      <FilePage
+        key={selected.id}
+        entry={selected}
+        org={session.org}
+        crumbs={[allFiles, ...trail(selected.path).slice(0, -1)]}
+        tab={tab}
+        onTab={setTab}
+        reload={detailReload}
+        onShare={(entry) => edit('share', entry)}
+        onAction={fileAction}
+        onChanged={entryChanged}
+        notify={notify}
+        onUnauthorized={onSignOut}
+        onSelfDestructed={selfDestructed}
+      />
+    ) : (
+      folderPage
+    );
+
+  const places = [...files, ...spaces, ...more].map((section) => ({
+    key: section.key,
+    label: section.label,
+    icon: section.icon,
+  }));
+
+  return (
+    <AppShell
+      brandHref={addressOf('', 'files')}
+      onBrand={() => navigate('')}
+      search={
+        <Button
+          variant="soft"
+          size="sm"
+          className={styles.search}
+          onClick={() => setSearchOpen(true)}
+          aria-keyshortcuts="Meta+K Control+K"
+          aria-label="Search files"
+        >
+          <Search size={16} strokeWidth={2.1} aria-hidden="true" />
+          <span className={styles.searchLabel}>Search</span>
+          <kbd data-sq="surface" className={styles.keys}>
+            ⌘K
+          </kbd>
+        </Button>
+      }
+      account={
+        <UserMenu
+          className={styles.account}
+          user={{
+            name: actor.replace(/^[^:]+:/, ''),
+            email: actor + ' · ' + session.org,
+            plan: session.testing ? 'Testing' : undefined,
+          }}
+          showTheme={false}
+          align="end"
+          items={[
+            {
+              label: 'Switch Workspace',
+              icon: <LayoutGrid size={16} strokeWidth={2} />,
+              onSelect: () =>
+                uploadBusy
+                  ? toast({
+                      type: 'warning',
+                      title: 'An upload is in progress',
+                      description:
+                        'Finish or dismiss it before switching workspaces.',
+                    })
+                  : onChooseOrganization(),
+            },
+            {
+              label: 'Settings',
+              icon: <Settings size={16} strokeWidth={2} />,
+              onSelect: () => navigate('', 'settings'),
+            },
+            {
+              label: 'Help and Docs',
+              icon: <BookOpen size={16} strokeWidth={2} />,
+              onSelect: () =>
+                window.open(
+                  'https://docs.briefcase.teamofsilicons.com/',
+                  '_blank',
+                  'noopener',
+                ),
+            },
+          ]}
+          onSignOut={async () => {
+            if (uploadBusy) {
+              toast({
+                type: 'warning',
+                title: 'An upload is in progress',
+                description: 'Finish or dismiss it before signing out.',
+              });
+              return;
+            }
+            try {
+              await api('/session', 'DELETE');
+              onSignOut();
+            } catch (e) {
+              fail(e);
+            }
+          }}
+        />
+      }
+      sidebar={(close) => (
+        <Sidebar
+          org={session.org}
+          active={active}
+          files={files}
+          spaces={spaces}
+          more={more}
+          unread={inbox.inbox.unread_count}
+          switchLocked={uploadBusy ? 'Uploading' : undefined}
+          onSwitch={() => {
+            close();
+            onChooseOrganization();
+          }}
+          onGo={(key) => {
+            close();
+            go(key);
+          }}
+          onNavigate={close}
+        />
+      )}
+      mainProps={{
+        'data-dragging': dragging ? '' : undefined,
+        onDragEnter: (event) => {
+          if (Array.from(event.dataTransfer.types).includes('Files')) {
+            event.preventDefault();
+            dragDepth.current++;
+            setDragging(true);
+          }
+        },
+        onDragOver: (event) => {
+          if (Array.from(event.dataTransfer.types).includes('Files')) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = uploadBusy ? 'none' : 'copy';
+          }
+        },
+        onDragLeave: (event) => {
+          event.preventDefault();
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (!dragDepth.current) setDragging(false);
+        },
+        onDrop: (event) => {
+          event.preventDefault();
+          dragDepth.current = 0;
+          setDragging(false);
+          if (!uploadBusy) beginUpload(Array.from(event.dataTransfer.files));
+        },
+      }}
+    >
+      {session.testing ? (
+        <Banner
+          title={
+            'Testing environment · ' + (session.test_environment?.name ?? '')
+          }
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={uploadBusy}
+              onClick={returnToProduction}
+            >
+              Return to Production
+            </Button>
+          }
+        >
+          Files and changes stay here. Signed in as{' '}
+          <span className="mono">{actor}</span>.
+        </Banner>
+      ) : null}
+      {page}
+      {dragging ? (
+        <div className={styles.drop} aria-hidden="true">
+          <span data-sq="surface" className={styles.dropCard}>
+            <Upload size={24} strokeWidth={2} />
+            <strong>
+              {uploadBusy
+                ? 'An upload is already in progress'
+                : canUpload
+                  ? 'Drop to upload here'
+                  : 'Drop, then choose a folder'}
+            </strong>
+            <span>
+              {canUpload
+                ? path.split('/').join(' / ')
+                : 'Where your files belong'}
+            </span>
+          </span>
+        </div>
+      ) : null}
+      {uploadProgress !== null || retryUpload ? (
+        <output data-sq="surface" className={styles.upload}>
+          <span data-sq="surface" className={styles.uploadIcon}>
+            {retryUpload ? (
+              <Upload size={16} strokeWidth={2} aria-hidden="true" />
+            ) : (
+              <LoaderCircle
+                className="spin"
+                size={16}
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+            )}
+          </span>
+          <span className={styles.uploadText}>
+            <strong title={uploadName}>{uploadName}</strong>
+            {retryUpload ? (
+              <span className={styles.uploadError}>{uploadError}</span>
+            ) : (
+              <>
+                <span>
+                  {uploadProgress === 100
+                    ? 'Finishing…'
+                    : `Uploading · ${uploadProgress}%`}
+                  {uploadCount > 1 ? ` · ${uploadCount - 1} waiting` : ''}
+                </span>
+                <span aria-hidden="true">
+                  <Progress value={uploadProgress ?? 0} max={100} />
+                </span>
+              </>
+            )}
+            {retryUpload ? (
+              <span className={styles.uploadActions}>
+                {uploadRejected ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      uploadQueue.current = [];
+                      uploadIntent.current = null;
+                      uploadTarget.current = null;
+                      setRetryUpload(false);
+                      setUploadError('');
+                      setUploadCount(0);
+                    }}
+                  >
+                    Dismiss
+                  </Button>
+                ) : null}
+                <Button size="sm" onClick={() => void upload()}>
+                  Retry Upload
+                </Button>
+              </span>
+            ) : null}
+          </span>
+        </output>
+      ) : null}
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          const chosen = Array.from(event.target.files ?? []);
+          beginUpload(chosen, uploadTarget.current ?? undefined);
+          event.currentTarget.value = '';
+        }}
+      />
+      <SearchDialog
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        initial={scope === 'search' ? search : ''}
+        places={places}
+        onSearch={searchFiles}
+        onGo={(key) => go(key as SectionKey)}
+      />
+      {destination ? (
+        <FolderPicker
+          title={
+            destination.move
+              ? 'Move ' + destination.move.name
+              : 'Where should these files go?'
+          }
+          description={
+            destination.move
+              ? 'Choose a folder you can add files to.'
+              : 'Pick a home for your upload.'
+          }
+          excludePath={
+            destination.move?.type === 'folder'
+              ? destination.move.path
+              : undefined
+          }
+          chooseLabel={destination.move ? 'Move Here' : 'Choose This Folder'}
+          pendingLabel={destination.move ? 'Moving…' : 'Choosing…'}
+          onClose={() => setDestination(null)}
+          onChoose={(folder) => {
+            const choice = destination;
+            if (choice.move) {
+              const entry = choice.move;
+              const key = entry.id + ':' + folder.id;
+              const operations = choice.moveOperations!;
+              let operation = operations.get(key);
+              if (!operation) {
+                operation = crypto.randomUUID();
+                operations.set(key, operation);
+              }
+              return api<Entry>('/entries/' + entry.id, 'PATCH', {
+                parent_id: folder.id,
+                operation_id: operation,
+              })
+                .then(async () => {
+                  setDestination(null);
+                  if (selected) leaveFile();
+                  await refreshed(
+                    'Moved ' + entry.name + ' to ' + folder.name + '.',
+                  );
+                })
+                .catch((reason: unknown) => {
+                  if (reason instanceof ApiError && reason.status === 401)
+                    onSignOut();
+                  throw reason;
+                });
+            }
+            setDestination(null);
+            if (choice.files.length) beginUpload(choice.files, folder.path);
+            else {
+              uploadTarget.current = folder.path;
+              fileInput.current?.click();
+            }
+          }}
+        />
+      ) : null}
       <Dialog
         open={!!editor}
-        onOpenChange={(open) => {
-          if (!open && !working) setEditor(null);
+        onOpenChange={(value) => {
+          if (!value && !working) setEditor(null);
         }}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {editor?.kind === 'folder'
+        {editor ? (
+          <DialogContent
+            className={dialogs.narrow}
+            title={
+              editor.kind === 'folder'
                 ? 'New folder'
-                : editor?.kind === 'share'
+                : editor.kind === 'share'
                   ? 'Share ' + editor.entry?.name
-                  : editor?.kind === 'move'
+                  : editor.kind === 'move'
                     ? 'Move ' + editor.entry?.name
-                    : 'Rename ' + editor?.entry?.name}
-            </DialogTitle>
-            <DialogDescription>
-              {editor?.kind === 'share'
-                ? 'Grant access to an existing organisation member.'
-                : 'Changes apply to this organisation and the selected environment.'}
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={save}>
-            {editor?.kind === 'folder' && editor.parent === '' && (
-              <div className="folder-type-fields">
-                <label htmlFor="folder-type">Folder type</label>
-                <Select
-                  value={editor.rootType}
-                  disabled={working}
-                  onValueChange={(value) => {
-                    if (
-                      value === 'public' ||
-                      value === 'private' ||
-                      value === 'tag'
-                    )
-                      setEditor((previous) =>
-                        previous
-                          ? {
-                              ...previous,
-                              rootType: value,
-                              tag:
-                                value === 'tag'
-                                  ? writableTags[0]?.tag
-                                  : undefined,
-                            }
-                          : null,
-                      );
-                  }}
-                >
-                  <SelectTrigger id="folder-type">
-                    <SelectValue>
-                      {editor.rootType === 'public'
-                        ? 'Public'
-                        : editor.rootType === 'tag'
-                          ? 'Tag space'
-                          : 'Private'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="private">Private</SelectItem>
-                    <SelectItem value="public">Public</SelectItem>
-                    <SelectItem value="tag" disabled={!writableTags.length}>
-                      Tag space
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                {editor.rootType === 'tag' && (
+                    : 'Rename ' + editor.entry?.name
+            }
+            description={
+              editor.kind === 'share' ? (
+                <>
+                  Choose who can open <strong>{editor.entry?.name}</strong>, and
+                  for how long.
+                </>
+              ) : editor.kind === 'folder' ? (
+                editor.parent ? (
                   <>
-                    <label htmlFor="folder-tag">Tag space</label>
+                    Inside{' '}
+                    <strong>{editor.parent.split('/').join(' / ')}</strong>.
+                  </>
+                ) : (
+                  'A new space at the top level of your workspace.'
+                )
+              ) : editor.kind === 'move' ? (
+                'Type the folder it moves to.'
+              ) : (
+                'A name that is easy to find.'
+              )
+            }
+          >
+            <form onSubmit={save}>
+              <Fields>
+                {editor.kind === 'folder' && editor.parent === '' ? (
+                  <>
                     <Select
-                      value={editor.tag || null}
+                      label="Kind of space"
+                      value={editor.rootType}
                       disabled={working}
+                      description={
+                        editor.rootType === 'public'
+                          ? 'Everyone in this organisation can read what is inside.'
+                          : editor.rootType === 'tag'
+                            ? 'Members of the team tag can read and add files.'
+                            : 'Only you, until you share it.'
+                      }
+                      options={[
+                        { value: 'private', label: 'Private' },
+                        { value: 'public', label: 'Public' },
+                        {
+                          value: 'tag',
+                          label: 'Team space',
+                          disabled: !writableTags.length,
+                        },
+                      ]}
                       onValueChange={(value) => {
-                        if (typeof value === 'string')
+                        if (
+                          value === 'public' ||
+                          value === 'private' ||
+                          value === 'tag'
+                        )
                           setEditor((previous) =>
-                            previous ? { ...previous, tag: value } : null,
+                            previous
+                              ? {
+                                  ...previous,
+                                  rootType: value,
+                                  tag:
+                                    value === 'tag'
+                                      ? writableTags[0]?.tag
+                                      : undefined,
+                                }
+                              : null,
                           );
                       }}
-                    >
-                      <SelectTrigger id="folder-tag">
-                        <SelectValue>
-                          {writableTags.find((root) => root.tag === editor.tag)
-                            ?.tag || 'Choose a tag'}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {writableTags.map((root) => (
-                          <SelectItem key={root.id} value={root.tag!}>
-                            {root.tag}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    />
+                    {editor.rootType === 'tag' ? (
+                      <Select
+                        label="Team tag"
+                        value={editor.tag}
+                        placeholder="Choose a tag"
+                        disabled={working}
+                        options={writableTags.map((root) => ({
+                          value: root.tag!,
+                          label: root.tag!,
+                        }))}
+                        onValueChange={(value) =>
+                          setEditor((previous) =>
+                            previous ? { ...previous, tag: value } : null,
+                          )
+                        }
+                      />
+                    ) : null}
                   </>
-                )}
-                <p className="detail-hint">
-                  {editor.rootType === 'public'
-                    ? 'Created at the top level. Everyone in this organisation can read its contents.'
-                    : editor.rootType === 'tag'
-                      ? 'Created at the top level. Members of the selected tag can read and add content.'
-                      : 'Created at the top level. You control who can access it.'}
-                </p>
-              </div>
-            )}
-            <label htmlFor="editor-value">
-              {editor?.kind === 'share'
-                ? 'Member (c:id or si:id)'
-                : editor?.kind === 'move'
-                  ? 'Destination folder path'
-                  : 'Name'}
-            </label>
-            <Input
-              id="editor-value"
-              disabled={working}
-              required
-              maxLength={255}
-              value={editor?.value || ''}
-              onChange={(e) =>
-                setEditor((v) => (v ? { ...v, value: e.target.value } : null))
-              }
-            />
-            {editor?.kind === 'share' && (
-              <div className="rights">
-                {(editor.entry?.type === 'folder'
-                  ? ['read', 'write', 'update']
-                  : ['read', 'update']
-                ).map((right) => (
-                  <label key={right}>
+                ) : null}
+                {editor.kind === 'share' ? (
+                  <Select
+                    label="Share with"
+                    value={recipientType}
+                    disabled={working}
+                    options={RECIPIENTS}
+                    onValueChange={(value) => {
+                      const next = RECIPIENTS.find(
+                        (recipient) => recipient.value === value,
+                      );
+                      if (next) setRecipientType(next.value);
+                    }}
+                  />
+                ) : null}
+                <Input
+                  label={
+                    editor.kind === 'share'
+                      ? (RECIPIENTS.find(
+                          (recipient) => recipient.value === recipientType,
+                        )?.label ?? 'Recipient')
+                      : editor.kind === 'move'
+                        ? 'Destination folder'
+                        : 'Name'
+                  }
+                  disabled={working}
+                  required
+                  maxLength={255}
+                  prefix={
+                    editor.kind === 'share' &&
+                    (recipientType === 'c' || recipientType === 'si')
+                      ? recipientType + ':'
+                      : undefined
+                  }
+                  placeholder={
+                    editor.kind === 'share'
+                      ? recipientType === 'email'
+                        ? 'name@company.com'
+                        : recipientType === 'tag'
+                          ? 'design'
+                          : 'id'
+                      : undefined
+                  }
+                  value={editor.value}
+                  onChange={(e) =>
+                    setEditor((v) =>
+                      v ? { ...v, value: e.target.value } : null,
+                    )
+                  }
+                />
+                {editor.kind === 'share' ? (
+                  <div className={dialogs.group}>
+                    <p className={dialogs.fieldLabel}>They can</p>
+                    <div className={dialogs.rights}>
+                      {(editor.entry?.type === 'folder'
+                        ? ['read', 'write', 'update']
+                        : ['read', 'update']
+                      ).map((right) => (
+                        <Checkbox
+                          key={right}
+                          label={
+                            right === 'write'
+                              ? 'Add files'
+                              : right === 'read'
+                                ? 'View and download'
+                                : 'Edit content'
+                          }
+                          checked={
+                            right === 'read' ||
+                            (!editor.expiring && rights.includes(right))
+                          }
+                          disabled={
+                            working || right === 'read' || !!editor.expiring
+                          }
+                          onCheckedChange={(checked) =>
+                            setRights((v) =>
+                              checked
+                                ? [...v, right]
+                                : v.filter((r) => r !== right),
+                            )
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {editor.kind === 'share' ? (
+                  <div className={dialogs.group}>
                     <Checkbox
-                      checked={
-                        right === 'read' ||
-                        (!editor.expiring && rights.includes(right))
+                      checked={!!editor.expiring}
+                      disabled={working}
+                      label="Ends after a while"
+                      description={
+                        editor.expiring
+                          ? 'View and download only. Nobody is told when it ends, and other access they have stays.'
+                          : 'Access stays until you remove it.'
                       }
-                      disabled={working || right === 'read' || !!editor.expiring}
                       onCheckedChange={(checked) =>
-                        setRights((v) =>
-                          checked
-                            ? [...v, right]
-                            : v.filter((r) => r !== right),
+                        setEditor((v) =>
+                          v
+                            ? {
+                                ...v,
+                                expiring: checked
+                                  ? DEFAULT_DURATION
+                                  : undefined,
+                              }
+                            : null,
                         )
                       }
                     />
-                    {right === 'write' ? 'Create new content' : right}
-                  </label>
-                ))}
-              </div>
-            )}
-            {editor?.kind === 'share' && (
-              <div className="lifetime-fields">
-                <label className="lifetime-toggle" htmlFor="share-expiring-toggle">
-                  <Checkbox
-                    id="share-expiring-toggle"
-                    checked={!!editor.expiring}
-                    disabled={working}
-                    onCheckedChange={(checked) =>
-                      setEditor((v) =>
-                        v
-                          ? {
-                              ...v,
-                              expiring: checked ? DEFAULT_DURATION : undefined,
-                            }
-                          : null,
-                      )
-                    }
-                  />
-                  Expires after
-                </label>
-                {editor.expiring ? (
-                  <>
-                    <DurationPicker
-                      id="share-expiring"
-                      value={editor.expiring}
-                      disabled={working}
-                      onChange={(expiring) =>
-                        setEditor((v) => (v ? { ...v, expiring } : null))
-                      }
-                    />
-                    <p className="field-note">
-                      View and download only. This access ends by itself{' '}
-                      {(() => {
-                        const minutes = durationMinutes(editor.expiring);
-                        return minutes
-                          ? spokenDuration(minutes) + ' from now'
-                          : 'at the time you choose';
-                      })()}
-                      , and no one is notified. Other access they have stays.
-                    </p>
-                  </>
-                ) : (
-                  <p className="field-note">
-                    Off: the share lasts until you revoke it.
-                  </p>
-                )}
-              </div>
-            )}
-            {error && (
-              <p className="error-box" role="alert">
-                {error}
-              </p>
-            )}
-            <Button
-              type="submit"
-              className="primary-action"
-              disabled={
-                working ||
-                (editor?.rootType === 'tag' && !editor.tag) ||
-                (!!editor?.expiring && durationMinutes(editor.expiring) === null)
-              }
-            >
-              {working ? 'Saving…' : 'Save'}
-            </Button>
-          </form>
-        </DialogContent>
+                    {editor.expiring ? (
+                      <DurationPicker
+                        id="share-expiring"
+                        value={editor.expiring}
+                        disabled={working}
+                        onChange={(expiring) =>
+                          setEditor((v) => (v ? { ...v, expiring } : null))
+                        }
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
+                {dialogError ? <Note tone="danger">{dialogError}</Note> : null}
+              </Fields>
+              <DialogActions>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={working}
+                  onClick={() => setEditor(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  loading={working}
+                  disabled={
+                    working ||
+                    (editor.rootType === 'tag' && !editor.tag) ||
+                    (!!editor.expiring &&
+                      durationMinutes(editor.expiring) === null)
+                  }
+                >
+                  {editor.kind === 'share'
+                    ? editor.expiring
+                      ? 'Share for ' +
+                        (durationMinutes(editor.expiring)
+                          ? spokenDuration(durationMinutes(editor.expiring)!)
+                          : 'a While')
+                      : 'Share'
+                    : editor.kind === 'folder'
+                      ? 'Create Folder'
+                      : editor.kind === 'move'
+                        ? 'Move Here'
+                        : 'Save Name'}
+                </Button>
+              </DialogActions>
+            </form>
+          </DialogContent>
+        ) : null}
       </Dialog>
       <Dialog
         open={!!selfDestructUpload}
-        onOpenChange={(open) => {
-          if (!open) setSelfDestructUpload(null);
+        onOpenChange={(value) => {
+          if (!value) setSelfDestructUpload(null);
         }}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Self-destructing upload</DialogTitle>
-            <DialogDescription>
-              Briefcase deletes the file for good when its time runs out. It
-              never goes to the bin.
-            </DialogDescription>
-          </DialogHeader>
-          {selfDestructUpload && (
+        {selfDestructUpload ? (
+          <DialogContent
+            className={dialogs.narrow}
+            title="Upload a self-destructing file"
+            description="Briefcase deletes it for good when its time runs out. It never goes to the bin."
+          >
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1674,754 +1935,120 @@ export default function Workspace({
                 void upload(selfDestructUpload.file, minutes);
               }}
             >
-              <label htmlFor="self-destruct-file">File</label>
-              <Input
-                id="self-destruct-file"
-                type="file"
-                required
-                onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  setSelfDestructUpload((v) => (v ? { ...v, file } : null));
-                }}
-              />
-              <label htmlFor="self-destruct-duration">Delete it after</label>
-              <DurationPicker
-                id="self-destruct-duration"
-                value={selfDestructUpload.duration}
-                onChange={(duration) =>
-                  setSelfDestructUpload((v) => (v ? { ...v, duration } : null))
-                }
-              />
-              <p className="field-note">
-                The timer starts when the upload finishes. Only new files can
-                self destruct, and uploading a new version later won’t change
-                the timer.
-              </p>
-              {selfDestructClash && (
-                <p className="error-box" role="alert">
-                  A file named {selfDestructUpload.file?.name} already exists
-                  here. Self destruct only applies to new files: rename the file
-                  or upload it without self destruct.
-                </p>
-              )}
-              <Button
-                type="submit"
-                className="primary-action"
-                disabled={
-                  !selfDestructUpload.file ||
-                  durationMinutes(selfDestructUpload.duration) === null ||
-                  selfDestructClash
-                }
-              >
-                Upload
-                <Upload size={16} />
-              </Button>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
-      <AlertDialog
-        open={!!confirm}
-        onOpenChange={(open) => {
-          if (!open && !working) setConfirm(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {confirm?.self_destruct_at
-                ? `Delete “${confirm.name}” permanently?`
-                : `Move “${confirm?.name}” to the bin?`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirm?.self_destruct_at
-                ? 'This file is set to self destruct, so deleting it is permanent. It won’t go to the bin and can’t be recovered.'
-                : 'It will disappear from your files. You can recover it for 45 days. A folder’s contents move with it.'}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {error && (
-            <p role="alert" className="error-box">
-              {error}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={working}>Keep it</AlertDialogCancel>
-            <Button
-              variant="destructive"
-              disabled={working}
-              onClick={() => void remove()}
-            >
-              {confirm?.self_destruct_at
-                ? working
-                  ? 'Deleting…'
-                  : 'Delete permanently'
-                : working
-                  ? 'Moving…'
-                  : 'Move to bin'}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <Sheet
-        open={!!selected}
-        onOpenChange={(open) => {
-          if (!open) closeDetails();
-        }}
-      >
-        <SheetContent className="details-sheet data-[side=right]:sm:max-w-2xl">
-          <SheetHeader>
-            <SheetTitle>{selected?.name}</SheetTitle>
-            <SheetDescription>{selected?.path}</SheetDescription>
-          </SheetHeader>
-          {selected && (
-            <div className="detail-body">
-              <div className="detail-actions">
-                {scope !== 'bin' && (
-                  <a
-                    className="download-link"
-                    href={
-                      contentUrl +
-                      (contentUrl.includes('?') ? '&' : '?') +
-                      'download=true'
-                    }
-                  >
-                    <Download size={16} /> Download
-                  </a>
-                )}
-                <Button
-                  variant="outline"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(
-                        new URL(
-                          fileLocation(session.org, selected.path),
-                          location.origin,
-                        ).href,
-                      );
-                      setNotice('File link copied.');
-                    } catch (e) {
-                      fail(e);
-                    }
-                  }}
-                >
-                  <LinkIcon size={15} /> Copy link
-                </Button>
-                {scope === 'bin' && (
-                  <Button onClick={() => void restore(selected)}>
-                    Restore
-                  </Button>
-                )}
-              </div>
-              {selected.self_destruct_at && scope !== 'bin' && (
-                <div className="self-destruct-callout">
-                  <div>
-                    <Lifetime
-                      kind="self-destruct"
-                      at={selected.self_destruct_at}
-                      onElapsed={() => selfDestructed(selected)}
-                    />
-                    <p>
-                      Briefcase deletes this file for good on{' '}
-                      {absoluteTime(selected.self_destruct_at)}. It won’t go to
-                      the bin. Its uploader, org admins and org owners can keep
-                      it.
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    disabled={working}
-                    onClick={() => void keepFile(selected)}
-                  >
-                    Keep file
-                  </Button>
+              <Fields>
+                <div className={dialogs.group}>
+                  <p className={dialogs.fieldLabel}>File</p>
+                  <span className={dialogs.fileChoice}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        document.getElementById('self-destruct-file')?.click()
+                      }
+                    >
+                      <Upload size={16} strokeWidth={2} aria-hidden="true" />
+                      Choose File
+                    </Button>
+                    <span className={dialogs.fileName}>
+                      {selfDestructUpload.file?.name ?? 'Nothing chosen yet'}
+                    </span>
+                  </span>
+                  <input
+                    id="self-destruct-file"
+                    type="file"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      setSelfDestructUpload((v) => (v ? { ...v, file } : null));
+                    }}
+                  />
                 </div>
-              )}
-              <Tabs value={tab} onValueChange={setTab}>
-                <TabsList>
-                  <TabsTrigger value="preview">Preview</TabsTrigger>
-                  <TabsTrigger value="access">Access</TabsTrigger>
-                  {selected.type === 'file' && (
-                    <TabsTrigger value="versions">Versions</TabsTrigger>
-                  )}
-                  <TabsTrigger value="activity">Logs · 365 days</TabsTrigger>
-                </TabsList>
-                {detailError && <p className="error-box">{detailError}</p>}
-                {detailLoading && <output>Loading…</output>}
-                <TabsContent value="preview">
-                  <div className="preview">
-                    {scope === 'bin' ? (
-                      <p>Restore this entry to open its content.</p>
-                    ) : selected.type === 'folder' ? (
-                      <Folder size={64} />
-                    ) : selected.render === 'image' ? (
-                      // Cookie-protected originals must not be fetched by a public image optimizer.
-                      // eslint-disable-next-line next/no-img-element
-                      <img src={contentUrl} alt={selected.name} />
-                    ) : selected.render === 'video' ? (
-                      // Originals may contain embedded captions; do not fabricate an external caption track.
-                      // eslint-disable-next-line jsx-a11y/media-has-caption
-                      <video
-                        aria-label={selected.name}
-                        controls
-                        preload="metadata"
-                        src={contentUrl}
-                      />
-                    ) : selected.render === 'audio' ? (
-                      // eslint-disable-next-line jsx-a11y/media-has-caption -- Arbitrary uploaded audio does not include a supplied transcript.
-                      <audio
-                        aria-label={selected.name}
-                        controls
-                        preload="metadata"
-                        src={contentUrl}
-                      />
-                    ) : preview?.id === selected.id ? (
-                      <div className="text-preview">
-                        {preview.truncated && (
-                          <p className="detail-hint">
-                            Showing the first 1 MiB. Download the file for its
-                            complete contents.
-                          </p>
-                        )}
-                        {preview.note && (
-                          <p className="detail-hint">{preview.note}</p>
-                        )}
-                        <iframe
-                          title={`${selected.name} preview`}
-                          sandbox=""
-                          referrerPolicy="no-referrer"
-                          srcDoc={preview.document}
-                        />
-                      </div>
-                    ) : selected.content_type === 'application/pdf' ? (
-                      <iframe
-                        title={selected.name}
-                        sandbox=""
-                        src={contentUrl}
-                      />
-                    ) : (
-                      !detailLoading && (
-                        <p>
-                          No in-browser preview for this format. Download the
-                          file to open it.
-                        </p>
-                      )
-                    )}
-                  </div>
-                  <dl className="file-facts">
-                    <div>
-                      <dt>Size</dt>
-                      <dd>{bytes(selected.size)}</dd>
-                    </div>
-                    <div>
-                      <dt>Modified</dt>
-                      <dd>{date(selected.updated_at)}</dd>
-                    </div>
-                    <div>
-                      <dt>Owner</dt>
-                      <dd>{selected.owner?.id || '—'}</dd>
-                    </div>
-                    <div>
-                      <dt>Your access</dt>
-                      <dd>{selected.effective_access.join(', ')}</dd>
-                    </div>
-                  </dl>
-                </TabsContent>
-                <TabsContent value="versions">
-                  <p className="detail-hint">
-                    Every version is retained. Restoring creates a new version.
-                  </p>
-                  {versions.map((version) => (
-                    <div className="detail-record" key={version.id}>
-                      <div>
-                        <strong>Version {version.number}</strong>
-                        <p>{version.source}</p>
-                        {version.sha256 && (
-                          <p title={version.sha256}>
-                            SHA-256: {version.sha256.slice(0, 16)}…
-                          </p>
-                        )}
-                        <p>
-                          {bytes(version.size)} · {date(version.created_at)}
-                        </p>
-                      </div>
-                      {selected.effective_access.includes('update') && (
-                        <Button
-                          variant="outline"
-                          disabled={working}
-                          onClick={async () => {
-                            setWorking(true);
-                            try {
-                              const entry = await api<Entry>(
-                                '/entries/' +
-                                  selected.id +
-                                  '/versions/' +
-                                  version.id +
-                                  '/restore',
-                                'POST',
-                                {
-                                  operation_id: (() => {
-                                    const key = selected.id + ':' + version.id;
-                                    let intent =
-                                      versionIntents.current.get(key);
-                                    if (!intent) {
-                                      intent = crypto.randomUUID();
-                                      versionIntents.current.set(key, intent);
-                                    }
-                                    return intent;
-                                  })(),
-                                },
-                              );
-                              versionIntents.current.delete(
-                                selected.id + ':' + version.id,
-                              );
-                              setSelected(entry);
-                              await refreshed('Version restored.');
-                            } catch (e) {
-                              fail(e);
-                            } finally {
-                              setWorking(false);
-                            }
-                          }}
-                        >
-                          Restore
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                  {versionCursor && (
-                    <Button
-                      variant="outline"
-                      disabled={working}
-                      onClick={async () => {
-                        setWorking(true);
-                        try {
-                          const page = await api<{
-                            items: Version[];
-                            next_cursor: string | null;
-                          }>(
-                            '/entries/' +
-                              selected.id +
-                              '/versions?cursor=' +
-                              encodeURIComponent(versionCursor),
-                          );
-                          setVersions((v) => [...v, ...page.items]);
-                          setVersionCursor(page.next_cursor);
-                        } catch (e) {
-                          fail(e);
-                        } finally {
-                          setWorking(false);
-                        }
-                      }}
-                    >
-                      Older versions
-                    </Button>
-                  )}
-                </TabsContent>
-                <TabsContent value="access">
-                  {linkAccess && (
-                    <div className="detail-record">
-                      <div>
-                        <strong>Anyone with the link</strong>
-                        <p>
-                          {linkAccess.effective
-                            ? 'Can view and download'
-                            : 'Requires an authorized account'}
-                        </p>
-                        {linkAccess.enabled && linkAccess.expires_at && (
-                          <Lifetime
-                            kind="expiring"
-                            at={linkAccess.expires_at}
-                            onElapsed={() => void refreshLink(selected)}
-                          />
-                        )}
-                        {linkAccess.effective && linkAccess.url && (
-                          <div className="mt-3 flex min-w-0 flex-col items-start gap-2">
-                            <a
-                              className="break-all text-sm underline"
-                              href={linkAccess.url}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              {linkAccess.url}
-                            </a>
-                            <Button
-                              variant="outline"
-                              onClick={async () => {
-                                try {
-                                  await navigator.clipboard.writeText(
-                                    linkAccess.url!,
-                                  );
-                                  setNotice('Share link copied.');
-                                } catch (e) {
-                                  fail(e);
-                                }
-                              }}
-                            >
-                              <LinkIcon size={15} /> Copy share link
-                            </Button>
-                          </div>
-                        )}
-                        {linkAccess.inherited_from && (
-                          <p>
-                            Access is inherited from a shared parent folder.
-                            Change the parent to remove inherited access.
-                          </p>
-                        )}
-                        {linkAccess.can_manage && !linkAccess.enabled && (
-                          <div className="lifetime-fields">
-                            <label
-                              className="lifetime-toggle"
-                              htmlFor="link-expiring-toggle"
-                            >
-                              <Checkbox
-                                id="link-expiring-toggle"
-                                checked={!!linkExpiring}
-                                disabled={working}
-                                onCheckedChange={(checked) =>
-                                  setLinkExpiring(checked ? DEFAULT_DURATION : null)
-                                }
-                              />
-                              Expires after
-                            </label>
-                            {linkExpiring && (
-                              <>
-                                <DurationPicker
-                                  id="link-expiring"
-                                  value={linkExpiring}
-                                  disabled={working}
-                                  onChange={setLinkExpiring}
-                                />
-                                <p className="field-note">
-                                  The link stops working by itself after this
-                                  long.
-                                </p>
-                              </>
-                            )}
-                          </div>
-                        )}
-                        {linkAccess.can_manage &&
-                          linkAccess.enabled &&
-                          linkAccess.expires_at &&
-                          linkExpiring && (
-                            <form
-                              className="lifetime-fields"
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                const minutes = durationMinutes(linkExpiring);
-                                if (minutes)
-                                  void changeLink(selected, {
-                                    enabled: true,
-                                    minutes,
-                                  });
-                              }}
-                            >
-                              <label htmlFor="link-expiring-change">
-                                End the link this long from now
-                              </label>
-                              <DurationPicker
-                                id="link-expiring-change"
-                                value={linkExpiring}
-                                disabled={working}
-                                onChange={setLinkExpiring}
-                              />
-                              <div className="lifetime-change-actions">
-                                <Button
-                                  type="submit"
-                                  variant="outline"
-                                  disabled={
-                                    working ||
-                                    durationMinutes(linkExpiring) === null
-                                  }
-                                >
-                                  Set time
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  disabled={working}
-                                  onClick={() => setLinkExpiring(null)}
-                                >
-                                  Cancel
-                                </Button>
-                              </div>
-                            </form>
-                          )}
-                      </div>
-                      {linkAccess.can_manage && (
-                        <div className="record-actions">
-                          {linkAccess.enabled && linkAccess.expires_at && (
-                            <>
-                              <Button
-                                variant="outline"
-                                disabled={working}
-                                onClick={() => setLinkExpiring(DEFAULT_DURATION)}
-                              >
-                                Change time
-                              </Button>
-                              <Button
-                                variant="outline"
-                                disabled={working}
-                                onClick={() =>
-                                  void changeLink(selected, { enabled: true })
-                                }
-                              >
-                                Make permanent
-                              </Button>
-                            </>
-                          )}
-                          <Button
-                            variant="outline"
-                            disabled={
-                              working ||
-                              (!linkAccess.enabled &&
-                                !!linkExpiring &&
-                                durationMinutes(linkExpiring) === null)
-                            }
-                            onClick={() =>
-                              void changeLink(
-                                selected,
-                                linkAccess.enabled
-                                  ? { enabled: false }
-                                  : {
-                                      enabled: true,
-                                      minutes: linkExpiring
-                                        ? (durationMinutes(linkExpiring) ??
-                                          undefined)
-                                        : undefined,
-                                    },
-                              )
-                            }
-                          >
-                            {linkAccess.enabled
-                              ? 'Disable link sharing'
-                              : linkExpiring
-                                ? 'Enable expiring link'
-                                : 'Enable link sharing'}
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <p className="detail-hint">
-                    {selected.root_type === 'public'
-                      ? 'Everyone in your organisation can read this entry.'
-                      : 'Access may also come from ownership, tags, inherited grants, or organisation administration.'}
-                  </p>
-                  {selected.effective_access.includes('manage_permissions') && (
-                    <Button
-                      variant="outline"
-                      onClick={() => edit('share', selected)}
-                    >
-                      <Plus size={15} /> Invite member, email, or tag
-                    </Button>
-                  )}
-                  {grants.map((grant) => (
-                    <div className="detail-record" key={grant.id}>
-                      <div>
-                        <strong>
-                          {grant.principal.type}:{grant.principal.id}
-                        </strong>
-                        <p>{grant.access.join(', ')}</p>
-                        {grant.expires_at && (
-                          <Lifetime
-                            kind="expiring"
-                            at={grant.expires_at}
-                            onElapsed={() =>
-                              setGrants((value) =>
-                                value.filter((g) => g.id !== grant.id),
-                              )
-                            }
-                          />
-                        )}
-                        {grantChange?.id === grant.id && (
-                          <form
-                            className="lifetime-fields"
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              const minutes = durationMinutes(
-                                grantChange.duration,
-                              );
-                              if (minutes)
-                                void changeExpiring(selected, grant, { minutes });
-                            }}
-                          >
-                            <label htmlFor={'expiring-' + grant.id}>
-                              End this share this long from now
-                            </label>
-                            <DurationPicker
-                              id={'expiring-' + grant.id}
-                              value={grantChange.duration}
-                              disabled={working}
-                              onChange={(duration) =>
-                                setGrantChange({ id: grant.id, duration })
-                              }
-                            />
-                            <div className="lifetime-change-actions">
-                              <Button
-                                type="submit"
-                                variant="outline"
-                                disabled={
-                                  working ||
-                                  durationMinutes(grantChange.duration) === null
-                                }
-                              >
-                                Set time
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                disabled={working}
-                                onClick={() => setGrantChange(null)}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
-                          </form>
-                        )}
-                      </div>
-                      {selected.effective_access.includes(
-                        'manage_permissions',
-                      ) && (
-                        <div className="record-actions">
-                          {grant.expires_at && (
-                            <>
-                              <Button
-                                variant="outline"
-                                disabled={working}
-                                onClick={() =>
-                                  setGrantChange({
-                                    id: grant.id,
-                                    duration: DEFAULT_DURATION,
-                                  })
-                                }
-                              >
-                                Change time
-                              </Button>
-                              <Button
-                                variant="outline"
-                                disabled={working}
-                                onClick={() =>
-                                  void changeExpiring(selected, grant, {
-                                    permanent: true,
-                                  })
-                                }
-                              >
-                                Make permanent
-                              </Button>
-                            </>
-                          )}
-                          <Button
-                            variant="outline"
-                            disabled={working}
-                            onClick={async () => {
-                              setDetailError('');
-                              try {
-                                await api(
-                                  '/entries/' +
-                                    selected.id +
-                                    '/invitations/' +
-                                    grant.id,
-                                  'DELETE',
-                                  { operation_id: crypto.randomUUID() },
-                                );
-                                setGrants((v) =>
-                                  v.filter((g) => g.id !== grant.id),
-                                );
-                              } catch (e) {
-                                detailFail(e);
-                              }
-                            }}
-                          >
-                            Revoke
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                  {grantCursor && (
-                    <Button
-                      variant="outline"
-                      onClick={async () => {
-                        try {
-                          const page = await api<{
-                            items: Grant[];
-                            next_cursor: string | null;
-                          }>(
-                            '/entries/' +
-                              selected.id +
-                              '/invitations?cursor=' +
-                              encodeURIComponent(grantCursor),
-                          );
-                          setGrants((value) => [...value, ...page.items]);
-                          setGrantCursor(page.next_cursor);
-                        } catch (error) {
-                          fail(error);
-                        }
-                      }}
-                    >
-                      More invitations
-                    </Button>
-                  )}
-                  {!grants.length && !detailLoading && (
-                    <p className="detail-hint">No explicit grants.</p>
-                  )}
-                </TabsContent>
-                <TabsContent value="activity">
-                  {activity.map((item, i) => (
-                    <div className="detail-record" key={i}>
-                      <div>
-                        <strong>
-                          {item.action
-                            .replace(/^entry\./, '')
-                            .replace(/\.v\d+$/, '')
-                            .replaceAll('_', ' ')}
-                        </strong>
-                        <p>
-                          {item.actor_type}:{item.actor_id}
-                          {item.app_id ? ' · ' + item.app_id : ''}
-                        </p>
-                        <p>{new Date(item.occurred_at).toLocaleString()}</p>
-                      </div>
-                    </div>
-                  ))}
-                  {logCursor && (
-                    <Button
-                      variant="outline"
-                      disabled={working}
-                      onClick={async () => {
-                        setWorking(true);
-                        try {
-                          const page = await api<{
-                            items: Activity[];
-                            next_cursor: string | null;
-                          }>(
-                            '/entries/' +
-                              selected.id +
-                              '/logs?cursor=' +
-                              encodeURIComponent(logCursor),
-                          );
-                          setActivity((v) => [...v, ...page.items]);
-                          setLogCursor(page.next_cursor);
-                        } catch (e) {
-                          fail(e);
-                        } finally {
-                          setWorking(false);
-                        }
-                      }}
-                    >
-                      Older logs
-                    </Button>
-                  )}
-                  {!activity.length && !detailLoading && (
-                    <p>No recorded activity.</p>
-                  )}
-                </TabsContent>
-              </Tabs>
-            </div>
-          )}
-        </SheetContent>
-      </Sheet>
-    </SidebarProvider>
+                <DurationPicker
+                  id="self-destruct-duration"
+                  label="Delete it after"
+                  value={selfDestructUpload.duration}
+                  onChange={(duration) =>
+                    setSelfDestructUpload((v) =>
+                      v ? { ...v, duration } : null,
+                    )
+                  }
+                />
+                <Note>
+                  The timer starts when the upload finishes. Only new files can
+                  self destruct; a later version keeps the same timer.
+                </Note>
+                {selfDestructClash ? (
+                  <Note tone="danger">
+                    A file named {selfDestructUpload.file?.name} is already
+                    here. Rename yours, or upload it without self destruct.
+                  </Note>
+                ) : null}
+              </Fields>
+              <DialogActions>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setSelfDestructUpload(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    !selfDestructUpload.file ||
+                    durationMinutes(selfDestructUpload.duration) === null ||
+                    selfDestructClash
+                  }
+                >
+                  Upload
+                </Button>
+              </DialogActions>
+            </form>
+          </DialogContent>
+        ) : null}
+      </Dialog>
+      <Dialog
+        open={!!confirm}
+        onOpenChange={(value) => {
+          if (!value && !working) setConfirm(null);
+        }}
+      >
+        {confirm ? (
+          <DialogContent
+            className={dialogs.narrow}
+            title={
+              confirm.self_destruct_at
+                ? `Delete ${confirm.name} for good?`
+                : `Move ${confirm.name} to the bin?`
+            }
+            description={
+              confirm.self_destruct_at
+                ? 'It is set to self destruct, so deleting it is permanent. It won’t go to the bin and can’t be recovered.'
+                : 'It leaves your files and stays in the bin for 45 days. A folder’s contents go with it.'
+            }
+          >
+            {dialogError ? <Note tone="danger">{dialogError}</Note> : null}
+            <DialogActions>
+              <Button
+                variant="ghost"
+                disabled={working}
+                onClick={() => setConfirm(null)}
+              >
+                Keep It
+              </Button>
+              <Button
+                variant="danger"
+                loading={working}
+                disabled={working}
+                onClick={() => void remove()}
+              >
+                {confirm.self_destruct_at ? 'Delete for Good' : 'Move to Bin'}
+              </Button>
+            </DialogActions>
+          </DialogContent>
+        ) : null}
+      </Dialog>
+    </AppShell>
   );
 }

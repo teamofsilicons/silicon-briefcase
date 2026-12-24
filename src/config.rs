@@ -36,6 +36,8 @@ pub struct Settings {
     pub s3: S3Settings,
     /// Inbound IAM webhook verification settings.
     pub webhook: WebhookSettings,
+    /// Optional Gemini embeddings integration.
+    pub gemini: GeminiSettings,
     /// Tracing filter directive.
     pub log_filter: String,
 }
@@ -53,6 +55,8 @@ pub struct WorkerProcessSettings {
     pub s3: S3Settings,
     /// Durable background worker policy.
     pub worker: WorkerSettings,
+    /// Optional Gemini embeddings integration.
+    pub gemini: GeminiSettings,
     /// Tracing filter directive.
     pub log_filter: String,
 }
@@ -210,6 +214,20 @@ pub struct WorkerSettings {
     pub maintenance_interval: Duration,
 }
 
+/// Gemini Embedding API settings. A missing key disables semantic indexing and
+/// leaves the existing filename and extracted-text search fully operational.
+#[derive(Clone, Debug)]
+pub struct GeminiSettings {
+    /// API key, when semantic indexing is enabled.
+    pub api_key: Option<SecretString>,
+    /// Embedding model name.
+    pub model: String,
+    /// Requested vector dimension.
+    pub output_dimensionality: NonZeroU32,
+    /// Deadline for one embedding request.
+    pub request_timeout: Duration,
+}
+
 /// Configuration loading or validation failure.
 #[derive(Debug, Error)]
 pub enum SettingsError {
@@ -246,6 +264,7 @@ impl Settings {
         let iam = iam_settings()?;
         let s3 = s3_settings()?;
         let webhook = webhook_settings()?;
+        let gemini = gemini_settings()?;
         validate_environment_safety(environment, &server, &database, &iam, &s3)?;
 
         Ok(Self {
@@ -256,6 +275,7 @@ impl Settings {
             iam,
             s3,
             webhook,
+            gemini,
             log_filter: value_or(
                 "BRIEFCASE_LOG_FILTER",
                 "silicon_briefcase=info,tower_http=info",
@@ -277,6 +297,7 @@ impl WorkerProcessSettings {
         let test_database = optional_database_settings("BRIEFCASE_TEST_WORKER_DATABASE_URL")?;
         let s3 = s3_settings()?;
         let worker = worker_settings()?;
+        let gemini = gemini_settings()?;
         validate_database_transport(environment, &database, "BRIEFCASE_WORKER_DATABASE_URL")?;
         if let Some(test_database) = &test_database {
             validate_database_transport(
@@ -299,6 +320,7 @@ impl WorkerProcessSettings {
             test_database,
             s3,
             worker,
+            gemini,
             log_filter: value_or("BRIEFCASE_LOG_FILTER", "silicon_briefcase=info"),
         })
     }
@@ -678,6 +700,23 @@ fn worker_settings() -> Result<WorkerSettings, SettingsError> {
             "must be greater than zero",
         ));
     }
+    Ok(settings)
+}
+
+fn gemini_settings() -> Result<GeminiSettings, SettingsError> {
+    let settings = GeminiSettings {
+        api_key: optional("BRIEFCASE_GEMINI_API_KEY").map(SecretString::from),
+        model: nonempty_value(
+            "BRIEFCASE_GEMINI_EMBEDDING_MODEL",
+            &value_or("BRIEFCASE_GEMINI_EMBEDDING_MODEL", "gemini-embedding-2"),
+        )?,
+        output_dimensionality: parse_or("BRIEFCASE_GEMINI_EMBEDDING_DIMENSIONS", "768")?,
+        request_timeout: duration_secs("BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS", 30)?,
+    };
+    require_nonzero_duration(
+        "BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS",
+        settings.request_timeout,
+    )?;
     Ok(settings)
 }
 

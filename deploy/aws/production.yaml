@@ -48,7 +48,7 @@ Parameters:
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
   InstanceType:
     Type: String
-    Default: t4g.small
+    Default: t4g.micro
     AllowedValues: [t4g.micro, t4g.small, t4g.medium, t4g.large]
   # A whole file is staged on local disk before it reaches S3, so this volume
   # is sized for the largest upload the deployment expects rather than for the
@@ -618,6 +618,9 @@ Resources:
             BRIEFCASE_IAM_WEBHOOK_KEY_VERSION=$IAM_WEBHOOK_KEY_VERSION
             BRIEFCASE_IAM_WEBHOOK_REPLAY_WINDOW_SECONDS=300
             BRIEFCASE_IAM_WEBHOOK_MAX_BODY_BYTES=262144
+            BRIEFCASE_GEMINI_EMBEDDING_MODEL=gemini-embedding-2
+            BRIEFCASE_GEMINI_EMBEDDING_DIMENSIONS=768
+            BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS=30
             BRIEFCASE_S3_REGION=$REGION
             BRIEFCASE_S3_BUCKET=$BUCKET
             BRIEFCASE_S3_KEY_PREFIX=organizations
@@ -632,6 +635,9 @@ Resources:
               [ "BRIEFCASE_IAM_APP_SECRET=" + .BRIEFCASE_IAM_APP_SECRET,
                 "BRIEFCASE_IAM_WEBHOOK_SIGNING_SECRET=" + .BRIEFCASE_IAM_WEBHOOK_SIGNING_SECRET,
                 "BRIEFCASE_TEST_ENVIRONMENT_ENCRYPTION_KEY=" + .BRIEFCASE_TEST_ENVIRONMENT_ENCRYPTION_KEY ]
+              + (if ((.BRIEFCASE_GEMINI_API_KEY // "") | length) > 0
+                 then ["BRIEFCASE_GEMINI_API_KEY=" + .BRIEFCASE_GEMINI_API_KEY]
+                 else [] end)
               + (if ((.BRIEFCASE_IAM_WEBHOOK_PREVIOUS_KEYS_JSON // "") | length) > 0
                  then ["BRIEFCASE_IAM_WEBHOOK_PREVIOUS_KEYS_JSON=" + .BRIEFCASE_IAM_WEBHOOK_PREVIOUS_KEYS_JSON]
                  else [] end)
@@ -661,10 +667,19 @@ Resources:
             BRIEFCASE_WORKER_MAX_ATTEMPTS=20
             BRIEFCASE_WORKER_MAX_RETRY_DELAY_SECONDS=300
             BRIEFCASE_WORKER_MAINTENANCE_INTERVAL_SECONDS=60
+            BRIEFCASE_GEMINI_EMBEDDING_MODEL=gemini-embedding-2
+            BRIEFCASE_GEMINI_EMBEDDING_DIMENSIONS=768
+            BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS=30
             BRIEFCASE_LOG_FILTER=silicon_briefcase=info
             AWS_REGION=$REGION
             EOF
-            printf '%s' "$APP_SECRET_JSON" | jq -r '"BRIEFCASE_POSTMARK_SERVER_TOKEN=" + .BRIEFCASE_POSTMARK_SERVER_TOKEN' >> /etc/silicon-briefcase/worker.env
+            printf '%s' "$APP_SECRET_JSON" | jq -r '
+              ["BRIEFCASE_POSTMARK_SERVER_TOKEN=" + .BRIEFCASE_POSTMARK_SERVER_TOKEN]
+              + (if ((.BRIEFCASE_GEMINI_API_KEY // "") | length) > 0
+                 then ["BRIEFCASE_GEMINI_API_KEY=" + .BRIEFCASE_GEMINI_API_KEY]
+                 else [] end)
+              | .[]
+            ' >> /etc/silicon-briefcase/worker.env
             # Telemetry credentials stay on the two server processes. Each has
             # a private durable spool even with a read-only container root.
             for target in api worker; do
@@ -730,10 +745,9 @@ Resources:
       LaunchTemplate:
         LaunchTemplateId: !Ref LaunchTemplate
         Version: !GetAtt LaunchTemplate.LatestVersionNumber
-      TargetGroupARNs:
-        - !If [SharedLoadBalancer, !Ref ApiTargetGroup, !Ref "AWS::NoValue"]
-        - !If [DedicatedLoadBalancer, !Ref DedicatedTargetGroupArn, !Ref "AWS::NoValue"]
-      HealthCheckType: ELB
+      # The production host uses direct ingress; the former target group was retired.
+      TargetGroupARNs: []
+      HealthCheckType: EC2
       HealthCheckGracePeriod: 1200
       NewInstancesProtectedFromScaleIn: false
       Tags:

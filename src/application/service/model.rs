@@ -523,12 +523,14 @@ pub struct ListPermissionsQuery {
 }
 
 /// Validated permission-filtered search query.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SearchQuery {
     /// Non-empty user query.
     pub query: String,
     /// Maximum result count from 1 through 20.
     pub limit: u8,
+    /// Optional Gemini semantic-search vector.
+    pub embedding: Option<Vec<f32>>,
 }
 
 impl SearchQuery {
@@ -546,7 +548,19 @@ impl SearchQuery {
         if !(1..=MAX_SEARCH_RESULTS).contains(&limit) {
             return Err(ValidationError::new("limit", "must be between 1 and 20"));
         }
-        Ok(Self { query, limit })
+        Ok(Self {
+            query,
+            limit,
+            embedding: None,
+        })
+    }
+
+    /// Adds a provider-generated semantic vector while preserving the lexical
+    /// query used for authorization-safe fallback ranking.
+    #[must_use]
+    pub fn with_embedding(mut self, embedding: Vec<f32>) -> Self {
+        self.embedding = Some(embedding);
+        self
     }
 }
 

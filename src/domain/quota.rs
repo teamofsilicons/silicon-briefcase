@@ -64,6 +64,37 @@ pub struct OrganizationUsage {
     pub storage_limit: Option<u64>,
 }
 
+/// Storage consumed by one Carbon or Silicon owner.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActorStorageUsage {
+    /// IAM actor namespace, either `carbon` or `silicon`.
+    pub actor_type: String,
+    /// IAM actor identifier.
+    pub actor_id: String,
+    /// Bytes retained by this actor's files and versions.
+    pub used_bytes: u64,
+}
+
+/// Organization storage broken down for the account and its Silicons.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StorageUsage {
+    /// Bytes retained across every owner in the organization.
+    pub used_bytes: u64,
+    /// Bytes retained by Carbon-owned files, aggregated across Carbon members.
+    pub carbon_used_bytes: u64,
+    /// One row for every current Silicon member, including zero-use members.
+    pub silicons: Vec<ActorStorageUsage>,
+}
+
+impl StorageUsage {
+    /// An empty organization with no Silicon members.
+    pub const EMPTY: Self = Self {
+        used_bytes: 0,
+        carbon_used_bytes: 0,
+        silicons: Vec::new(),
+    };
+}
+
 impl Default for OrganizationUsage {
     fn default() -> Self {
         Self::EMPTY

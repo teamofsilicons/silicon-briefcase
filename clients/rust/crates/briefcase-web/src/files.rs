@@ -415,6 +415,43 @@ pub(crate) async fn content(
     Ok(response)
 }
 
+/// Relays the authenticated preview image without exposing the upstream URL.
+pub(crate) async fn preview(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Response> {
+    let content = session::client(&app, &headers).await?.preview(id).await?;
+    let mime = content.content_type().map(str::to_owned);
+    let length = content.content_length();
+    let stream = stream::try_unfold(content, |mut content| async move {
+        content
+            .chunk()
+            .await
+            .map(|chunk| chunk.map(|chunk| (chunk, content)))
+    });
+    let mut response = Body::from_stream(stream).into_response();
+    let h = response.headers_mut();
+    if let Some(mime) = mime {
+        h.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_str(mime).map_err(|_| bad("Invalid preview content type"))?,
+        );
+    }
+    if let Some(length) = length {
+        h.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+    }
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("inline"),
+    );
+    h.insert(
+        "content-security-policy",
+        HeaderValue::from_static("sandbox; default-src 'none'; frame-ancestors 'self'; base-uri 'none'"),
+    );
+    Ok(response)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UploadQuery {

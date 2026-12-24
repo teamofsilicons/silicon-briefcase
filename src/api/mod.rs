@@ -129,8 +129,13 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let iam = IamClient::connect(&settings.iam)
         .await?
         .with_identity_databases(database.clone(), test_database.clone());
+    let gemini = crate::infrastructure::gemini::GeminiEmbeddingService::from_settings(
+        &settings.gemini,
+    )?
+    .map(Arc::new);
     let state = AppState {
         iam: Arc::new(iam),
+        gemini,
         metadata: MetadataService::new(metadata_repository),
         content,
         content_adapter: concrete_content,
@@ -381,6 +386,10 @@ fn ordinary_routes() -> Router<AppState> {
             get(content::read_content),
         )
         .route(
+            "/api/v1/entries/{entry_id}/preview",
+            get(content::read_preview),
+        )
+        .route(
             "/api/v1/entries/{entry_id}/download",
             get(content::download_content),
         )
@@ -398,6 +407,7 @@ fn ordinary_routes() -> Router<AppState> {
             delete(entries::make_permanent),
         )
         .route("/api/v1/usage", get(usage::organization_usage))
+        .route("/api/v1/usage/storage", get(usage::storage_usage))
         .route("/api/v1/bin", get(entries::list_bin))
         .route(
             "/api/v1/bin/{entry_id}/restore",
@@ -457,7 +467,7 @@ fn sensitive_request_headers() -> [HeaderName; 7] {
     [
         header::AUTHORIZATION,
         header::COOKIE,
-        HeaderName::from_static("x-iam-obo-access-proof"),
+        HeaderName::from_static("x-iam-obo-access-token"),
         HeaderName::from_static("x-silicon-iam-signature"),
         HeaderName::from_static("idempotency-key"),
         HeaderName::from_static("x-briefcase-app-secret"),
@@ -505,7 +515,7 @@ pub(crate) mod tests {
         AppState, ContentUseCases, DelegatedUploadUseCases, mapping::ResponseMapper, router,
     };
 
-    const CONTRACT: [(&str, &str, &str); 62] = [
+    const CONTRACT: [(&str, &str, &str); 64] = [
         ("/version", "get", "200"),
         ("/iam", "get", "200"),
         ("/auth/status", "get", "200"),
@@ -560,6 +570,7 @@ pub(crate) mod tests {
         ("/entries/{entry_id}", "patch", "200"),
         ("/entries/{entry_id}", "delete", "204"),
         ("/entries/{entry_id}/content", "get", "200"),
+        ("/entries/{entry_id}/preview", "get", "200"),
         ("/entries/{entry_id}/download", "get", "200"),
         ("/org/{org_id}/{path}", "get", "200"),
         ("/uploads", "post", "201"),
@@ -583,6 +594,7 @@ pub(crate) mod tests {
         ("/permissions/effective", "post", "200"),
         ("/search", "get", "200"),
         ("/usage", "get", "200"),
+        ("/usage/storage", "get", "200"),
         ("/reports", "post", "200"),
         ("/telemetry", "post", "204"),
         ("/notifications", "get", "200"),
@@ -1071,6 +1083,7 @@ pub(crate) mod tests {
         };
         let state = AppState {
             iam: Arc::new(iam),
+            gemini: None,
             metadata: MetadataService::new(metadata_repository),
             content,
             content_adapter: concrete_content,

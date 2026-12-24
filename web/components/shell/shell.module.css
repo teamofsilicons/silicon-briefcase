@@ -1,0 +1,74 @@
+/* Briefcase's frame, the account site's (silicon-accounts components/foundation/shell/shell.module.css): a top bar
+   (brand, search centred, the account menu), then the section list and the page. From 900px the pair sits in 8px of
+   padding with 8px between them, and the page is a white box with an 8px corner and a 1px hairline. Under 900px the
+   sections are in a bottom sheet and the page is full bleed. --top-height is what sticky things stay clear of. */
+.shell { --shell-top: 56px; --top-height: var(--shell-top); position: relative; display: flex; min-height: 100vh; min-height: 100dvh; flex-direction: column; background: var(--canvas); }
+@media (max-width: 899px) { .shell { background: var(--surface); } }
+@media (max-width: 899px) { :global(html):has(.shell) { scroll-padding-block: calc(var(--top-height) + var(--space-section)) var(--space-section); } }
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: var(--layer-sticky);
+  display: grid;
+  height: var(--top-height);
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 400px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-related);
+  padding: var(--space-related) var(--space-group) 0;
+  background: var(--canvas);
+}
+@media (max-width: 899px) { .top { grid-template-columns: auto minmax(0, 1fr) auto; border-bottom: 1px solid var(--border); background: var(--surface); } }
+
+/* The wordmark: the mark, then "Team of Silicons Briefcase" in the body face at 16px, medium, with "Briefcase" muted. */
+.brand { --sq-r: var(--radius-container); --sq-fill: transparent; display: inline-flex; min-width: 0; justify-self: start; align-items: center; gap: var(--space-group); margin: calc(var(--space-related) * -1); padding: var(--space-related); background: var(--sq-fill); color: var(--foreground); font-family: var(--font-body); font-size: var(--text-base); font-weight: 500; letter-spacing: var(--tracking-body); text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
+.brand:hover { color: var(--foreground); }
+.brand:focus-visible { outline: none; --sq-fill: var(--surface-muted); color: var(--foreground); }
+.brandMark { display: grid; height: 22px; flex: none; place-items: center; color: var(--foreground); }
+.brandMark svg { width: auto; height: 13px; }
+.brandProduct { color: var(--text-muted); font-weight: 500; }
+.brandText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 899px) { .brandText { display: none; } }
+
+.topEnd { display: flex; min-width: 0; justify-self: end; align-items: center; gap: var(--space-related); }
+
+/* Below the top bar: the section list and the page, inset 8px, with 8px between them. */
+.body { --sidebar-width: 248px; position: relative; display: grid; min-width: 0; flex: 1; grid-template-columns: minmax(0, 1fr); gap: var(--space-related); padding: var(--space-related); }
+.body[data-sidebar] { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+.aside { position: sticky; top: calc(var(--top-height) + var(--space-related)); height: calc(100dvh - var(--top-height) - (var(--space-related) * 2)); overflow-y: auto; }
+@media (max-width: 899px) { .body, .body[data-sidebar] { display: flex; flex-direction: column; gap: 0; padding: 0; } }
+
+/* The page: a white box with an 8px corner and a 1px hairline. Full bleed under 900px. */
+.main { --sq-r: 8px; --sq-k: 1; --page-line: #e5e7eb; position: relative; display: flex; min-width: 0; min-height: calc(100dvh - var(--top-height) - (var(--space-related) * 2)); flex: 1; flex-direction: column; margin: 0; border: 1px solid var(--page-line); background: var(--surface); outline: none; }
+:global(:root) .shell .main[data-sq-native] { corner-shape: round; border-radius: var(--sq-r); }
+@media (max-width: 899px) {
+  .main { --sq-r: 0; min-height: 0; border-width: 0; }
+  :global(:root) .shell .main[data-sq-native] { border-radius: 0; }
+}
+.main > * { min-width: 0; }
+
+/* From 900px the shell is exactly the window's height and never scrolls; the top bar, the sidebar and the page box's
+   edge hold still, and the page box is the one scroller. Inside it nothing sits under the top bar, so --top-height is
+   0 there. Under 900px the document scrolls (the phone's address bar). */
+@media (min-width: 900px) {
+  .shell { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  .body { min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .aside { position: static; height: auto; min-height: 0; }
+  .main { --top-height: 0px; --scroll-view: calc(100dvh - var(--shell-top) - (var(--space-related) * 2) - 2px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: var(--space-section); }
+}
+
+/* A page outside the shell: the grey canvas, one white card in the middle, a quiet line at the foot. */
+.cardScreen { display: grid; min-height: 100vh; min-height: 100dvh; grid-template-rows: minmax(0, 1fr) auto; background: var(--canvas); }
+.cardMain { display: grid; place-items: center; padding: var(--space-page) var(--gutter); }
+.card { --sq-r: var(--radius-overlay); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; width: min(100%, 420px); gap: var(--space-section); padding: var(--space-block); border: 1px solid var(--sq-stroke); background: var(--sq-fill); box-shadow: var(--shadow-resting); }
+.cardFooter { display: flex; justify-content: center; padding: 0 var(--gutter) var(--space-block); }
+@media (max-width: 480px) { .card { padding: var(--space-inset); } }
+
+/* The app icon: the glyph on a 36px grey squircle tile. */
+.appIcon { --sq-r: var(--radius-control); --sq-fill: var(--surface-muted); display: grid; width: 36px; height: 36px; flex: none; place-items: center; background: var(--sq-fill); color: var(--foreground); }
+.appIcon svg { width: 18px; height: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  .brand { transition: none; }
+}

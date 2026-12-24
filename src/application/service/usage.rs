@@ -1,6 +1,9 @@
 //! Organization usage reporting.
 
-use crate::{application::context::ExecutionContext, domain::quota::OrganizationUsage};
+use crate::{
+    application::context::ExecutionContext,
+    domain::quota::{OrganizationUsage, StorageUsage},
+};
 
 use super::{MetadataService, MetadataServiceError, validate_context};
 
@@ -22,6 +25,18 @@ impl MetadataService {
         validate_context(context)?;
         self.repository
             .load_organization_usage(context)
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Returns the organization's retained bytes broken down by owner.
+    pub async fn storage_usage(
+        &self,
+        context: &ExecutionContext,
+    ) -> Result<StorageUsage, MetadataServiceError> {
+        validate_context(context)?;
+        self.repository
+            .load_storage_usage(context)
             .await
             .map_err(Into::into)
     }

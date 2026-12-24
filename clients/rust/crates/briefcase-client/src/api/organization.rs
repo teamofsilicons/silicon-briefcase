@@ -6,7 +6,9 @@ use crate::{
     IdempotencyKey,
     client::{Client, json_body},
     error::Result,
-    models::{BucketConfiguration, BucketConfigurationStatus, OrganizationUsage},
+    models::{
+        BucketConfiguration, BucketConfigurationStatus, OrganizationUsage, StorageUsage,
+    },
 };
 
 impl Client {
@@ -21,6 +23,15 @@ impl Client {
     /// Returns an error when the deployment cannot be reached.
     pub async fn usage(&self) -> Result<OrganizationUsage> {
         let url = self.api_url(&["usage"])?;
+        let request = self
+            .request(Method::GET, url)
+            .timeout(self.request_timeout());
+        self.receive_json(request).await
+    }
+
+    /// Reports retained bytes for Carbon and each Silicon, with no quota data.
+    pub async fn storage_usage(&self) -> Result<StorageUsage> {
+        let url = self.api_url(&["usage", "storage"])?;
         let request = self
             .request(Method::GET, url)
             .timeout(self.request_timeout());

@@ -1,0 +1,28 @@
+/* The pages outside the workspace (sign-in, a choice of workspace, opening), as the account site's sign-in card: the
+   app's icon and name, a large title, one line under it, then full-width buttons. */
+.identity { display: flex; align-items: center; gap: var(--space-group); color: var(--foreground); font: var(--label); font-size: var(--text-base); letter-spacing: var(--label-tracking); }
+.header { display: grid; gap: var(--space-related); }
+.title { margin: 0; color: var(--foreground); font: var(--display); letter-spacing: var(--display-tracking); }
+.subtitle { margin: 0; color: var(--text-soft); font: var(--body); letter-spacing: var(--body-tracking); }
+.actions { display: grid; gap: var(--space-related); }
+.full.full { width: 100%; }
+.or { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-group); color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }
+.or::before, .or::after { height: 1px; background: var(--border); content: ""; }
+.fine { display: grid; gap: var(--space-group); padding-top: var(--space-inset); border-top: 1px solid var(--border-subtle); }
+.note { display: flex; align-items: flex-start; gap: var(--space-related); margin: 0; color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }
+.note svg { flex: none; margin-top: 3px; }
+.choices > section { margin-top: 0; }
+.orgMark { --sq-r: var(--radius-control); --sq-fill: var(--foreground); display: grid; width: 28px; height: 28px; flex: none; place-items: center; background: var(--sq-fill); color: var(--background); font: var(--label); }
+.footerLink { display: inline-flex; align-items: center; gap: var(--space-tight); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-decoration: none; }
+.footerLink:hover { color: var(--foreground); }
+
+/* Opening: the icon and one quiet line in the middle of the grey canvas. */
+.opening { display: grid; min-height: 100vh; min-height: 100dvh; place-content: center; justify-items: center; gap: var(--space-group); background: var(--canvas); }
+.openingText { display: inline-flex; align-items: center; gap: var(--space-tight); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+
+/* Testing sign-in: a secondary button that opens a short form in the card. */
+.testForm { display: grid; gap: var(--space-inset); padding: var(--space-inset); border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--neutral-1); }
+.testIntro { margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
+.iam { display: grid; gap: var(--space-tight); }
+.iamLink { display: inline-flex; width: fit-content; align-items: center; gap: var(--space-tight); font: var(--label); letter-spacing: var(--label-tracking); }
+.iamNote { margin: 0; color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }

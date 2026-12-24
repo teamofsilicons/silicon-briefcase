@@ -1,0 +1,147 @@
+/*
+ * The Silicon look, shared with Silicon Accounts (accounts.teamofsilicons.com, web/styles/tokens.css) so Briefcase
+ * reads as the same product family. Mapped onto Silicon UI's semantic tokens (@teamofsilicons/silicon-ui/styles.css,
+ * imported first): a neutral #FCFCFC page on Silicon UI's grey scale, near-black ink, the Accounts blue for links and
+ * focus, system type, and the compact density. Keep this file in step with Accounts when its look changes.
+ *
+ * Briefcase is light only, as the account site is: app/layout.tsx pins <html data-theme="light">.
+ *
+ * Contrast (WCAG 2.2): every text token clears 4.5:1 on --background, --surface and --surface-muted. --text-faint is
+ * for decoration only (rules, separators), never for text.
+ */
+:root, [data-theme="light"] {
+  color-scheme: light;
+
+  --background: #FCFCFC;
+  --surface: var(--neutral-0);
+  --surface-raised: var(--neutral-0);
+  --surface-muted: var(--neutral-3);
+  /* The shell's quiet grey (behind the page box) and the fill of quiet tiles. */
+  --canvas: var(--neutral-2);
+  /* The nav's current item and quiet fills. */
+  --surface-pressed: var(--neutral-4);
+
+  /* The text greys, in even steps of lightness:
+       --foreground      #1B1B1B  names, titles, headings
+       --text-soft       #353535  the line under a name
+       --text-secondary  #505050  facts and quiet links
+       --text-muted      #6B6B6B  ids, hints */
+  --foreground: #1B1B1B;
+  --text-soft: #353535;
+  --text-secondary: #505050;
+  --text-muted: #6B6B6B;
+  --text-faint: var(--neutral-6);
+  --border: oklch(93.5% 0 0);
+  --border-subtle: oklch(96.5% 0 0);
+  --border-strong: oklch(82% 0 0);
+
+  /* The Accounts blue for links, focus and selected fields; filled buttons stay ink (--primary). */
+  --accent: #3460F0;
+  --accent-strong: #2449C9;
+  --accent-subtle: #EEF2FE;
+  --accent-foreground: #FFFFFF;
+  --accent-ink: #3460F0;
+
+  --primary: #181818;
+  --primary-hover: #2E2E2E;
+  --primary-pressed: #0D0D0D;
+  --primary-foreground: #FFFFFF;
+
+  --control-on: #1E1E1C;
+  --control-glyph: #FFFFFF;
+  --control-track: oklch(89.5% 0 0);
+  --control-track-hover: oklch(86% 0 0);
+  --control-thumb: #FFFFFF;
+  --control-thumb-on: #FFFFFF;
+  --control-thumb-shadow: 0 0 0 .5px rgb(30 30 28 / .08), 0 1px 2px rgb(30 30 28 / .14), 0 2px 6px rgb(30 30 28 / .06);
+  --control-fill: var(--control-on);
+  --control-on-subtle: color-mix(in oklab, var(--control-on) 10%, transparent);
+  --focus-ring: var(--accent-subtle);
+
+  --success: #2B7148;
+  --warning: #8F560D;
+  --danger: #B42318;
+
+  /* Warm, faint shadows. Only floating layers and lifted rows use them. */
+  --shadow-resting: 0 1px 2px rgb(30 30 28 / .04);
+  --shadow-raised: 0 6px 18px rgb(30 30 28 / .06), 0 1px 3px rgb(30 30 28 / .04);
+  --shadow-floating: 0 20px 48px rgb(30 30 28 / .1), 0 3px 10px rgb(30 30 28 / .05);
+
+  /* File kinds: the tint of a file's tile. Quiet, so a list of mixed files stays calm. */
+  --file-folder: #3460F0;
+  --file-image: #7A4FC4;
+  --file-video: #B4405E;
+  --file-audio: #B7791F;
+  --file-document: #1F5CB1;
+  --file-spreadsheet: #2B7148;
+  --file-presentation: #C2571A;
+  --file-archive: #6B6B6B;
+  --file-code: #0F7A84;
+
+  /* Silicon UI's typography: its size steps, tracking and line heights as they ship, in the system face (as the
+     account site sets it). Code and ids use the system monospace. */
+  --font-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: var(--font-body);
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+  --weight-title: 600;
+  --weight-medium: 500;
+  --weight-regular: 400;
+
+  /* The type roles, each a `font` shorthand with its tracking beside it:
+     `font: var(--h1); letter-spacing: var(--h1-tracking);`
+     display 28 title   h1 22 title (a page's title)   h2 18 title (a section)   h3 16 medium (an item's title)
+     body 16 regular    label 14 medium   small 14 regular   caption 12 medium   hint 12 regular */
+  --display: var(--weight-title) var(--text-2xl)/var(--leading-display) var(--font-display);
+  --display-tracking: var(--tracking-display);
+  --h1: var(--weight-title) var(--text-xl)/var(--leading-display) var(--font-display);
+  --h1-tracking: var(--tracking-display);
+  --h2: var(--weight-title) var(--text-lg)/var(--leading-body) var(--font-display);
+  --h2-tracking: var(--tracking-display);
+  --h3: var(--weight-medium) var(--text-base)/var(--leading-body) var(--font-body);
+  --h3-tracking: var(--tracking-body);
+  --body: var(--weight-regular) var(--text-base)/var(--leading-body) var(--font-body);
+  --body-tracking: var(--tracking-body);
+  --label: var(--weight-medium) var(--text-sm)/var(--leading-body) var(--font-body);
+  --label-tracking: var(--tracking-body);
+  --small: var(--weight-regular) var(--text-sm)/var(--leading-body) var(--font-body);
+  --small-tracking: var(--tracking-body);
+  --caption: var(--weight-medium) var(--text-xs)/var(--leading-body) var(--font-body);
+  --caption-tracking: var(--tracking-body);
+  --hint: var(--weight-regular) var(--text-xs)/var(--leading-body) var(--font-body);
+  --hint-tracking: var(--tracking-body);
+  /* Silicon UI's fields: what you type is body (16, which also keeps iOS from zooming); a field's hint is 12. */
+  --field-text-size: var(--text-base);
+  --field-hint-size: var(--text-xs);
+  --mono-inline-scale: .93em;
+
+  --overlay: rgb(30 30 28 / .28);
+
+  /* Page chrome. --page-end is the room under every page's last content (and the phone's home indicator). */
+  --page-max: 1120px;
+  --page-narrow: 896px;
+  --gutter: clamp(16px, 4vw, 32px);
+  --page-end: calc(var(--space-page) + env(safe-area-inset-bottom, 0px));
+
+  /* Squircle tuning: corner-shape radius multiplier (Figma's 60% corner smoothing). See styles/squircle.css. */
+  --sq-k: 1.6;
+}
+
+/* The outlined button's edge is ink at 16%, clearer than --border (as on the account site). */
+[data-theme="light"] [data-variant="secondary"], :root:not([data-theme="dark"]) [data-variant="secondary"] {
+  --border: color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+
+/* The compact density every Team of Silicons app shares: controls one step shorter and the larger spacing steps one
+   step down, while text stays at a 16 base. */
+:root {
+  --control-height-sm: 2rem; --control-height-md: 2.25rem; --control-height-lg: 2.5rem;
+  --space-comfort: 16px; --space-section: 16px; --space-block: 24px; --space-page: 32px;
+}
+
+/* Dialogs (the account site's dialog rules): the description under the title is --text-soft; what sits under a field
+   is small, 14/400, in --text-secondary. */
+[role="dialog"] {
+  --dialog-description-colour: var(--text-soft);
+  --field-hint-size: var(--text-sm);
+  --field-hint-colour: var(--text-secondary);
+}

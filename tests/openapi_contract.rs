@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde_yaml::{Mapping, Value};
 
-const EXPECTED_OPERATIONS: [&str; 62] = [
+const EXPECTED_OPERATIONS: [&str; 64] = [
     "submitReport",
     "submitTelemetry",
     "cancelDelegatedUpload",
@@ -39,8 +39,10 @@ const EXPECTED_OPERATIONS: [&str; 62] = [
     "readIamInfo",
     "readLoginStatus",
     "readEntryContent",
+    "readEntryPreview",
     "readFileOnBehalfOfMember",
     "readOrganizationUsage",
+    "readStorageUsage",
     "readNotifications",
     "refreshApplicationSession",
     "replaceTestingEnvironmentIamPairing",

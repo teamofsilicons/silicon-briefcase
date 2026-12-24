@@ -1,0 +1,15 @@
+/* The section list and, at its foot, the other sites; above it the workspace. Placement only: rows are NavList's.
+   As the account site's sidebar (silicon-accounts components/foundation/shell/sidebar.module.css). */
+.sidebar { display: flex; min-height: 100%; flex-direction: column; gap: var(--space-group); }
+.head { padding-bottom: var(--space-group); border-bottom: 1px solid var(--border-subtle); }
+.lists { display: grid; }
+.foot { display: flex; flex-wrap: wrap; gap: var(--space-tight); margin-top: auto; padding-block: var(--space-group); border-top: 1px solid var(--border-subtle); }
+
+/* The section icons at 18px and the labels at --text-base (16px), as on the account site. */
+.sidebar nav[aria-label="Briefcase sections"] svg { width: 18px; height: 18px; }
+.sidebar nav[aria-label="Briefcase sections"] a { font-size: var(--text-base); }
+.sidebar nav[aria-label="Current workspace"] :is(a, [role="button"], button) { font-size: var(--text-base); }
+
+/* The workspace's initial on a small ink tile, the size of a section icon. */
+.orgMark { --sq-r: var(--radius-detail); --sq-fill: var(--foreground); display: grid; width: 18px; height: 18px; place-items: center; background: var(--sq-fill); color: var(--background); font: var(--caption); font-size: 11px; line-height: 1; }
+.switchIcon { color: var(--text-muted); }

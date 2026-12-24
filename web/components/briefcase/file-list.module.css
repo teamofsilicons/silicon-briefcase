@@ -1,0 +1,26 @@
+/* The grid of entries, as the account site's Home cards (silicon-accounts components/account/home-cards.module.css):
+   a white card with a clear border and the container corner, a picture on top, the name over one detail line. */
+.grid { display: grid; margin: 0; padding: 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--space-group); list-style: none; }
+.cardItem { position: relative; min-width: 0; }
+.card { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; height: 100%; grid-template-rows: auto 1fr; overflow: hidden; border: 1px solid var(--sq-stroke); background: var(--sq-fill); color: var(--foreground); text-decoration: none; transition: box-shadow var(--duration-fast) var(--ease-standard); }
+.card:hover { color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) { .card:hover { box-shadow: var(--shadow-raised); } }
+.card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The picture: an image file's own, else its kind's icon on a faint tint of its colour. */
+.picture { position: relative; display: grid; aspect-ratio: 16 / 10; place-items: center; overflow: hidden; border-bottom: 1px solid var(--border-subtle); background: var(--canvas); }
+.picture[data-kind] { background: color-mix(in oklab, var(--kind) 7%, var(--surface)); color: var(--kind); }
+.picture img { width: 100%; height: 100%; object-fit: cover; }
+.format { position: absolute; bottom: var(--space-related); left: var(--space-related); color: color-mix(in oklab, var(--kind) 80%, var(--foreground)); font: var(--caption); letter-spacing: .04em; }
+
+.cardText { display: grid; min-width: 0; align-content: start; gap: 0; padding: var(--space-related) var(--space-related) var(--space-group); }
+.cardName { min-width: 0; overflow: hidden; font: var(--body); letter-spacing: var(--body-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.cardDetail { min-width: 0; overflow: hidden; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.cardMarks { display: flex; flex-wrap: wrap; gap: var(--space-tight); margin-top: var(--space-related); }
+
+/* The card's menu sits on its picture's corner: shown on hover or focus, always on touch screens. */
+.cardMenu { --sq-r: var(--radius-control); --sq-fill: var(--surface); position: absolute; top: var(--space-related); right: var(--space-related); border-radius: var(--radius-control); background: var(--sq-fill); box-shadow: var(--shadow-resting); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.cardItem:hover .cardMenu, .cardItem:focus-within .cardMenu, .cardMenu:has([data-state="open"]) { opacity: 1; }
+@media (hover: none) { .cardMenu { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) { .card, .cardMenu { transition: none; } }

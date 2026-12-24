@@ -1,14 +1,15 @@
 //! Streaming content, multipart, delivery, version, and storage handlers.
 
 use axum::{
+    body::Body,
     Json,
     extract::{
         Multipart, Path, Query, State,
         multipart::{Field, MultipartRejection},
         rejection::{JsonRejection, PathRejection},
     },
-    http::{HeaderMap, StatusCode},
-    response::Response,
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
+    response::{IntoResponse as _, Response},
 };
 use uuid::Uuid;
 
@@ -26,6 +27,7 @@ use crate::{
     domain::{
         entry::{EntryName, EntryPath},
         ids::EntryId,
+        preview::render_svg,
         multipart::MAX_UPLOAD_BYTES,
         storage::EncryptionMode,
     },
@@ -56,6 +58,61 @@ pub(crate) async fn read_content(
 ) -> Result<Response, AppError> {
     let entry_id = extract::entry_id(extract::path(path)?)?;
     serve_entry_content(&state, &headers, entry_id, ContentIntent::Render).await
+}
+
+/// Returns the small image attached to a file for interface previews.
+pub(crate) async fn read_preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> Result<Response, AppError> {
+    let entry_id = extract::entry_id(extract::path(path)?)?;
+    let resource = entry_id.to_string();
+    let context = extract::authenticate(&state, &headers, IamAction::ReadContent, &resource).await?;
+    let visible = extract::scoped(&context, state.metadata.visible_entry(&context, entry_id))
+        .await
+        .map_err(metadata_error)?;
+    let crate::application::service::EntryListItem::Full(view) = visible else {
+        return Err(AppError::NotFound);
+    };
+    if view.entry.kind != crate::domain::entry::EntryKind::File {
+        return Err(AppError::NotFound);
+    }
+    let asset = state.content_adapter.read_preview(&context, entry_id).await?;
+    let (content_type, bytes) = asset.map_or_else(
+        || {
+            (
+                "image/svg+xml".to_owned(),
+                render_svg(
+                    view.entry.name.as_str(),
+                    view.entry.content_type.as_deref(),
+                    view.entry.size,
+                    None,
+                ),
+            )
+        },
+        |asset| (asset.content_type, asset.bytes),
+    );
+    let mut response = Body::from(bytes).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_str(&content_type).map_err(|_| AppError::Internal {
+            category: "preview_content_type",
+        })?,
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("inline"),
+    );
+    response.headers_mut().insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    Ok(response)
 }
 
 /// Streams current file bytes as a local download.

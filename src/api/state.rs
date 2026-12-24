@@ -11,7 +11,7 @@ use crate::{
         webhook::IamWebhookRepository,
     },
     config::WebhookSettings,
-    infrastructure::iam::IamClient,
+    infrastructure::{gemini::GeminiEmbeddingService, iam::IamClient},
     infrastructure::testing::TestingEnvironmentStore,
 };
 use sqlx::PgPool;
@@ -26,6 +26,7 @@ pub(crate) type DelegatedUploadUseCases =
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) iam: Arc<IamClient>,
+    pub(crate) gemini: Option<Arc<GeminiEmbeddingService>>,
     pub(crate) metadata: MetadataService,
     pub(crate) content: Arc<ContentUseCases>,
     pub(crate) content_adapter: Arc<crate::infrastructure::postgres::PostgresContentRepository>,
