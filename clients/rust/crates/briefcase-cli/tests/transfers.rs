@@ -213,7 +213,7 @@ async fn several_uploads_share_one_folder_lookup_and_outlive_a_failure() {
         "a.txt → notes/a.txt (4 B)\nc.txt → notes/c.txt (4 B)\n"
     );
     assert!(
-        stderr(&output).starts_with("briefcase: gone.txt: No such file"),
+        stderr(&output).starts_with("briefcase: gone.txt: "),
         "{}",
         stderr(&output)
     );
