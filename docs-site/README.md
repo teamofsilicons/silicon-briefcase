@@ -1,5 +1,7 @@
 # Briefcase documentation site
 
+Last updated: 2026-12-26
+
 Build and verify:
 
 ```sh

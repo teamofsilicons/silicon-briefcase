@@ -1,5 +1,7 @@
 # Silicon Briefcase
 
+Last updated: 2026-12-26
+
 File storage for personal and work accounts, Silicons, and apps acting with Silicon Accounts approval. Each account owns a drive. Accounts, organization and team shares, and custodian authority govern access. Briefcase 5.0 includes [Organizations management and sharing](docs/organizations.md), using Organizations' shared app-session API. The API, website, CLI and Rust client are released; see the [production release record](deploy/RELEASE-organizations.md).
 
 - Rust API and worker: Accounts JWT/JWKS verification, live access-token introspection on every request, signed account events, per-drive row security, S3 streaming, immutable versions, share expiry, a 45-day bin, and delegated uploads.
@@ -9,6 +11,18 @@ File storage for personal and work accounts, Silicons, and apps acting with Sili
 For full frontend integrations, start with the [interface API guide](docs/interfaces.md).
 
 Start with [documentation](docs/README.md), [web setup](web/README.md), [CLI](docs/cli/README.md), [client](docs/client/README.md), or [OpenAPI](openapi.yaml). Operator setup is in [deployment](docs/deployment.md). Identity mapping and rollout constraints are in [cutover](docs/migration/cutover.md); verified local work is recorded in [progress](docs/migration/progress.md).
+
+## How each folder works
+
+| Folder | What |
+| --- | --- |
+| [`src/`](src/README.md) | The backend: the API, the worker and the migrations |
+| [`web/`](web/README.md) | The website |
+| [`clients/rust/`](clients/rust/README.md) | The [Rust package](clients/rust/crates/briefcase-client/README.md) and the [`briefcase` command](clients/rust/crates/briefcase-cli/README.md) |
+| [`docs-site/`](docs-site/README.md) | Builds the documentation site from `docs/` |
+| [`deploy/`](deploy/README.md) | Putting it on a server, and the [preview function](deploy/render/README.md) |
+
+When you change code in a folder, update its README and its Last updated date.
 
 ## Local checks
 
