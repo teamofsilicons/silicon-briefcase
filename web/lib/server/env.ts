@@ -13,6 +13,8 @@
  *   PUBLIC_URL         this site's origin; the redirect URI registered at Accounts is exactly {PUBLIC_URL}/auth/callback
  *   EXTRA_IMG_ORIGINS  optional, comma separated: more origins the CSP lets images load from (a local mock Iris)
  *   EXTRA_ORIGINS      optional, comma separated: more origins allowed to send state-changing requests (CSRF guard)
+ *   TRANSFER_ORIGINS   optional, comma separated: the exact origins large files travel to and from (the storage bucket and
+ *                      its CDN). Without it every file goes through this site
  *
  * Framework-free (no Next imports), so the unit tests and the boot check use it directly.
  */
@@ -32,6 +34,8 @@ export interface ServerEnv {
   publicUrl: string;
   extraImgOrigins: string[];
   extraOrigins: string[];
+  /** Where large files go straight to and come straight from; empty: every file goes through this site. */
+  transferOrigins: string[];
   production: boolean;
 }
 
@@ -152,14 +156,18 @@ export function readEnv(source: Source = process.env): ServerEnv {
 
   const extraImgOrigins = origins("EXTRA_IMG_ORIGINS", value(source, "EXTRA_IMG_ORIGINS"), problems);
   const extraOrigins = origins("EXTRA_ORIGINS", value(source, "EXTRA_ORIGINS"), problems);
+  const transferOrigins = origins("TRANSFER_ORIGINS", value(source, "TRANSFER_ORIGINS"), problems);
+  if (transferOrigins.some(origin => origin.includes("*"))) {
+    problems.push("TRANSFER_ORIGINS has a wildcard; name each origin exactly, so files can only travel to and from this app's own storage.");
+  }
 
   if (problems.length || !appSecret || !accountsUrl || !accountsApiUrl || !appApiUrl || !sessionSecret || !publicUrl) {
     throw new EnvError(problems.length ? problems : ["The environment could not be read."]);
   }
-  return { appId, appSecret, accountsUrl, accountsApiUrl, appApiUrl, sessionSecret, publicUrl, extraImgOrigins, extraOrigins, production };
+  return { appId, appSecret, accountsUrl, accountsApiUrl, appApiUrl, sessionSecret, publicUrl, extraImgOrigins, extraOrigins, transferOrigins, production };
 }
 
-const KEYS = ["NODE_ENV", "APP_ID", "APP_SECRET", "ACCOUNTS_URL", "ACCOUNTS_API_URL", "APP_API_URL", "SESSION_SECRET", "PUBLIC_URL", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS"];
+const KEYS = ["NODE_ENV", "APP_ID", "APP_SECRET", "ACCOUNTS_URL", "ACCOUNTS_API_URL", "APP_API_URL", "SESSION_SECRET", "PUBLIC_URL", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS", "TRANSFER_ORIGINS"];
 let cached: { fingerprint: string; env: ServerEnv } | null = null;
 
 /** The checked settings (cached until the environment changes). Throws EnvError like readEnv. */

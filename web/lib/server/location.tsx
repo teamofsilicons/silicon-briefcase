@@ -29,5 +29,5 @@ export async function locationPage(owner:string,parts:string[],legacy=false) {
  }
  if(session){const entry=await response.json() as Entry;if(legacy)permanentRedirect(new URL(entry.permanent_url).pathname);const query=new URLSearchParams({drive:entry.org_id});if(entry.type==="folder")query.set("path",entry.path);else query.set("entry",entry.id);redirect(`/files?${query}`);}
  const entry=await response.json() as PublicEntry;
- return <Providers session={{signedIn:false,account:null,expiresAt:null}}><PublicViewer entry={entry} owner={owner}/></Providers>;
+ return <Providers session={{signedIn:false,account:null,expiresAt:null}} direct={env.transferOrigins.length>0}><PublicViewer entry={entry} owner={owner}/></Providers>;
 }

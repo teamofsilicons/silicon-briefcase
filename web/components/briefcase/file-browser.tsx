@@ -25,6 +25,7 @@ import { ActionItem, Row, Section, SectionSkeleton, Tile } from "@/components/fo
 import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
 import { isWorkAccount, useCurrentAccount } from "@/lib/client/accounts";
 import { api } from "@/lib/client/api";
+import { LARGE_FILE, uploadFile, useDirectTransfers } from "@/lib/client/upload";
 import { notify } from "@/lib/notify";
 import { date, message, size, type Drive, type Entry, type EntryPage, type SharedPage } from "@/lib/briefcase/types";
 import { usePeople } from "./people-query";
@@ -35,16 +36,17 @@ import { FileTile, kindOf } from "./file-kind";
 import styles from "./files.module.css";
 
 type Mode = "files" | "shared" | "recent" | "bin";
-type Transfer = { id: string; file: File; status: "waiting" | "uploading" | "done" | "failed"; sent: number; error?: string; abort: AbortController; parent: string; drive: string; minutes: string };
+type Transfer = { id: string; file: File; status: "waiting" | "uploading" | "done" | "failed"; sent?: number; error?: string; abort: AbortController; parent: string; drive: string; minutes: string };
 
-/** Small files sent at once, which hides the wait between them. A big file goes alone: sharing the line could take it past the time limit of one request. */
+/** Small files sent at once, which hides the wait between them. A big file goes alone: its parts already fill the line, and sent as one request it could miss the time limit. */
 const CONCURRENT_UPLOADS = 3;
-const uploadSlots = (item: Transfer) => item.file.size > 8 * 1024 * 1024 ? CONCURRENT_UPLOADS : 1;
+const uploadSlots = (item: Transfer) => item.file.size > LARGE_FILE ? CONCURRENT_UPLOADS : 1;
 
 function uploadStatus(item: Transfer) {
   if (item.status === "waiting") return "Waiting…";
   if (item.status === "done") return "Uploaded";
   if (item.status === "failed") return "Failed";
+  if (item.sent === undefined) return "Preparing…";
   // The whole file has left; the service is still storing it.
   return item.sent >= 1 ? "Saving…" : `Uploading… ${Math.floor(item.sent * 100)}%`;
 }
@@ -67,6 +69,7 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
   const workAccount = !!work || isWorkAccount(account);
   const [uploadOptions, setUploadOptions] = useState(false);
   const cache = useQueryClient();
+  const direct = useDirectTransfers();
   const [layout, setLayout] = useState<"list" | "grid">("list");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -129,15 +132,15 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
   }
   function change(id: string, next: Partial<Transfer>) { setTransfers(previous => previous.map(t => t.id === id ? { ...t, ...next } : t)); }
   async function transfer(item: Transfer) {
-    const body = new FormData(); body.set("file", item.file, item.file.name);
-    if (item.parent) body.set("parent_id", item.parent); else if (item.drive) body.set("drive", item.drive);
-    if (item.minutes) body.set("self_destruct_minutes", item.minutes);
     change(item.id, { status: "uploading" });
-    let percent = 0;
+    let percent = -1;
     // Redraws the page once per percent, not on each of the browser's many events.
     const onUploadProgress = (sent: number) => { if (Math.floor(sent * 100) !== percent) { percent = Math.floor(sent * 100); change(item.id, { sent }); } };
     try {
-      await api.post("/v1/uploads", undefined, { raw: body, signal: item.abort.signal, idempotencyKey: item.id, onUploadProgress });
+      await uploadFile(item.file, {
+        ...(item.parent ? { parent_id: item.parent } : item.drive ? { drive: item.drive } : {}),
+        ...(item.minutes ? { self_destruct_minutes: Number(item.minutes) } : {}),
+      }, { direct, signal: item.abort.signal, idempotencyKey: item.id, onUploadProgress });
       change(item.id, { status: "done" });
       void cache.invalidateQueries({ queryKey: ["files"] });
     } catch (error) { change(item.id, { status: "failed", error: message(error) }); }
@@ -157,13 +160,13 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
     next();
   }
   function retry(item: Transfer) {
-    const again: Transfer = { ...item, status: "waiting", sent: 0, error: undefined, abort: new AbortController() };
+    const again: Transfer = { ...item, status: "waiting", sent: undefined, error: undefined, abort: new AbortController() };
     change(item.id, again); enqueue([again]);
   }
   function dismiss(item: Transfer) { item.abort.abort(); setTransfers(previous => previous.filter(t => t.id !== item.id)); }
   function upload(files: FileList | File[]) {
     if (!canCreate) return;
-    const added = Array.from(files).map(file => ({ id: crypto.randomUUID(), file, status: "waiting" as const, sent: 0, abort: new AbortController(), parent: currentFolder.data?.id ?? activeDrive?.root_id ?? "", drive, minutes: uploadMinutes }));
+    const added = Array.from(files).map(file => ({ id: crypto.randomUUID(), file, status: "waiting" as const, abort: new AbortController(), parent: currentFolder.data?.id ?? activeDrive?.root_id ?? "", drive, minutes: uploadMinutes }));
     setTransfers(previous => [...previous, ...added]);
     enqueue(added);
   }

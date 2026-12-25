@@ -66,7 +66,7 @@ async function readBody(response: Response): Promise<unknown> {
 }
 
 /** fetch() cannot say how much of a body has been sent; XMLHttpRequest can. Answers and fails as fetch() does. */
-function sendWithProgress(url: string, method: string, headers: Record<string, string>, body: BodyInit | undefined, signal: AbortSignal | undefined, onProgress: (sent: number) => void): Promise<Response> {
+export function sendWithProgress(url: string, method: string, headers: Record<string, string>, body: BodyInit | undefined, signal: AbortSignal | undefined, onProgress: (sent: number) => void): Promise<Response> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();

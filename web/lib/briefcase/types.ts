@@ -26,6 +26,8 @@ export const size = (bytes: number | null | undefined) => {
 export const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
 export const entryUrl = (id: string, suffix = "") => `/v1/entries/${encodeURIComponent(id)}${suffix}`;
 export const contentUrl = (id: string, download = false) => `/api${entryUrl(id, download ? "/download" : "/content")}`;
+/** With `direct`, a file of 1 MiB or more is answered with a redirect to storage. Not for fetch() or a PDF frame. */
+export const directUrl = (url: string, direct: boolean) => direct ? `${url}${url.includes("?") ? "&" : "?"}direct=true` : url;
 export const previewUrl = (id: string) => `/api${entryUrl(id, "/preview")}`;
 export const message = (error: unknown) => error instanceof ApiError ? [error.message, error.hint].filter(Boolean).join(" ") : error instanceof Error ? error.message : "The request could not be completed.";
 

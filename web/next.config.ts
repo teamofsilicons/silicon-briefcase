@@ -1,8 +1,9 @@
 /**
  * Next.js config of a Silicon app's web frontend, built from the web kit.
  *
- * Topology: this site is a BFF ("backend for frontend"). The browser only ever talks to this origin; the Next server
- * holds the account's Silicon Accounts tokens in a sealed httpOnly cookie and calls the app's own service itself:
+ * Topology: this site is a BFF ("backend for frontend"). The browser only ever talks to this origin (and, for large
+ * files, to TRANSFER_ORIGINS); the Next server holds the account's Silicon Accounts tokens in a sealed httpOnly cookie
+ * and calls the app's own service itself:
  *   /api/*          → ${APP_API_URL}/* with Authorization: Bearer (app/api/[...path]/route.ts)
  *   /auth/sign-in   → the hosted sign-in on ${ACCOUNTS_URL}/authorize (PKCE S256, state in a sealed cookie)
  *   /auth/callback  → exchanges the code with the app secret, seals the tokens into the session cookie

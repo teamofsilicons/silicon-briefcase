@@ -24,6 +24,7 @@ Open http://127.0.0.1:4100. Accounts owns email/phone/provider verification. The
 | `PUBLIC_URL` | Web origin; callback is `{PUBLIC_URL}/auth/callback` |
 | `EXTRA_IMG_ORIGINS` | Optional comma-separated profile image origins |
 | `EXTRA_ORIGINS` | Optional additional origins permitted to send state-changing requests |
+| `TRANSFER_ORIGINS` | Optional comma-separated exact origins large files travel to and from (the storage bucket and its CDN); without it every file goes through this site |
 
 Settings are read and validated at runtime. Non-loopback public production origins require HTTPS. Never use a `NEXT_PUBLIC_` variable for credentials. Keep `.env.local` outside Git and Docker build contexts.
 
@@ -31,7 +32,9 @@ Settings are read and validated at runtime. Non-loopback public production origi
 
 Hosted PKCE sign-in exchanges the code on the server. Tokens live in an authenticated, encrypted httpOnly cookie; secure deployments use a `__Host-` prefix. Refresh uses shared durable state; see Durable browser sessions below.
 
-`/api/*` checks same-origin mutations and forwards only allowlisted headers to APP_API_URL with the sealed session's bearer. Bodies and responses stream; uploads keep an idempotency key across retries. The proxy timeout is 15 minutes. Public `/public-api/*` reaches only the anonymous file route and forwards no credentials. Range, Content-Length and Content-Disposition survive both routes. Uploaded document responses have a restrictive sandbox CSP.
+`/api/*` checks same-origin mutations and forwards only allowlisted headers to APP_API_URL with the sealed session's bearer. Bodies and responses stream; uploads keep an idempotency key across retries. The proxy timeout is 15 minutes. Public `/public-api/*` reaches only the anonymous file route and forwards no credentials. Range, Content-Length and Content-Disposition survive both routes. Uploaded document responses have a restrictive sandbox CSP. File reads keep the service's own private Cache-Control and ETag, so the browser reuses its copy after a 304.
+
+With `TRANSFER_ORIGINS` set, large files skip this site: images, video, audio and downloads ask with `direct=true` and follow the service's redirect for files of 1 MiB and more, and files over 8 MiB are uploaded in parts straight to storage (`lib/client/upload.ts`). The bucket's CORS rules must allow `PUT` from PUBLIC_URL.
 
 File pages cover own/custodial drives, explicit shares, folder navigation, search, filters, list/grid views, uploads, folder creation, download, sharing, public links, activity, versions, rename/move, self-destruction, bin restore, notifications, usage and S3 setup. Preview readers are bounded: 256 KiB text, 10 MiB Office input and 12 MiB expanded XML. Office rendering is a text/table preview; originals preserve the complete formatting and media.
 
