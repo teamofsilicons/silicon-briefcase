@@ -1,0 +1,75 @@
+{
+  "feature": "Silicon Accounts' account picker and steadier pages for the Briefcase website",
+  "date": "2026-11-18",
+  "activated_at": "2026-11-17T23:08:41Z",
+  "status": "live",
+  "version": "5.2.0",
+  "scope": "web only",
+  "source": "02e3b10100470f315f9428d37f15469bec65cd6a",
+  "branch_commit": "53c4c47300a7e6e5089775639ab6193b8a00b65c",
+  "base_release": "2f8ec22d666c813534296917c1e971f6e05b286b",
+  "pull_request": "https://github.com/teamofsilicons/silicon-briefcase/pull/50",
+  "ci": {
+    "checks": "https://github.com/teamofsilicons/silicon-briefcase/actions/runs/44193041495",
+    "checks_result": "success",
+    "service_images": "https://github.com/teamofsilicons/silicon-briefcase/actions/runs/44193499971",
+    "service_images_result": "success"
+  },
+  "candidate": {
+    "artifact": "briefcase-web-arm64-candidate",
+    "checksum_verified": true,
+    "source_revision": "02e3b10100470f315f9428d37f15469bec65cd6a",
+    "image_id": "sha256:d442076dc4c93238761172a8e76bf46e1d4512f692b8e22fab5c7621e7fcf181",
+    "architecture": "arm64"
+  },
+  "images": {
+    "web": {
+      "tag": "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-briefcase-production:account-picker-5.2.0-02e3b10-web",
+      "digest": "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-briefcase-production@sha256:f13d23cbd0184e8d9c3b7d345596e272d680cc8b57d5545899ca8e87d04c478e",
+      "previous": "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-briefcase-production@sha256:065f5df7fc05ce8f2d1ab794716ff06e9ef328792887d23370417f370c63f045"
+    },
+    "not_deployed": {
+      "tag": "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-briefcase-production:account-picker-5.1.0-53c4c47-web",
+      "digest": "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-briefcase-production@sha256:5fdfe4713c1b7f871d2e218705f583c4556b697c46dd0a752102ef46fab0c98d",
+      "reason": "Built from the branch before 5.2.0 went live; it lacks 5.2.0's Settings change. The activation script refused it before any change."
+    }
+  },
+  "deployment": {
+    "aws_profile": "silicon-deployment",
+    "ssm_instance": "i-00c2b0c4968b57186",
+    "pre_check_command": "6f6f6d19-3c31-41f2-931c-ddb805332439",
+    "refused_activation_command": "ce69146e-0313-40f6-a6bf-854e94cc3b12",
+    "inspection_command": "read-only, after the refusal",
+    "activation_command": "73193172-df13-4489-8113-d4948ab9f8f1",
+    "release_directory": "/var/lib/silicon-briefcase/releases/account-picker-5.2.0-02e3b10",
+    "unit_and_drop_ins_backed_up": true,
+    "configuration_hash_unchanged": true,
+    "session_secret_and_volume_preserved": true,
+    "services": [
+      { "component": "web", "revision": "02e3b10100470f315f9428d37f15469bec65cd6a", "running": true, "restarts": 0, "oom": false, "memory": "58.08MiB / 384MiB" },
+      { "component": "api", "revision": "2f8ec22d666c813534296917c1e971f6e05b286b", "active": true, "changed": false },
+      { "component": "worker", "revision": "2f8ec22d666c813534296917c1e971f6e05b286b", "active": true, "changed": false }
+    ]
+  },
+  "verification": {
+    "merged_commit_typecheck_lint": true,
+    "web_unit_passed": 65,
+    "focused_browser_passed": 9,
+    "public_http": { "/": 200, "/sign-in": 200, "/files": 307, "/og.png": 200, "/manifest.webmanifest": 200 },
+    "auth_accounts_signed_out": 401,
+    "auth_accounts_switch_cross_site": 403,
+    "production_browser": {
+      "identity": "existing signed-in browser session (not si:saket-agents)",
+      "read_only": true,
+      "sidebar_workspace_switcher_removed": true,
+      "auth_accounts": 200,
+      "account_menu_rendered": true,
+      "browser_errors": [],
+      "horizontal_overflow": false
+    }
+  },
+  "limitations": [
+    "No account was switched or added in production; switching and the cookie rules were verified locally and by unit tests.",
+    "The full e2e suite, which needs a local Accounts stack, was not run."
+  ]
+}
