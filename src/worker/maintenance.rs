@@ -82,33 +82,6 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
     .await?
     .rows_affected();
 
-    // The trigger cannot subtract files whose entry went first, so an account
-    // whose last file was purged would keep its old total.
-    sqlx::query(
-        "DELETE FROM briefcase.actor_storage_usage AS tally \
-          WHERE NOT EXISTS ( \
-              SELECT 1 FROM briefcase.entries AS entry \
-                JOIN briefcase.entry_versions AS version \
-                  ON version.org_id = entry.org_id AND version.entry_id = entry.entry_id \
-               WHERE entry.org_id = tally.org_id AND entry.owner_type = tally.actor_type \
-                 AND entry.owner_id = tally.actor_id \
-          )",
-    )
-    .execute(&mut *transaction)
-    .await?;
-
-    let reconciled_actor_usage = sqlx::query(
-        "INSERT INTO briefcase.actor_storage_usage (org_id, actor_type, actor_id, stored_bytes) \
-         SELECT version.org_id, entry.owner_type, entry.owner_id, SUM(version.size_bytes) \
-           FROM briefcase.entry_versions AS version \
-           JOIN briefcase.entries AS entry ON entry.org_id = version.org_id AND entry.entry_id = version.entry_id \
-          GROUP BY version.org_id, entry.owner_type, entry.owner_id \
-         ON CONFLICT (org_id, actor_type, actor_id) DO UPDATE SET stored_bytes = EXCLUDED.stored_bytes",
-    )
-    .execute(&mut *transaction)
-    .await?
-    .rows_affected();
-
     let expired_idempotency_records = sqlx::query(
         "DELETE FROM briefcase.idempotency_records \
           WHERE status = 'in_progress' \
@@ -145,6 +118,37 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
         .execute(&mut *transaction).await?;
     sqlx::query("UPDATE briefcase.api_contracts SET status='sunset',sunset_at=clock_timestamp() WHERE status='deprecated' AND GREATEST(deprecated_at,last_request_at) <= clock_timestamp()-interval '7 days'")
         .execute(&mut *transaction).await?;
+    transaction.commit().await?;
+
+    // On its own: an upload locks its tally before its search document, so
+    // holding both here in the other order would deadlock with it.
+    let mut transaction = pool.begin().await?;
+    // The trigger cannot subtract files whose entry went first, so an account
+    // whose last file was purged would keep its old total.
+    sqlx::query(
+        "DELETE FROM briefcase.actor_storage_usage AS tally \
+          WHERE NOT EXISTS ( \
+              SELECT 1 FROM briefcase.entries AS entry \
+                JOIN briefcase.entry_versions AS version \
+                  ON version.org_id = entry.org_id AND version.entry_id = entry.entry_id \
+               WHERE entry.org_id = tally.org_id AND entry.owner_type = tally.actor_type \
+                 AND entry.owner_id = tally.actor_id \
+          )",
+    )
+    .execute(&mut *transaction)
+    .await?;
+
+    let reconciled_actor_usage = sqlx::query(
+        "INSERT INTO briefcase.actor_storage_usage (org_id, actor_type, actor_id, stored_bytes) \
+         SELECT version.org_id, entry.owner_type, entry.owner_id, SUM(version.size_bytes) \
+           FROM briefcase.entry_versions AS version \
+           JOIN briefcase.entries AS entry ON entry.org_id = version.org_id AND entry.entry_id = version.entry_id \
+          GROUP BY version.org_id, entry.owner_type, entry.owner_id \
+         ON CONFLICT (org_id, actor_type, actor_id) DO UPDATE SET stored_bytes = EXCLUDED.stored_bytes",
+    )
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
     transaction.commit().await?;
     Ok(MaintenanceStats {
         indexed_entries,
