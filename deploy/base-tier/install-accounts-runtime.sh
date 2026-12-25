@@ -11,6 +11,24 @@ install -d -m 0700 /etc/silicon-briefcase/accounts
 backup=/var/lib/silicon-briefcase/releases/accounts-runtime-$(date -u +%Y%m%dT%H%M%SZ)
 install -d -m 0700 "$backup"
 cp -a /etc/silicon-briefcase/accounts "$backup/config"
+units=(silicon-briefcase-accounts-api silicon-briefcase-accounts-worker)
+for unit in "${units[@]}"; do
+  if [ -f "/etc/systemd/system/$unit.service" ]; then cp -p "/etc/systemd/system/$unit.service" "$backup/"; fi
+done
+rollback() {
+  trap - ERR
+  set +e
+  rm -f /etc/silicon-briefcase/accounts/secret.json
+  cp -a "$backup/config/." /etc/silicon-briefcase/accounts/
+  for unit in "${units[@]}"; do
+    if [ -f "$backup/$unit.service" ]; then cp -p "$backup/$unit.service" /etc/systemd/system/; fi
+  done
+  systemctl daemon-reload
+  systemctl restart "${units[@]}"
+  echo "Accounts runtime release failed; the previous settings and units are back. Backup: $backup" >&2
+  exit 1
+}
+trap rollback ERR
 aws secretsmanager get-secret-value --region us-east-1 --secret-id "$secret_id" --query SecretString --output text > /etc/silicon-briefcase/accounts/secret.json
 python3 - <<'PY'
 import json,os
@@ -29,12 +47,18 @@ for k in required[:2]:
 retired=[k for k in values if k.startswith('BRIEFCASE_TELEMETRY')]
 for k in retired:del values[k]
 if retired:print('Ignoring retired secret keys (remove them from the secret): '+', '.join(sorted(retired)))
-worker={k:v for k,v in values.items() if k.startswith(('BRIEFCASE_S3_','BRIEFCASE_WORKER_','BRIEFCASE_DATABASE_')) or k in ['AWS_REGION','BRIEFCASE_ENVIRONMENT','BRIEFCASE_TEMPORARY_DIRECTORY','BRIEFCASE_LOG_FILTER','BRIEFCASE_POSTMARK_SERVER_TOKEN','BRIEFCASE_PUBLIC_SITE_BASE_URL']}
+worker={k:v for k,v in values.items() if k.startswith(('BRIEFCASE_S3_','BRIEFCASE_WORKER_','BRIEFCASE_DATABASE_','BRIEFCASE_GEMINI_')) or k in ['AWS_REGION','BRIEFCASE_ENVIRONMENT','BRIEFCASE_TEMPORARY_DIRECTORY','BRIEFCASE_LOG_FILTER','BRIEFCASE_POSTMARK_SERVER_TOKEN','BRIEFCASE_PUBLIC_SITE_BASE_URL']}
 worker.pop('BRIEFCASE_DATABASE_URL',None);worker['BRIEFCASE_DATABASE_MAX_CONNECTIONS']='2'
 api={k:v for k,v in values.items() if not k.startswith('BRIEFCASE_WORKER_')}
 for name,settings in [('api',api),('worker',worker)]:
+ p=base/(name+'.env')
+ # A setting only this server has is kept: dropping it silently turned features off.
+ live=dict(line.split('=',1) for line in p.read_text().splitlines() if '=' in line) if p.exists() else {}
+ kept={k:v for k,v in live.items() if k not in values and k not in settings and not k.startswith('BRIEFCASE_TELEMETRY')}
+ if kept:print(f'Kept {name} settings missing from the secret (add them there, or delete them from {p}): '+', '.join(sorted(kept)))
+ settings.update(kept)
  if any(any(c in str(v) for c in '\r\n\0') for v in settings.values()):raise SystemExit('Invalid env value')
- p=base/(name+'.env');p.write_text(''.join(k+'='+str(v)+'\n' for k,v in sorted(settings.items())));p.chmod(0o600)
+ p.write_text(''.join(k+'='+str(v)+'\n' for k,v in sorted(settings.items())));p.chmod(0o600)
 print('Independent Accounts env files prepared; secret values omitted.')
 PY
 install -d -m 0700 -o 10001 -g 10001 /var/lib/silicon-briefcase/accounts-staging
@@ -43,7 +67,6 @@ for component in api worker; do
   unit=silicon-briefcase-accounts-$component
   network_args="--network bridge"
   [ "$component" = api ] && network_args="$network_args --publish 127.0.0.1:8180:8180"
-  if [ -f "/etc/systemd/system/$unit.service" ]; then cp -p "/etc/systemd/system/$unit.service" "$backup/"; fi
   cat > "/etc/systemd/system/$unit.service" <<UNIT
 [Unit]
 Description=Briefcase Accounts $component (isolated from IAM)
@@ -62,8 +85,8 @@ WantedBy=multi-user.target
 UNIT
 done
 systemctl daemon-reload
-systemctl enable silicon-briefcase-accounts-api silicon-briefcase-accounts-worker
-systemctl restart silicon-briefcase-accounts-api silicon-briefcase-accounts-worker
+systemctl enable "${units[@]}"
+systemctl restart "${units[@]}"
 for attempt in {1..30}; do
   if curl --fail --silent --output /dev/null http://127.0.0.1:8180/readyz; then
     echo "Accounts API ready privately on 8180; legacy services and public ingress unchanged. Backup: $backup"
@@ -71,5 +94,4 @@ for attempt in {1..30}; do
   fi
   sleep 1
 done
-echo 'Accounts readiness failed; inspect only the new units. Legacy services remain running.' >&2
-exit 1
+rollback
