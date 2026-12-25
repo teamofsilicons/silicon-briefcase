@@ -138,6 +138,7 @@ CREATE TEMP TABLE link_actor_columns (
 INSERT INTO link_actor_columns VALUES
     ('organization_members', 'actor_type', 'actor_id'),
     ('organization_member_tags', 'actor_type', 'actor_id'),
+    ('actor_storage_usage', 'actor_type', 'actor_id'),
     ('entries', 'owner_type', 'owner_id'),
     ('entries', 'created_by_type', 'created_by_id'),
     ('entries', 'updated_by_type', 'updated_by_id'),

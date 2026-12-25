@@ -80,7 +80,7 @@ pub(crate) async fn storage_usage(
             match item.actor.kind() {
                 ActorKind::Carbon => {
                     usage.carbon_used_bytes =
-                        usage.carbon_used_bytes.saturating_add(item.used_bytes)
+                        usage.carbon_used_bytes.saturating_add(item.used_bytes);
                 }
                 ActorKind::Silicon => {
                     if let Some(existing) = usage

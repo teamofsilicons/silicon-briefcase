@@ -8,6 +8,11 @@ use super::{EntryPreview, MetadataService, MetadataServiceError, validate_contex
 
 impl MetadataService {
     /// Loads the generated preview for a current file version.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MetadataServiceError`] when the request context is invalid or
+    /// repository access fails.
     pub async fn entry_preview(
         &self,
         context: &ExecutionContext,
@@ -21,6 +26,11 @@ impl MetadataService {
     }
 
     /// Loads per-owner storage tallies for one drive.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MetadataServiceError`] when the request context is invalid or
+    /// repository access fails.
     pub async fn actor_storage_usage(
         &self,
         context: &ExecutionContext,

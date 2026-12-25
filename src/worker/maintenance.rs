@@ -19,6 +19,7 @@ pub(super) struct MaintenanceStats {
     pub(super) reconciled_actor_usage: u64,
 }
 
+#[allow(clippy::too_many_lines)]
 pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> {
     let mut transaction = pool.begin().await?;
 

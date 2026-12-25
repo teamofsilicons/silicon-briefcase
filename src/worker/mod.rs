@@ -155,6 +155,7 @@ impl WorkerRuntime {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     async fn run_maintenance<O>(
         &self,
         pool: &PgPool,
@@ -182,35 +183,37 @@ impl WorkerRuntime {
             );
         }
 
-        match previews::run(pool, self.batch_size).await {
-            Ok(stats) => info!(
+        if let Ok(stats) = previews::run(pool, self.batch_size).await {
+            info!(
                 event = "preview_generation_completed",
                 generated = stats.generated,
                 deferred = stats.deferred,
                 "preview generation batch completed"
-            ),
-            Err(_) => error!(
+            );
+        } else {
+            error!(
                 event = "preview_generation_failed",
                 error_code = "preview_generation_database_error",
                 "preview generation batch failed"
-            ),
+            );
         }
 
         if let Some(gemini) = gemini {
-            match embeddings::run(pool, objects, gemini, self.batch_size).await {
-                Ok(stats) => info!(
+            if let Ok(stats) = embeddings::run(pool, objects, gemini, self.batch_size).await {
+                info!(
                     event = "embedding_index_completed",
                     indexed = stats.indexed,
                     failed = stats.failed,
                     deferred = stats.deferred,
                     model = gemini.model(),
                     "Gemini embedding batch completed"
-                ),
-                Err(_) => error!(
+                );
+            } else {
+                error!(
                     event = "embedding_index_failed",
                     error_code = "embedding_database_error",
                     "Gemini embedding batch failed"
-                ),
+                );
             }
         }
 

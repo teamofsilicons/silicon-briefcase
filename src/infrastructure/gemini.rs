@@ -58,6 +58,11 @@ impl GeminiEmbeddingService {
     }
 
     /// Embeds a natural-language search query.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GeminiError`] when Gemini cannot be reached or its answer is
+    /// not a usable embedding.
     pub async fn embed_query(&self, query: &str) -> Result<Vec<f32>, GeminiError> {
         let text = if self.uses_embedding_two() {
             format!(
@@ -78,6 +83,11 @@ impl GeminiEmbeddingService {
     /// original bytes. Gemini 2 accepts text and inline multimodal parts, so
     /// every file receives an embedding even when its format has no local text
     /// extractor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GeminiError`] when Gemini cannot be reached or its answer is
+    /// not a usable embedding.
     pub async fn embed_document(
         &self,
         filename: &str,
@@ -101,15 +111,15 @@ impl GeminiEmbeddingService {
         // When the original bytes are present, Gemini can read their visual and
         // text content directly. Omitting the duplicate extraction keeps PDFs
         // and multimodal files inside the model's shared input-token limit.
-        if inline_bytes.is_none() {
-            if let Some(extracted_text) = extracted_text {
-                description.push_str(if self.uses_embedding_two() {
-                    " | text: "
-                } else {
-                    "\n\nExtracted text:\n"
-                });
-                description.push_str(&truncate_utf8(extracted_text, MAX_TEXT_BYTES));
-            }
+        if inline_bytes.is_none()
+            && let Some(extracted_text) = extracted_text
+        {
+            description.push_str(if self.uses_embedding_two() {
+                " | text: "
+            } else {
+                "\n\nExtracted text:\n"
+            });
+            description.push_str(&truncate_utf8(extracted_text, MAX_TEXT_BYTES));
         }
         let mut parts = vec![json!({"text": description})];
         if let (Some(bytes), Some(content_type)) = (inline_bytes, content_type)

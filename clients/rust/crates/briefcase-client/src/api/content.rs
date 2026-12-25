@@ -214,6 +214,11 @@ impl Client {
     }
 
     /// Opens the authenticated generated preview image for a file.
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error when the file is not visible to the caller or
+    /// has no preview yet.
     pub async fn preview(&self, entry_id: Uuid) -> Result<ContentStream> {
         let url = self.api_url(&["entries", &entry_id.to_string(), "preview"])?;
         self.open_content(url, None).await

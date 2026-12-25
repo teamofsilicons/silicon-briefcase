@@ -21,7 +21,7 @@ pub fn render_svg(
 ) -> Vec<u8> {
     let title = escape_text(name);
     let kind = escape_text(content_type.unwrap_or("File"));
-    let size = size_bytes.map_or_else(|| "".to_owned(), format_bytes);
+    let size = size_bytes.map_or_else(String::new, format_bytes);
     let mut excerpt = String::new();
     if let Some(snippet) = snippet {
         let clean = snippet
@@ -62,6 +62,8 @@ fn escape_text(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+// One decimal place is shown, so rounding above 2^53 bytes cannot be seen.
+#[allow(clippy::cast_precision_loss)]
 fn format_bytes(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
     if bytes == 0 {
@@ -78,15 +80,15 @@ mod tests {
     use super::render_svg;
 
     #[test]
-    fn preview_escapes_untrusted_file_names() {
+    fn preview_escapes_untrusted_file_names() -> anyhow::Result<()> {
         let svg = String::from_utf8(render_svg(
             "a<&\".pdf",
             Some("application/pdf"),
             Some(1024),
             Some("hello <world>"),
-        ))
-        .expect("svg is utf8");
+        ))?;
         assert!(svg.contains("a&lt;&amp;&quot;.pdf"));
         assert!(!svg.contains("<world>"));
+        Ok(())
     }
 }

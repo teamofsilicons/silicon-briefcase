@@ -25,6 +25,11 @@ impl MetadataService {
     }
 
     /// Searches with an optional provider-generated semantic embedding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MetadataServiceError`] when the request context is invalid or
+    /// repository access fails.
     pub async fn search_with_embedding(
         &self,
         context: &ExecutionContext,
@@ -140,6 +145,11 @@ impl MetadataService {
     }
 
     /// Searches several drives with one optional semantic embedding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MetadataServiceError`] when a request context is invalid or
+    /// repository access fails.
     pub async fn search_drives_with_embedding(
         &self,
         contexts: &[ExecutionContext],

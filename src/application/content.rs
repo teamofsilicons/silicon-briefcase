@@ -1029,21 +1029,20 @@ where
         {
             Ok(stored) => stored,
             Err(error) => {
-                match self
+                if let Ok(stored) = self
                     .reconcile_completed_multipart(&preparation, parts.len())
                     .await
                 {
-                    Ok(stored) => stored,
-                    Err(_) => {
-                        self.release(
-                            context,
-                            "complete_multipart_upload",
-                            &command.idempotency_key,
-                            &command.request_hash,
-                        )
-                        .await;
-                        return Err(map_object_error(&error));
-                    }
+                    stored
+                } else {
+                    self.release(
+                        context,
+                        "complete_multipart_upload",
+                        &command.idempotency_key,
+                        &command.request_hash,
+                    )
+                    .await;
+                    return Err(map_object_error(&error));
                 }
             }
         };

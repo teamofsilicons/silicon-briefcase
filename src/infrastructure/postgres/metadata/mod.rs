@@ -143,7 +143,7 @@ async fn search_inner(
                  ) AS lexemes \
          ), semantic_query AS (SELECT ",
     );
-    builder.push_bind(embedding.map(|value| value.to_vec()));
+    builder.push_bind(embedding.map(<[f32]>::to_vec));
     builder.push(
         "::real[] AS embedding) \
          SELECT document.entry_id, \
@@ -227,6 +227,7 @@ async fn search_inner(
     Ok(results)
 }
 
+#[allow(clippy::too_many_lines)]
 #[async_trait]
 impl MetadataRepository for PostgresRepository {
     async fn find_active_entry(

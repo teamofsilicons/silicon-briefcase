@@ -231,6 +231,10 @@ impl Client {
 
     /// Reports retained bytes for the Carbon and each Silicon it looks after.
     /// Limits and remaining capacity are intentionally absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns an authentication error when the caller is not signed in.
     pub async fn storage_usage(&self) -> Result<StorageUsage> {
         let request = self
             .request(Method::GET, self.api_url(&["usage", "storage"])?)
