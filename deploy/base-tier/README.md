@@ -1,15 +1,51 @@
 # Briefcase base-tier hosting
 
 The current production topology is a single ARM64 EC2 instance with Nginx TLS
-termination and systemd-managed API, worker, and browser containers. There is no
+termination and the API, worker and website as systemd services. There is no
 load balancer or autoscaling refresh in this deployment path. The older
 CloudFormation/ASG scripts are retained for infrastructure history and must not
 be used to update the base-tier host.
 
-## Current Accounts and Organizations release
+## Releases
 
-Use `install-accounts-runtime.sh`, `install-accounts-web.sh`,
-`accounts-api.nginx.conf`, and `accounts-browser.nginx.conf` for the current runtime.
+`install-native.sh` runs Briefcase on the host itself, without containers. The
+`service-images` workflow builds `briefcase-native-arm64.tar.gz` for it: the three
+programs, the website, Node and the script. Copy the tarball to a folder on disk
+(`/tmp` is in memory), then run as root, with the sha256 and the commit from the build:
+
+```sh
+echo "SHA256  briefcase-native-arm64.tar.gz" | sha256sum --check &&
+tar -xzf briefcase-native-arm64.tar.gz ./install-native.sh &&
+bash install-native.sh briefcase-native-arm64.tar.gz SHA256 COMMIT
+```
+
+Add `web` or `backend` to release only that part. The script checks everything and
+runs the migrations while the running version still serves. Then it switches the API
+and worker, and after them the website, and waits until they answer. A failure at any
+point brings back what ran before: the containers the first time, the previous release
+later. The containers are stopped and disabled, never deleted.
+
+- **Go back by hand:** `bash /opt/silicon-briefcase/current-backend/install-native.sh rollback`,
+  with `web` or `backend` for one part. Migrations stay, so check first that the older
+  programs can use the newer tables.
+- **Settings** stay in `/etc/silicon-briefcase/accounts/{api,worker}.env` and
+  `/etc/silicon-briefcase/accounts-web.env`. Settings that are not in the AWS secret go in
+  `api.extra.env`, `worker.extra.env` or `accounts-web.extra.env` beside them, one
+  `KEY=value` a line; they win over the first file. Every release turns both into the
+  `*.systemd.env` file the service reads, so run the same release again after a change.
+- **Logs:** `journalctl -u briefcase-api`, `-u briefcase-worker` or `-u briefcase-web`.
+- **On disk:** the last three releases in `/opt/silicon-briefcase/releases`; the links
+  `current-*` and `previous-*` beside it say what runs and what ran before.
+- **Memory:** the first release adds a 1 GB swap file. The host has 910 MB, and without swap
+  one busy moment makes the kernel kill a service.
+
+`install-accounts-runtime.sh` and `install-accounts-web.sh` release the containers. They
+also copy the AWS secret into the settings files, which `install-native.sh` does not:
+after a change in the secret, make the same change in the settings files.
+
+`accounts-api.nginx.conf` and `accounts-browser.nginx.conf` are the public ingress.
+Nginx compresses text answers of 1 KB or more. A compressed file download has a weak
+`ETag` (`W/"..."`) and no `Content-Length`; part of a file (206) is never compressed.
 The website on port **4319** is the only public Briefcase UI. IAM callbacks are
 rejected and old `/browser/*` and `/assets/*` routes return 410. Historical file
 addresses go to the Accounts resolver; no request is forwarded to the IAM web.

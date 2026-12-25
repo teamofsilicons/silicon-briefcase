@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  The function that reads one untrusted Briefcase file and returns its preview
+  picture, text and light audio copy. It holds no secret and may only write its
+  own log; the worker hands it presigned addresses.
+
+Parameters:
+  CodeBucket:
+    Type: String
+    Description: Bucket that holds the zip from build.sh, in this region.
+  CodeKey:
+    Type: String
+    AllowedPattern: ^.*[0-9a-f]{64}\.zip$
+    Description: Key of the zip. It must end in the zip's sha256, so that new code always has a new key.
+  InvokerRoleName:
+    Type: String
+    Default: silicon-briefcase-production-instance
+    Description: Existing role of the worker, the only one allowed to call the function.
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /silicon-briefcase/production/render
+      RetentionInDays: 14
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: write-own-log
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt LogGroup.Arn
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: silicon-briefcase-production-render
+      Runtime: python3.14
+      Architectures: [arm64]
+      Handler: handler.handler
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+      Role: !GetAtt Role.Arn
+      MemorySize: 2048
+      Timeout: 120
+      LoggingConfig:
+        LogGroup: !Ref LogGroup
+      Tags:
+        - Key: Service
+          Value: silicon-briefcase
+        - Key: Environment
+          Value: production
+
+  InvokePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Lets the Briefcase worker call the render function.
+      Roles: [!Ref InvokerRoleName]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt Function.Arn
+
+Outputs:
+  FunctionArn:
+    Value: !GetAtt Function.Arn

@@ -42,7 +42,7 @@ values = {
     'HOSTNAME': '127.0.0.1',
     'NODE_ENV': 'production',
 }
-for key in ['EXTRA_IMG_ORIGINS', 'EXTRA_ORIGINS']:
+for key in ['EXTRA_IMG_ORIGINS', 'EXTRA_ORIGINS', 'TRANSFER_ORIGINS']:
     if old.get(key):
         values[key] = old[key]
 if any(any(c in str(value) for c in '\r\n\0') for value in values.values()):

@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.web_only && '[{"component":"web","dockerfile":"Dockerfile.browser"}]' || '[{"component":"backend","dockerfile":"Dockerfile"},{"component":"web","dockerfile":"Dockerfile.browser"},{"component":"docs","dockerfile":"Dockerfile.docs"}]') }}
+        include: ${{ fromJSON(inputs.web_only && '[{"component":"web","dockerfile":"Dockerfile.browser"},{"component":"native"}]' || '[{"component":"backend","dockerfile":"Dockerfile"},{"component":"web","dockerfile":"Dockerfile.browser"},{"component":"docs","dockerfile":"Dockerfile.docs"},{"component":"native"}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,6 +31,7 @@ jobs:
         run: npm ci && npm run build && npm run check
         working-directory: docs-site
       - name: Build and save immutable ARM64 candidate
+        if: matrix.component != 'native'
         env:
           COMPONENT: ${{ matrix.component }}
           DOCKERFILE: ${{ matrix.dockerfile }}
@@ -40,6 +41,36 @@ jobs:
           docker image inspect "briefcase-$COMPONENT:candidate" > candidate/image.json
           printf '%s\n' "$GITHUB_SHA" > candidate/SOURCE_REVISION
           docker save "briefcase-$COMPONENT:candidate" | gzip > "candidate/briefcase-$COMPONENT-arm64.tar.gz"
+          (cd candidate && sha256sum *.tar.gz > SHA256SUMS)
+      # What runs on the production host without containers: the same programs, taken out of the same images.
+      - name: Build and save the release for the host itself
+        if: matrix.component == 'native'
+        env:
+          WEB_ONLY: ${{ inputs.web_only }}
+          NODE: node-v24.24.0-linux-arm64
+          NODE_SHA256: 1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
+        run: |
+          mkdir -p candidate native/node
+          if [ "$WEB_ONLY" != true ]; then
+            docker build -t briefcase-backend .
+            docker create --name backend briefcase-backend
+            mkdir native/bin
+            for name in api worker migrate; do docker cp "backend:/usr/local/bin/briefcase-$name" native/bin/; done
+          fi
+          docker build -f Dockerfile.browser -t briefcase-web .
+          docker create --name web briefcase-web
+          docker cp web:/app native/web
+          curl --fail --silent --show-error --output node.tar.xz "https://nodejs.org/dist/${NODE:5:8}/$NODE.tar.xz"
+          echo "$NODE_SHA256  node.tar.xz" | sha256sum --check
+          tar -xJf node.tar.xz --transform 's#.*/##' -C native/node "$NODE/bin/node" "$NODE/LICENSE"
+          docker run --rm --volume "$PWD/native:/native:ro" amazonlinux:2023 sh -euc '
+            for program in /native/bin/* /native/node/node; do
+              [ ! -e "$program" ] || ! ldd "$program" 2>&1 | grep "not found" || exit 1
+            done'
+          cp deploy/base-tier/install-native.sh native/
+          printf '%s\n' "$GITHUB_SHA" | tee candidate/SOURCE_REVISION > native/SOURCE_REVISION
+          (cd native && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > ../SHA256SUMS && mv ../SHA256SUMS .)
+          tar -C native -czf candidate/briefcase-native-arm64.tar.gz .
           (cd candidate && sha256sum *.tar.gz > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         id: candidate-artifact
