@@ -14,7 +14,7 @@ required. Briefcase remains responsible for storage and authorization.
 | Sign-in provider | [Silicon Accounts](https://developers.teamofsilicons.com/docs/accounts/) |
 | Organization and team rules | [Organizations](organizations.md) |
 
-The API namespace is **v1**, the contract is **5.3.0**, and operations have their
+The API namespace is **v1**, the contract is **5.4.0**, and operations have their
 own revisions. Send `Briefcase-Supported-API-Versions: v1`; an unsupported major
 returns 406. Read `/api/version` before integration and compare the operations
 you use. Package/build versions can change independently of the contract.
@@ -131,11 +131,12 @@ every request. UUIDs are illustrative; use IDs returned by earlier calls.
 | Create folder | `POST /entries` | Own/custodial root, or `write` on destination folder |
 | Upload a new file | `POST /uploads` with multipart `file` | `write` on destination folder |
 | Replace file content | Same upload destination and filename | `update` on the existing file; creates a version |
+| Preview image | `GET /entries/FILE_UUID/preview` | Read file; returns a private SVG or PNG image for an interface thumbnail or preview |
 | Preview / download | `GET /entries/FILE_UUID/content` or `/download` | Read file |
 | Download a folder | `GET /entries/FOLDER_UUID/download` | Read; streams accessible content as tar.zst |
 | Inspect archive | `GET /entries/FILE_UUID/archive` | Read; bounded listing |
 | Rename / move | `PATCH /entries/ENTRY_UUID` | Applicable entry and destination rights |
-| Search | `GET /search?q=roadmap&limit=20` | Results are filtered to current access |
+| Search | `GET /search?q=roadmap&limit=20` | Results are filtered to current access; configured Briefcase deployments also rank natural-language matches with Gemini embeddings and fall back to lexical search |
 
 Create a folder using a fresh `Idempotency-Key` of 8–255 printable ASCII
 characters (UUIDs are convenient):
@@ -291,6 +292,7 @@ the discovery calls; Briefcase automatically uses its verified membership.
 | Self-destructing files | Upload with `self_destruct_minutes`; `DELETE /entries/{id}/self-destruct` to keep | 1–43,200 minutes; permanent deletion bypasses bin; keeping requires owner/creator/custodian authority |
 | Activity and sharing logs | `GET /entries/{id}/activity`, `GET /entries/{id}/logs` | Visible entry history; sharing administration rules apply to logs |
 | Notifications | `GET /notifications`, `POST /notifications/read` | Caller's newest 20 notifications; POST with no body marks the whole inbox read |
+| Used storage | `GET /usage/storage` | Exact retained bytes for the Carbon and one tally per custodial Silicon; no limits, tiers or remaining capacity |
 | Storage and quotas | `GET /usage?drive=OWNER`, `PUT /storage/configuration` | Configure owned/custodial drives with the documented S3 bucket/role settings |
 | Incoming shares | `GET` / `PUT /accounts/{account}/incoming-shares` | Account or its Silicon custodian |
 | Legacy Silicon allowances | `GET /silicons/{silicon}/allowed-accounts`, `PUT` / `DELETE /silicons/{silicon}/allowed-accounts/{account}` | Silicon or its custodian |

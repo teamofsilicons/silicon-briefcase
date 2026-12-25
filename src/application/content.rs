@@ -5,7 +5,7 @@ use std::{path::Path, path::PathBuf, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bytes::Bytes;
-use futures::stream::BoxStream;
+use futures::{StreamExt as _, TryStreamExt as _, stream, stream::BoxStream};
 use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
@@ -34,6 +34,9 @@ use crate::{
     error::AppError,
 };
 
+/// Parts of one large upload sent to storage at once, so the answer comes back
+/// well inside the 120 seconds a CDN waits for it.
+const CONCURRENT_PARTS: usize = 4;
 /// How often a long-running idempotent restore renews its database lease.
 const RESTORE_LEASE_RENEWAL_INTERVAL: Duration = Duration::from_mins(1);
 /// Lease window left after every successful restore heartbeat.
@@ -277,6 +280,8 @@ pub struct MultipartPartTarget {
     pub key: ObjectKey,
     /// Provider multipart identifier.
     pub provider_upload_id: String,
+    /// The part an earlier attempt already stored under this number.
+    pub recorded: Option<CompletedPart>,
 }
 
 /// Authorized and locked multipart completion state.
@@ -708,20 +713,18 @@ where
             }
         };
 
+        // From here a dropped request may still have committed; only a returned error may delete.
+        cleanup.disarm();
         match self
             .repository
             .commit_small_upload(execution, command, &staged, &preparation, &stored)
             .await
         {
-            Ok(entry_id) => {
-                cleanup.disarm();
-                Ok(entry_id)
-            }
+            Ok(entry_id) => Ok(entry_id),
             Err(error)
                 if publication_failure_disposition(&error)
                     == PublicationFailureDisposition::PreserveProviderState =>
             {
-                cleanup.disarm();
                 Err(error)
             }
             Err(error) => {
@@ -777,7 +780,7 @@ where
         }
     }
 
-    /// Transfers one staged file as a multipart upload, part by part.
+    /// Transfers one staged file as a multipart upload, a few parts at a time.
     ///
     /// Every step reuses the durable session the contracted multipart flow
     /// uses, so an interrupted transfer leaves exactly the state the worker
@@ -805,30 +808,40 @@ where
             )
             .await?;
 
-        let mut parts = Vec::with_capacity(plan.part_count() as usize);
-        for part_number in 1..=plan.part_count() {
-            let size = plan
-                .expected_part_size(part_number)
-                .map_err(|_| AppError::Internal {
-                    category: "multipart_plan",
-                })?;
-            let offset = u64::from(part_number - 1) * plan.part_size();
-            let sha256 = sha256_file_range(staged.path, offset, size).await?;
-            let etag = self
-                .upload_part(
-                    context,
-                    receipt.upload_id,
-                    part_number,
-                    StagedContent {
-                        path: staged.path,
-                        offset,
-                        size,
-                        sha256,
-                    },
-                )
-                .await?;
-            parts.push(ClientCompletedPart { part_number, etag });
-        }
+        // `buffered` keeps the parts in order and drops the rest at the first failure.
+        let transferred = stream::iter(1..=plan.part_count())
+            .map(|part_number| async move {
+                let size =
+                    plan.expected_part_size(part_number)
+                        .map_err(|_| AppError::Internal {
+                            category: "multipart_plan",
+                        })?;
+                let offset = u64::from(part_number - 1) * plan.part_size();
+                let sha256 = sha256_file_range(staged.path, offset, size).await?;
+                let etag = self
+                    .upload_part(
+                        context,
+                        receipt.upload_id,
+                        part_number,
+                        StagedContent {
+                            path: staged.path,
+                            offset,
+                            size,
+                            sha256,
+                        },
+                    )
+                    .await?;
+                Ok::<_, AppError>(ClientCompletedPart { part_number, etag })
+            })
+            .buffered(CONCURRENT_PARTS)
+            .try_collect::<Vec<_>>()
+            .await;
+        let parts = match transferred {
+            Ok(parts) => parts,
+            // An earlier attempt sent every part: completion resumes it, or replays its entry.
+            Err(AppError::Conflict { code }) if code == "multipart_not_uploadable" => Vec::new(),
+            Err(error) => return Err(error),
+        };
 
         self.complete_multipart(
             context,
@@ -944,6 +957,13 @@ where
         if staged.size != expected_size {
             return Err(AppError::validation("invalid_part_size"));
         }
+        // A retry sends only what is missing, so each attempt gets further than the last.
+        if let Some(part) = target
+            .recorded
+            .filter(|part| part.checksum_sha256() == &staged.sha256)
+        {
+            return Ok(part.etag().to_owned());
+        }
         let etag = self
             .objects
             .upload_part(UploadPartRequest {
@@ -958,21 +978,11 @@ where
             })
             .await
             .map_err(|error| map_object_error(&error))?;
-        if let Err(error) = self
-            .repository
+        // A failure leaves the provider session alone: other parts, or a retry with the
+        // same key, may still be using it. Expiry cleanup aborts sessions nobody finishes.
+        self.repository
             .record_multipart_part(execution, upload_id, part_number, &etag, &staged)
-            .await
-        {
-            // A clean can advance the environment generation after provider
-            // upload authorization but before this publication transaction.
-            // Abort again after a failed publication because S3 permits an
-            // already-in-flight part upload to finish after an earlier abort.
-            let _ = self
-                .objects
-                .abort_multipart(&target.target, &target.key, &target.provider_upload_id)
-                .await;
-            return Err(error);
-        }
+            .await?;
         Ok(etag)
     }
 
@@ -1019,12 +1029,20 @@ where
         {
             Ok(stored) => stored,
             Err(error) => {
-                match self
+                if let Ok(stored) = self
                     .reconcile_completed_multipart(&preparation, parts.len())
                     .await
                 {
-                    Ok(stored) => stored,
-                    Err(_) => return Err(map_object_error(&error)),
+                    stored
+                } else {
+                    self.release(
+                        context,
+                        "complete_multipart_upload",
+                        &command.idempotency_key,
+                        &command.request_hash,
+                    )
+                    .await;
+                    return Err(map_object_error(&error));
                 }
             }
         };
@@ -1034,20 +1052,18 @@ where
             preparation.key.clone(),
         );
         cleanup.record_stored_object(&stored);
+        // From here a dropped request may still have committed; only a returned error may delete.
+        cleanup.disarm();
         match self
             .repository
             .commit_multipart_completion(context, command, &preparation, &stored)
             .await
         {
-            Ok(entry_id) => {
-                cleanup.disarm();
-                Ok(entry_id)
-            }
+            Ok(entry_id) => Ok(entry_id),
             Err(error)
                 if publication_failure_disposition(&error)
                     == PublicationFailureDisposition::PreserveProviderState =>
             {
-                cleanup.disarm();
                 Err(error)
             }
             Err(error) => {

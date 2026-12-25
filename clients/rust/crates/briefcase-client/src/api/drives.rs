@@ -10,7 +10,7 @@ use crate::{
     error::Result,
     models::{
         Account, AccountsInfo, AllowedAccounts, BucketConfiguration, BucketConfigurationStatus,
-        DriveList, DriveUsage, IncomingShares, SharedPage,
+        DriveList, DriveUsage, IncomingShares, SharedPage, StorageUsage,
     },
 };
 
@@ -225,6 +225,19 @@ impl Client {
         }
         let request = self
             .request(Method::GET, url)
+            .timeout(self.request_timeout());
+        self.receive_json(request).await
+    }
+
+    /// Reports retained bytes for the Carbon and each Silicon it looks after.
+    /// Limits and remaining capacity are intentionally absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns an authentication error when the caller is not signed in.
+    pub async fn storage_usage(&self) -> Result<StorageUsage> {
+        let request = self
+            .request(Method::GET, self.api_url(&["usage", "storage"])?)
             .timeout(self.request_timeout());
         self.receive_json(request).await
     }

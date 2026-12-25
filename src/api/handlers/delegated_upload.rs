@@ -1,5 +1,7 @@
 //! Proof-authorized upload control and narrowly capability-authorized byte transfer.
 
+use std::sync::Arc;
+
 use axum::{
     Json,
     body::{Body, Bytes},
@@ -236,11 +238,19 @@ pub(crate) async fn transfer(
     let staged = upload::stage_body(body, state.temporary_directory.clone(), length)
         .await
         .map_err(extract::map_staging_error)?;
-    state
-        .delegated_uploads
-        .store(lease, staged.path(), staged.size(), *staged.sha256())
-        .await
-        .map(Json)
+    // The bytes are here: a caller or CDN that stops waiting must not fail the transfer.
+    // It finishes on its own and the app reads the outcome from the status route.
+    let uploads = Arc::clone(&state.delegated_uploads);
+    tokio::spawn(request_context::scope(scope.request_id, async move {
+        uploads
+            .store(lease, staged.path(), staged.size(), *staged.sha256())
+            .await
+    }))
+    .await
+    .map_err(|_| AppError::Internal {
+        category: "delegated_upload_task",
+    })?
+    .map(Json)
 }
 
 fn optional_header<'a>(

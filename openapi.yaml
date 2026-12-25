@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Silicon Briefcase API
-  version: 5.3.0
+  version: 5.4.0
   description: File storage for personal and work accounts, with organization administration, team sharing,
     previews, search, versioning and recovery. Interfaces use Briefcase-specific Accounts access tokens on the
     same endpoints as the website. Every bearer request is introspected for active access-token class, audience
@@ -1332,6 +1332,24 @@ paths:
         default:
           $ref: '#/components/responses/Error'
       x-operation-version: 1.0.0
+  /entries/{entry_id}/preview:
+    get:
+      tags:
+      - Entries
+      operationId: readEntryPreview
+      summary: Read the generated preview image for a file
+      description: Returns a private inline image generated for the current file version. The response remains available even when a format-specific renderer is unavailable.
+      parameters:
+      - $ref: '#/components/parameters/EntryId'
+      responses:
+        '200':
+          description: Private preview image
+          content:
+            image/svg+xml: {}
+            image/png: {}
+        default:
+          $ref: '#/components/responses/Error'
+      x-operation-version: 1.0.0
   /entries/{entry_id}/versions/{version_id}/restore:
     post:
       tags:
@@ -1386,6 +1404,23 @@ paths:
         default:
           $ref: '#/components/responses/Error'
       x-operation-version: 2.0.0
+  /usage/storage:
+    get:
+      tags:
+      - Storage
+      operationId: readStorageUsage
+      summary: Report used storage for the Carbon and its Silicons
+      description: Returns exact retained bytes only. The response groups Carbon-owned bytes and one tally per Silicon drive. It does not report limits, tiers, or remaining capacity.
+      responses:
+        '200':
+          description: Used storage by account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageUsage'
+        default:
+          $ref: '#/components/responses/Error'
+      x-operation-version: 1.0.0
   /bin:
     get:
       tags:
@@ -3345,6 +3380,32 @@ components:
                 type: string
                 format: date-time
                 description: The next midnight UTC, when the day's allowance returns
+    StorageUsage:
+      type: object
+      required: [used_bytes, carbon_used_bytes, silicons]
+      properties:
+        used_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+        carbon_used_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+        silicons:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActorStorageUsage'
+    ActorStorageUsage:
+      type: object
+      required: [actor, used_bytes]
+      properties:
+        actor:
+          $ref: '#/components/schemas/ActorRef'
+        used_bytes:
+          type: integer
+          format: int64
+          minimum: 0
     UsageMeasure:
       type: object
       required:
@@ -3457,6 +3518,12 @@ components:
           - 'null'
           format: uri
           description: Authenticated attachment URL for a file
+        preview_url:
+          type:
+          - string
+          - 'null'
+          format: uri
+          description: Authenticated generated preview-image URL for a file
         owner:
           oneOf:
           - type: 'null'

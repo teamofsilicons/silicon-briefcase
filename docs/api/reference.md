@@ -1,6 +1,6 @@
 # HTTP operation reference
 
-Generated from the current [OpenAPI contract](../../openapi.yaml). API namespace `/api/v1`, contract 5.3.0. [Authentication and conventions](README.md) apply. Schemas in OpenAPI are authoritative. For workflows and request examples, see [Build an interface](../interfaces.md).
+Generated from the current [OpenAPI contract](../../openapi.yaml). API namespace `/api/v1`, contract 5.4.0. [Authentication and conventions](README.md) apply. Schemas in OpenAPI are authoritative. For workflows and request examples, see [Build an interface](../interfaces.md).
 
 ## List this account’s organizations and available sharing targets
 
@@ -350,6 +350,21 @@ Briefcase relays the bytes itself, so the response is always bound to a current 
 | --- | --- |
 | 200 | Complete file bytes |
 | 206 | Requested byte range of the file |
+| default | Error |
+
+## Read the generated preview image for a file
+
+`GET /entries/{entry_id}/preview` · `readEntryPreview`
+
+Returns the private inline image generated for the current file version. Interfaces can use this URL for thumbnails or a document preview when a format-specific renderer is unavailable. The response is private and is not cacheable across accounts.
+
+| Parameter | Location | Required |
+| --- | --- | --- |
+| `entry_id` | path | yes |
+
+| Response | Meaning |
+| --- | --- |
+| 200 | SVG or PNG preview image |
 | default | Error |
 
 ## Download current file bytes as an attachment
@@ -709,6 +724,17 @@ Limits default to 100 GiB of uploads per UTC day and 1 PiB of storage, and eithe
 | Response | Meaning |
 | --- | --- |
 | 200 | Consumption and limits |
+| default | Error |
+
+## Report used storage for the Carbon and its Silicons
+
+`GET /usage/storage` · `readStorageUsage`
+
+Returns exact retained bytes only. `used_bytes` is the total across the signed-in Carbon and the Silicons it looks after. `carbon_used_bytes` is the Carbon-owned portion, and `silicons` contains one tally per Silicon drive. Limits, tiers and remaining capacity are not included.
+
+| Response | Meaning |
+| --- | --- |
+| 200 | Used storage grouped by owner |
 | default | Error |
 
 ## List a drive's recoverable entries, newest deletion first

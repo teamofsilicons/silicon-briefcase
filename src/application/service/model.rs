@@ -564,6 +564,15 @@ pub struct SearchResultView {
     pub snippets: Vec<String>,
 }
 
+/// Persisted preview bytes for a current file version.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EntryPreview {
+    /// Preview media type.
+    pub content_type: String,
+    /// Preview image bytes.
+    pub bytes: Vec<u8>,
+}
+
 /// Immutable file-version metadata.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileVersionView {

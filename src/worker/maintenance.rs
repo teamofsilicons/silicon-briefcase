@@ -15,8 +15,11 @@ pub(super) struct MaintenanceStats {
     pub(super) removed_search_documents: u64,
     pub(super) expired_idempotency_records: u64,
     pub(super) pruned_notifications: u64,
+    pub(super) reconciled_previews: u64,
+    pub(super) reconciled_actor_usage: u64,
 }
 
+#[allow(clippy::too_many_lines)]
 pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> {
     let mut transaction = pool.begin().await?;
 
@@ -27,7 +30,9 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
           WHERE entry.entry_type = 'file' \
             AND entry.deleted_at IS NULL \
          ON CONFLICT (org_id, entry_id) DO UPDATE \
-             SET filename = EXCLUDED.filename \
+             SET filename = EXCLUDED.filename, embedding = NULL, embedding_model = NULL, \
+                 embedding_version_id = NULL, embedding_status = 'pending', \
+                 embedding_error_code = NULL, embedding_updated_at = NULL \
            WHERE briefcase.search_documents.filename IS DISTINCT FROM EXCLUDED.filename",
     )
     .execute(&mut *transaction)
@@ -43,6 +48,34 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
                  AND entry.entry_id = document.entry_id \
                  AND entry.entry_type = 'file' \
                  AND entry.deleted_at IS NULL \
+          )",
+    )
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+
+    let reconciled_previews = sqlx::query(
+        "INSERT INTO briefcase.entry_previews (org_id, entry_id, version_id) \
+         SELECT entry.org_id, entry.entry_id, entry.current_version_id \
+           FROM briefcase.entries AS entry \
+          WHERE entry.entry_type = 'file' AND entry.deleted_at IS NULL \
+            AND entry.current_version_id IS NOT NULL \
+         ON CONFLICT (org_id, entry_id) DO UPDATE \
+             SET version_id = EXCLUDED.version_id, status = 'pending', \
+                 image_bytes = NULL, error_code = NULL, generated_at = NULL \
+           WHERE briefcase.entry_previews.version_id IS DISTINCT FROM EXCLUDED.version_id",
+    )
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+
+    let removed_previews = sqlx::query(
+        "DELETE FROM briefcase.entry_previews AS preview \
+          WHERE NOT EXISTS ( \
+              SELECT 1 FROM briefcase.entries AS entry \
+               WHERE entry.org_id = preview.org_id AND entry.entry_id = preview.entry_id \
+                 AND entry.entry_type = 'file' AND entry.deleted_at IS NULL \
+                 AND entry.current_version_id = preview.version_id \
           )",
     )
     .execute(&mut *transaction)
@@ -86,16 +119,84 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
     sqlx::query("UPDATE briefcase.api_contracts SET status='sunset',sunset_at=clock_timestamp() WHERE status='deprecated' AND GREATEST(deprecated_at,last_request_at) <= clock_timestamp()-interval '7 days'")
         .execute(&mut *transaction).await?;
     transaction.commit().await?;
+
+    // On its own: an upload locks its tally before its search document, so
+    // holding both here in the other order would deadlock with it.
+    let mut transaction = pool.begin().await?;
+    // The trigger cannot subtract files whose entry went first, so an account
+    // whose last file was purged would keep its old total.
+    sqlx::query(
+        "DELETE FROM briefcase.actor_storage_usage AS tally \
+          WHERE NOT EXISTS ( \
+              SELECT 1 FROM briefcase.entries AS entry \
+                JOIN briefcase.entry_versions AS version \
+                  ON version.org_id = entry.org_id AND version.entry_id = entry.entry_id \
+               WHERE entry.org_id = tally.org_id AND entry.owner_type = tally.actor_type \
+                 AND entry.owner_id = tally.actor_id \
+          )",
+    )
+    .execute(&mut *transaction)
+    .await?;
+
+    let reconciled_actor_usage = sqlx::query(
+        "INSERT INTO briefcase.actor_storage_usage (org_id, actor_type, actor_id, stored_bytes) \
+         SELECT version.org_id, entry.owner_type, entry.owner_id, SUM(version.size_bytes) \
+           FROM briefcase.entry_versions AS version \
+           JOIN briefcase.entries AS entry ON entry.org_id = version.org_id AND entry.entry_id = version.entry_id \
+          GROUP BY version.org_id, entry.owner_type, entry.owner_id \
+         ON CONFLICT (org_id, actor_type, actor_id) DO UPDATE SET stored_bytes = EXCLUDED.stored_bytes",
+    )
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+    transaction.commit().await?;
     Ok(MaintenanceStats {
         indexed_entries,
         removed_search_documents,
         expired_idempotency_records,
         pruned_notifications,
+        reconciled_previews: reconciled_previews.saturating_add(removed_previews),
+        reconciled_actor_usage,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn an_account_without_files_loses_its_storage_total() -> anyhow::Result<()> {
+        let Ok(url) = std::env::var("BRIEFCASE_TEST_DATABASE_URL") else {
+            return Ok(());
+        };
+        let pool = sqlx::PgPool::connect_with(
+            url.parse::<sqlx::postgres::PgConnectOptions>()?
+                .options([("search_path", "public")]),
+        )
+        .await?;
+        crate::infrastructure::postgres::migrate(&pool).await?;
+        let drive = uuid::Uuid::new_v4().to_string();
+        for statement in [
+            "INSERT INTO briefcase.organizations (org_id) VALUES ($1)",
+            "INSERT INTO briefcase.organization_members (org_id, actor_type, actor_id) VALUES ($1, 'carbon', $1)",
+            "INSERT INTO briefcase.actor_storage_usage (org_id, actor_type, actor_id, stored_bytes) VALUES ($1, 'carbon', $1, 30)",
+        ] {
+            sqlx::query(statement).bind(&drive).execute(&pool).await?;
+        }
+        super::run(&pool).await?;
+        let left: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM briefcase.actor_storage_usage WHERE org_id = $1",
+        )
+        .bind(&drive)
+        .fetch_one(&pool)
+        .await?;
+        sqlx::query("DELETE FROM briefcase.organizations WHERE org_id = $1")
+            .bind(&drive)
+            .execute(&pool)
+            .await?;
+        pool.close().await;
+        assert_eq!(left, 0);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn retirement_requires_seven_days_without_consumers() -> anyhow::Result<()> {
         let Ok(url) = std::env::var("BRIEFCASE_TEST_DATABASE_URL") else {

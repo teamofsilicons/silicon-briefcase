@@ -153,6 +153,14 @@ impl World {
             transaction.commit().await?;
         }
         postgres::migrate(&world.migrator).await?;
+        // The worker prepares a preview for every file as soon as it starts.
+        sqlx::query(
+            "INSERT INTO briefcase.entry_previews (org_id, entry_id, version_id) \
+             SELECT org_id, entry_id, current_version_id FROM briefcase.entries \
+              WHERE current_version_id IS NOT NULL",
+        )
+        .execute(&mut world.superuser().await?)
+        .await?;
         Ok(Some(world))
     }
 
@@ -224,7 +232,7 @@ async fn migrations_apply_to_an_empty_database_and_upgrade_origin_main() -> anyh
     let applied = empty
         .value("SELECT to_jsonb(count(*)) FROM _sqlx_migrations WHERE success")
         .await?;
-    assert_eq!(applied, json!(57));
+    assert_eq!(applied, json!(60));
     empty.drop().await?;
 
     let Some(upgraded) = World::create(true).await? else {
@@ -444,6 +452,17 @@ async fn link_identities_moves_the_organization_into_personal_drives() -> anyhow
             &json!(["Saq1", 1640, null, 5_000_000]),
             &json!(["Sct1", 30, null, null]),
             &json!(["tos", 0, null, 5_000_000]),
+        ]
+    );
+    // Each account's files are counted where they now are, and nowhere else.
+    assert_eq!(
+        rows(&snapshot, "actor_usage"),
+        vec![
+            &json!(["Bob1", "Bob1", 620]),
+            &json!(["Saq1", "Bob1", 100]),
+            &json!(["Saq1", "Saq1", 1500]),
+            &json!(["Saq1", "c:gone", 40]),
+            &json!(["Sct1", "Sct1", 30]),
         ]
     );
     let configs: Vec<Value> = rows(&snapshot, "configs")

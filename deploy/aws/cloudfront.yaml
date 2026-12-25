@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CloudFront in front of one Briefcase host name. It relays every request to the
+  host, which still authorizes each one; only the web app's public build files
+  are cached. One stack per name, so each can be moved and moved back alone.
+
+Parameters:
+  HostName:
+    Type: String
+    Description: Public name to serve, such as api.briefcase.teamofsilicons.com.
+  OriginDomain:
+    Type: String
+    Description: A name whose record points straight at the server. Never HostName itself, which would loop.
+  CertificateArn:
+    Type: String
+    Description: Issued us-east-1 ACM certificate that covers HostName.
+
+Resources:
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub Briefcase ${HostName}
+        Aliases: [!Ref HostName]
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_All
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CertificateArn
+          MinimumProtocolVersion: TLSv1.2_2021
+          SslSupportMethod: sni-only
+        Origins:
+          - Id: host
+            DomainName: !Ref OriginDomain
+            CustomOriginConfig:
+              OriginProtocolPolicy: match-viewer
+              OriginSSLProtocols: [TLSv1.2]
+              # An upload is answered only once it is stored; 120 is the most CloudFront waits.
+              OriginReadTimeout: 120
+              # Below Nginx's 65, so CloudFront never reuses a connection Nginx just closed.
+              OriginKeepaliveTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: host
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          # Managed-CachingDisabled. Private files: never swap this for a policy that caches.
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          # Managed-AllViewer: Authorization, cookies, Range and Host all reach the host.
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+        CacheBehaviors:
+          # Certbot renews the host's own certificate over plain HTTP.
+          - PathPattern: /.well-known/acme-challenge/*
+            TargetOriginId: host
+            ViewerProtocolPolicy: allow-all
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+          # Build files carry a content hash in their names. Cookies are not forwarded here,
+          # so no answer in this cache can belong to an account.
+          - PathPattern: /_next/static/*
+            TargetOriginId: host
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            OriginRequestPolicyId: bf0718e1-ba1e-49d1-88b1-f726733018ae
+
+Outputs:
+  DomainName:
+    Description: Point HostName's CNAME here.
+    Value: !GetAtt Distribution.DomainName

@@ -50,6 +50,9 @@ test("relayed: the allowlist, never Set-Cookie or framing, always private and no
     "cache-control": "private, no-store", "content-type": "application/json", etag: '"e"', location: "/v1/items/itm_1", "retry-after": "5", "x-content-type-options": "nosniff", "x-request-id": "r",
   });
   assert.equal(relayResponseHeaders(upstream, ["X-Total-Count", "set-cookie"]).get("x-total-count"), "3");
+  const part = relayResponseHeaders(new Headers({ "content-length": "9", "content-range": "bytes 0-8/39" }), []);
+  assert.equal(part.get("content-length"), "9", "an unencoded body keeps its length");
+  assert.equal(part.get("cache-control"), "private, no-store, no-transform", "a byte range is never compressed");
   assert.equal(relayResponseHeaders(upstream, ["set-cookie"]).get("set-cookie"), null);
 });
 

@@ -36,6 +36,42 @@ webhook routes retain their lower limits. Raw uploads disable Nginx request
 buffering so the proxy does not stage large bodies on its own disk. Their
 900-second upstream read/write timeouts match the API upload deadline.
 
+## CloudFront in front of the website and API
+
+`deploy/aws/cloudfront.yaml` puts CloudFront in front of one host name. People
+connect to a nearby edge, and AWS's own network carries the bytes to this host.
+It decides nothing: every request still reaches Nginx and is authorized here, and
+only `/_next/static/*` is cached. Use one stack per name, so each moves alone.
+
+1. Install `cloudfront-realip.conf` in `/etc/nginx/conf.d/` and
+   `network.sysctl.conf` as `/etc/sysctl.d/60-briefcase-network.conf`. Run
+   `nginx -t`, reload Nginx, then `sysctl --system`. Both are safe without
+   CloudFront. Refresh the address list from AWS's `ip-ranges.json`
+   (`CLOUDFRONT_ORIGIN_FACING`) when logs start showing CloudFront addresses.
+2. Create the stack. `OriginDomain` is a name that keeps pointing straight at
+   this host: `docs.briefcase.teamofsilicons.com`. Never `HostName`, which would loop,
+   and never move that name to CloudFront. `CertificateArn` is the us-east-1 certificate for
+   `*.briefcase.teamofsilicons.com`.
+
+   ```sh
+   aws cloudformation deploy --stack-name briefcase-cdn-api \
+     --template-file deploy/aws/cloudfront.yaml --parameter-overrides \
+     HostName=api.briefcase.teamofsilicons.com OriginDomain=docs.briefcase.teamofsilicons.com CertificateArn=ARN
+   ```
+
+3. Test it before any DNS change, with the real name and certificate:
+   `curl --connect-to HOST:443:DISTRIBUTION.cloudfront.net:443 https://HOST/...`.
+   Check sign-in, a byte range, a download and an upload over two minutes long.
+4. Move the name with `deploy/dns.sh --host HOST --value DISTRIBUTION.cloudfront.net`.
+   Read the dry run first: Namecheap replaces the whole zone. Then run
+   `certbot renew --dry-run` on this host.
+
+To move back, run `deploy/dns.sh --host HOST --type A --value ELASTIC_IP --apply`,
+and keep the stack until the old answers have expired.
+
+CloudFront waits 120 seconds for an answer once an upload has arrived. A file that
+takes longer to store gets a 504; its retry sends only the missing parts to S3.
+
 ## Browser temporary storage
 
 Create `/var/lib/silicon-briefcase/web-staging` owned by `65532:65532`, mode
@@ -79,6 +115,10 @@ Do not roll database migrations backward as an application rollback step.
 
 Briefcase records no telemetry: `install-accounts-runtime.sh` never copies
 `BRIEFCASE_TELEMETRY*` keys from the secret and names any it finds for removal.
+It keeps `BRIEFCASE_GEMINI_*` settings that exist only in the server's env files
+and removes every other setting the secret no longer has, naming both. When the
+API does not become ready or the worker keeps restarting, it puts the previous
+settings and units back.
 
 ## Documentation
 

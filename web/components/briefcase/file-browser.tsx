@@ -35,7 +35,19 @@ import { FileTile, kindOf } from "./file-kind";
 import styles from "./files.module.css";
 
 type Mode = "files" | "shared" | "recent" | "bin";
-type Transfer = { id: string; file: File; status: "uploading" | "done" | "failed"; error?: string; abort: AbortController; parent: string; drive: string; minutes: string };
+type Transfer = { id: string; file: File; status: "waiting" | "uploading" | "done" | "failed"; sent: number; error?: string; abort: AbortController; parent: string; drive: string; minutes: string };
+
+/** Small files sent at once, which hides the wait between them. A big file goes alone: sharing the line could take it past the time limit of one request. */
+const CONCURRENT_UPLOADS = 3;
+const uploadSlots = (item: Transfer) => item.file.size > 8 * 1024 * 1024 ? CONCURRENT_UPLOADS : 1;
+
+function uploadStatus(item: Transfer) {
+  if (item.status === "waiting") return "Waiting…";
+  if (item.status === "done") return "Uploaded";
+  if (item.status === "failed") return "Failed";
+  // The whole file has left; the service is still storing it.
+  return item.sent >= 1 ? "Saving…" : `Uploading… ${Math.floor(item.sent * 100)}%`;
+}
 
 /** One line under an entry's name: what it is, and what matters about it here. */
 function detailFor(entry: Entry, mode: Mode) {
@@ -72,6 +84,7 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [uploadMinutes, setUploadMinutes] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const uploads = useRef<{ waiting: Transfer[]; running: number }>({ waiting: [], running: 0 });
   const drives = useQuery({ queryKey: ["drives"], queryFn: () => api.get<{ items: Drive[] }>("/v1/drives"), initialData: initialDrives });
   const activeDrive = drives.data?.items.find(item => item.owner.uuid === drive || item.owner.id === drive || (!drive && item.relation === "own"));
   const currentFolder = useQuery({ queryKey: ["folder", drive, folder], queryFn: () => api.get<Entry>(`/v1/paths/${encodeURIComponent(drive || accountUuid)}/${folder.split("/").map(encodeURIComponent).join("/")}`), enabled: !!folder });
@@ -114,23 +127,45 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
       setNewFolder(false); setFolderName(""); await cache.invalidateQueries({ queryKey: ["files"] }); notify.success("Folder created");
     } catch (error) { setFailure(message(error)); } finally { setBusy(false); }
   }
+  function change(id: string, next: Partial<Transfer>) { setTransfers(previous => previous.map(t => t.id === id ? { ...t, ...next } : t)); }
   async function transfer(item: Transfer) {
     const body = new FormData(); body.set("file", item.file, item.file.name);
     if (item.parent) body.set("parent_id", item.parent); else if (item.drive) body.set("drive", item.drive);
     if (item.minutes) body.set("self_destruct_minutes", item.minutes);
-    setTransfers(previous => previous.map(t => t.id === item.id ? { ...t, status: "uploading", error: undefined, abort: item.abort } : t));
+    change(item.id, { status: "uploading" });
+    let percent = 0;
+    // Redraws the page once per percent, not on each of the browser's many events.
+    const onUploadProgress = (sent: number) => { if (Math.floor(sent * 100) !== percent) { percent = Math.floor(sent * 100); change(item.id, { sent }); } };
     try {
-      await api.post("/v1/uploads", undefined, { raw: body, signal: item.abort.signal, idempotencyKey: item.id });
-      setTransfers(previous => previous.map(t => t.id === item.id ? { ...t, status: "done" } : t));
-      await cache.invalidateQueries({ queryKey: ["files"] });
-    } catch (error) { setTransfers(previous => previous.map(t => t.id === item.id ? { ...t, status: "failed", error: message(error) } : t)); }
+      await api.post("/v1/uploads", undefined, { raw: body, signal: item.abort.signal, idempotencyKey: item.id, onUploadProgress });
+      change(item.id, { status: "done" });
+      void cache.invalidateQueries({ queryKey: ["files"] });
+    } catch (error) { change(item.id, { status: "failed", error: message(error) }); }
   }
+  /** Sends files a few at a time, across every drop and retry; each keeps its idempotency key. */
+  function enqueue(items: Transfer[]) {
+    const queue = uploads.current;
+    queue.waiting.push(...items);
+    const next = () => {
+      queue.waiting = queue.waiting.filter(item => !item.abort.signal.aborted);
+      while (queue.waiting.length && queue.running + uploadSlots(queue.waiting[0]!) <= CONCURRENT_UPLOADS) {
+        const item = queue.waiting.shift()!, slots = uploadSlots(item);
+        queue.running += slots;
+        void transfer(item).finally(() => { queue.running -= slots; next(); });
+      }
+    };
+    next();
+  }
+  function retry(item: Transfer) {
+    const again: Transfer = { ...item, status: "waiting", sent: 0, error: undefined, abort: new AbortController() };
+    change(item.id, again); enqueue([again]);
+  }
+  function dismiss(item: Transfer) { item.abort.abort(); setTransfers(previous => previous.filter(t => t.id !== item.id)); }
   function upload(files: FileList | File[]) {
     if (!canCreate) return;
-    const added = Array.from(files).map(file => ({ id: crypto.randomUUID(), file, status: "uploading" as const, abort: new AbortController(), parent: currentFolder.data?.id ?? activeDrive?.root_id ?? "", drive, minutes: uploadMinutes }));
+    const added = Array.from(files).map(file => ({ id: crypto.randomUUID(), file, status: "waiting" as const, sent: 0, abort: new AbortController(), parent: currentFolder.data?.id ?? activeDrive?.root_id ?? "", drive, minutes: uploadMinutes }));
     setTransfers(previous => [...previous, ...added]);
-    // Bound concurrent uploads while retaining a stable idempotency key for each retry.
-    void (async () => { for (const item of added) await transfer(item); })();
+    enqueue(added);
   }
   const sharers = (entry: Entry) => mode === "shared" && entry.shared_by?.length ? (
     <span className={styles.sharers}>{entry.shared_by.map(person => <PersonLabel key={person.uuid} person={{ ...person, id: person.id ?? person.uuid }} />)}</span>
@@ -186,11 +221,11 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
       {transfers.length > 0 ? <Section id="uploads" title="Uploads" count={transfers.length}>
         <span className="sr-only" aria-live="polite">{transfers.filter(item => item.status === "done").length} of {transfers.length} uploaded</span>
         {transfers.map(item => (
-          <Row key={item.id} lead={<Tile>{item.status === "done" ? <Check size={16} strokeWidth={2} /> : item.status === "failed" ? <X size={16} strokeWidth={2} /> : <LoaderCircle className="spin" size={16} strokeWidth={2} />}</Tile>} title={item.file.name} detail={<>{size(item.file.size)} · <span>{item.status === "done" ? "Uploaded" : item.status === "failed" ? "Failed" : "Uploading…"}</span></>} error={item.error}>
-            {item.status === "failed" ? <Button size="sm" variant="secondary" onClick={() => void transfer({ ...item, abort: new AbortController() })}>Retry</Button> : null}
+          <Row key={item.id} lead={<Tile>{item.status === "done" ? <Check size={16} strokeWidth={2} /> : item.status === "failed" ? <X size={16} strokeWidth={2} /> : <LoaderCircle className="spin" size={16} strokeWidth={2} />}</Tile>} title={item.file.name} detail={<>{size(item.file.size)} · <span>{uploadStatus(item)}</span></>} error={item.error}>
+            {item.status === "failed" ? <Button size="sm" variant="secondary" onClick={() => retry(item)}>Retry</Button> : null}
             {item.status === "uploading"
               ? <Button size="sm" variant="ghost" aria-label={`Cancel ${item.file.name}`} onClick={() => item.abort.abort()}><X size={16} strokeWidth={2} aria-hidden="true" /></Button>
-              : <Button size="sm" variant="ghost" aria-label={`Dismiss ${item.file.name}`} onClick={() => setTransfers(previous => previous.filter(t => t.id !== item.id))}><X size={16} strokeWidth={2} aria-hidden="true" /></Button>}
+              : <Button size="sm" variant="ghost" aria-label={`${item.status === "waiting" ? "Cancel" : "Dismiss"} ${item.file.name}`} onClick={() => dismiss(item)}><X size={16} strokeWidth={2} aria-hidden="true" /></Button>}
           </Row>
         ))}
       </Section> : null}

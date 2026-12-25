@@ -7,6 +7,7 @@ export type Entry = {
   updated_at: string | null; created_at: string | null; deleted_at: string | null; self_destruct_at: string | null;
   owner: { type: string; id: string } | null; origin_app_id: string | null; effective_access: string[];
   permanent_url: string; shared_by?: Account[];
+  preview_url?: string | null;
 };
 export type EntryPage = { items: Entry[]; next_cursor: string | null };
 export type SharedPage = { items: { entry: Entry; owner: Account; shared_by?: Account[] }[]; next_cursor: string | null };
@@ -15,6 +16,7 @@ export type LinkAccess = { enabled: boolean; effective: boolean; can_manage: boo
 export type Version = { id: string; size: number; content_type: string; created_at: string; created_by?: { id: string } };
 export type Activity = { id: string; action?: string; event?: string; kind?: string; actor?: { id: string }; occurred_at: string };
 export type Usage = { storage: { used_bytes: number; limit_bytes: number }; daily_uploads: { used_bytes: number; limit_bytes: number; resets_at: string } };
+export type StorageUsage = { used_bytes: number; carbon_used_bytes: number; silicons: { actor: { type: string; id: string }; used_bytes: number }[] };
 export type Notification = { id: string; kind: string; read: boolean; actor: { id: string } | null; subject: { entry_id: string; name: string; permanent_url: string } | null; created_at: string };
 export const size = (bytes: number | null | undefined) => {
   if (bytes == null) return "—";
@@ -24,6 +26,7 @@ export const size = (bytes: number | null | undefined) => {
 export const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
 export const entryUrl = (id: string, suffix = "") => `/v1/entries/${encodeURIComponent(id)}${suffix}`;
 export const contentUrl = (id: string, download = false) => `/api${entryUrl(id, download ? "/download" : "/content")}`;
+export const previewUrl = (id: string) => `/api${entryUrl(id, "/preview")}`;
 export const message = (error: unknown) => error instanceof ApiError ? [error.message, error.hint].filter(Boolean).join(" ") : error instanceof Error ? error.message : "The request could not be completed.";
 
 export function accessLabel(access: string[]) {

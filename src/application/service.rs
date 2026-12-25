@@ -12,6 +12,7 @@ mod notifications;
 mod permissions;
 mod repository;
 mod search;
+mod storage;
 mod usage;
 mod versions;
 

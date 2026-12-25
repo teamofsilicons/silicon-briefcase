@@ -37,6 +37,7 @@ pub(crate) struct AppState {
     pub(crate) mapper: ResponseMapper,
     pub(crate) temporary_directory: PathBuf,
     pub(crate) webhook_settings: WebhookSettings,
+    pub(crate) gemini: Option<Arc<crate::infrastructure::gemini::GeminiEmbeddingService>>,
 }
 
 impl AppState {

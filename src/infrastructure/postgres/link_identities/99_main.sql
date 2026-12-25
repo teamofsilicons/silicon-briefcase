@@ -62,6 +62,7 @@ BEGIN
     touched := legacy || ARRAY(
         SELECT DISTINCT ledger.org_id FROM briefcase.identity_link_ledger AS ledger
          WHERE ledger.run_id = this_run AND NOT (ledger.org_id = ANY (legacy)));
+    PERFORM pg_temp.link_actor_usage(touched);
     PERFORM pg_temp.link_verify(touched);
     -- Described while row security is still off, so every count is complete.
     run_report := pg_temp.link_report('applied', previous_run);

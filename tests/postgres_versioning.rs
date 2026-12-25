@@ -12,20 +12,34 @@
 //!   cargo test --test postgres_versioning
 //! ```
 
-use std::{num::NonZeroU32, path::PathBuf, time::Duration};
+use std::{
+    num::NonZeroU32,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
+use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use secrecy::SecretString;
 use sha2::{Digest, Sha256};
 use silicon_briefcase::{
     application::{
         content::{
-            ContentRepository, InitiateMultipartCommand, Prepared, SmallUploadCommand,
-            StagedContent,
+            ContentRepository, ContentService, InitiateMultipartCommand, Prepared,
+            SmallUploadCommand, StagedContent, UploadCommand,
         },
         context::ExecutionContext,
         idempotency::IdempotencyKey,
-        ports::{ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType, StoredObject},
+        ports::{
+            CopyObjectRequest, DownloadRangeRequest, ObjectChecksum, ObjectChecksumAlgorithm,
+            ObjectChecksumType, ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError,
+            OpenObject, OpenObjectRequest, StorageTarget, StorageValidation, StoredObject,
+            StoredPart, UploadPartRequest,
+        },
         service::{
             ListBinQuery, ListVersionsQuery, MetadataRepository, MutationMetadata, PageRequest,
         },
@@ -196,6 +210,225 @@ async fn publish_command(
         Prepared::Replay(entry_id) => entry_id,
     };
     Ok(published)
+}
+
+/// Stores nothing; records how one provider multipart session is driven.
+#[derive(Default)]
+struct PartStore {
+    running: AtomicUsize,
+    most_at_once: AtomicUsize,
+    aborts: AtomicUsize,
+    /// The part whose next transfer fails; zero for none.
+    failing_part: AtomicU32,
+    /// Whether the next assembly fails.
+    failing_completion: AtomicBool,
+    sent: tokio::sync::Mutex<Vec<u32>>,
+}
+
+#[async_trait]
+impl ObjectStore for PartStore {
+    async fn create_multipart(
+        &self,
+        _target: &StorageTarget,
+        _key: &ObjectKey,
+        _content_type: &str,
+    ) -> Result<String, ObjectStoreError> {
+        Ok("provider-session".to_owned())
+    }
+
+    async fn upload_part(
+        &self,
+        request: UploadPartRequest<'_>,
+    ) -> Result<String, ObjectStoreError> {
+        self.sent.lock().await.push(request.part_number);
+        let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most_at_once.fetch_max(running, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        self.running.fetch_sub(1, Ordering::SeqCst);
+        if self.failing_part.compare_exchange(
+            request.part_number,
+            0,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) == Ok(request.part_number)
+        {
+            return Err(ObjectStoreError::Unavailable);
+        }
+        Ok(format!("\"part-{}\"", request.part_number))
+    }
+
+    async fn complete_multipart(
+        &self,
+        _target: &StorageTarget,
+        key: &ObjectKey,
+        _provider_upload_id: &str,
+        parts: &[StoredPart],
+        expected_size: u64,
+    ) -> Result<StoredObject, ObjectStoreError> {
+        if self.failing_completion.swap(false, Ordering::SeqCst) {
+            return Err(ObjectStoreError::Unavailable);
+        }
+        let checksum = ObjectChecksum::new(
+            ObjectChecksumAlgorithm::Sha256,
+            ObjectChecksumType::Composite,
+            format!("{}-{}", STANDARD.encode([7; 32]), parts.len()),
+        )
+        .map_err(|_| ObjectStoreError::Conflict)?;
+        Ok(StoredObject {
+            key: key.clone(),
+            etag: Some("\"assembled\"".to_owned()),
+            provider_version_id: None,
+            size: expected_size,
+            checksum: Some(checksum),
+        })
+    }
+
+    async fn abort_multipart(
+        &self,
+        _target: &StorageTarget,
+        _key: &ObjectKey,
+        _provider_upload_id: &str,
+    ) -> Result<(), ObjectStoreError> {
+        self.aborts.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    async fn put_file(
+        &self,
+        _target: &StorageTarget,
+        _key: &ObjectKey,
+        _path: &Path,
+        _content_type: &str,
+        _size: u64,
+        _checksum_sha256: &[u8; 32],
+    ) -> Result<StoredObject, ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
+
+    async fn open_object(
+        &self,
+        _request: OpenObjectRequest<'_>,
+    ) -> Result<OpenObject, ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
+
+    async fn get_to_file(
+        &self,
+        _target: &StorageTarget,
+        _key: &ObjectKey,
+        _provider_version_id: Option<&str>,
+        _path: &Path,
+    ) -> Result<ObjectMetadata, ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
+
+    async fn get_range_to_file(
+        &self,
+        _request: DownloadRangeRequest<'_>,
+    ) -> Result<(), ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
+
+    async fn head(
+        &self,
+        _target: &StorageTarget,
+        _key: &ObjectKey,
+        _provider_version_id: Option<&str>,
+    ) -> Result<ObjectMetadata, ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
+
+    async fn copy(
+        &self,
+        _request: CopyObjectRequest<'_>,
+    ) -> Result<StoredObject, ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
+
+    async fn delete(
+        &self,
+        _target: &StorageTarget,
+        _key: &ObjectKey,
+        _provider_version_id: Option<&str>,
+    ) -> Result<(), ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
+
+    async fn validate_configuration(
+        &self,
+        _target: &StorageTarget,
+        _expected_account_id: &str,
+    ) -> Result<StorageValidation, ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
+}
+
+#[tokio::test]
+async fn a_large_upload_sends_parts_together_and_its_retries_resume_then_replay()
+-> anyhow::Result<()> {
+    let Ok(url) = std::env::var("BRIEFCASE_TEST_DATABASE_URL") else {
+        eprintln!("skipping: BRIEFCASE_TEST_DATABASE_URL is not set");
+        return Ok(());
+    };
+    let pool = postgres::connect(&database_settings(url), "briefcase-tests").await?;
+    postgres::migrate(&pool).await?;
+    let metadata = PostgresRepository::new(pool.clone());
+    let organization = drive_key();
+    let context = execution_context(&organization)?;
+    let parent = private_root(&metadata, &context).await?;
+    let store = Arc::new(PartStore::default());
+    let service = ContentService::new(
+        Arc::new(PostgresContentRepository::new(metadata, storage_settings())),
+        Arc::clone(&store),
+        std::env::temp_dir(),
+    );
+    let size = SINGLE_UPLOAD_MAX_BYTES + 1;
+    let staged = tempfile::NamedTempFile::new()?;
+    staged.as_file().set_len(size)?;
+    let command = UploadCommand {
+        parent_id: parent,
+        name: EntryName::new(FILE_NAME)?,
+        content_type: "video/mp4".to_owned(),
+        idempotency_key: IdempotencyKey::new("large-upload".to_owned())?,
+        request_hash: [9; 32],
+        self_destruct: None,
+    };
+    let payload = StagedContent {
+        path: staged.path(),
+        offset: 0,
+        size,
+        sha256: [9; 32],
+    };
+
+    store.failing_part.store(3, Ordering::SeqCst);
+    assert!(service.upload(&context, &command, payload).await.is_err());
+    store.failing_completion.store(true, Ordering::SeqCst);
+    assert!(service.upload(&context, &command, payload).await.is_err());
+    let sent = store.sent.lock().await.clone();
+    let times = |part| sent.iter().filter(|sent| **sent == part).count();
+    assert_eq!(
+        [times(1), times(2), times(3)],
+        [1, 1, 2],
+        "a retry sends only missing parts"
+    );
+    let entry = service.upload(&context, &command, payload).await?;
+    assert_eq!(service.upload(&context, &command, payload).await?, entry);
+    assert_eq!(
+        *store.sent.lock().await,
+        sent,
+        "finishing and replaying send nothing"
+    );
+
+    assert!((2..=4).contains(&store.most_at_once.load(Ordering::SeqCst)));
+    assert_eq!(
+        store.aborts.load(Ordering::SeqCst),
+        0,
+        "a failed part must leave the session usable for the retry"
+    );
+    let size = i64::try_from(size)?;
+    assert_eq!(usage(&pool, &organization).await?, (size, size));
+    pool.close().await;
+    Ok(())
 }
 
 #[tokio::test]

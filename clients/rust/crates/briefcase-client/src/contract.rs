@@ -16,7 +16,7 @@ use crate::error::{IncompatibleContract, OperationMismatch};
 pub const API_VERSION: &str = "v1";
 
 /// Version of the published contract document this build was written against.
-pub const CONTRACT_VERSION: &str = "5.3.0";
+pub const CONTRACT_VERSION: &str = "5.4.0";
 
 /// One operation and the revision this build was written against.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,7 +49,7 @@ const fn operation(
 ///
 /// Mirrors the service catalogue (contract 5.3.0).
 /// Briefcase records no telemetry.
-pub const OPERATIONS: [OperationRevision; 71] = [
+pub const OPERATIONS: [OperationRevision; 73] = [
     operation(
         "listShareReview",
         "1.0.0",
@@ -262,6 +262,13 @@ pub const OPERATIONS: [OperationRevision; 71] = [
         "/entries/{entry_id}/versions/{version_id}/restore",
     ),
     operation("readOrganizationUsage", "2.0.0", "GET", "/usage"),
+    operation(
+        "readEntryPreview",
+        "1.0.0",
+        "GET",
+        "/entries/{entry_id}/preview",
+    ),
+    operation("readStorageUsage", "1.0.0", "GET", "/usage/storage"),
     operation("listBin", "1.1.0", "GET", "/bin"),
     operation("restoreEntry", "1.0.0", "POST", "/bin/{entry_id}/restore"),
     operation(
