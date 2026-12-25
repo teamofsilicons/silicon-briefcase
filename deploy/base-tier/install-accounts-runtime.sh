@@ -20,12 +20,22 @@ rollback() {
   set +e
   rm -f /etc/silicon-briefcase/accounts/secret.json
   cp -a "$backup/config/." /etc/silicon-briefcase/accounts/
+  previous=()
   for unit in "${units[@]}"; do
-    if [ -f "$backup/$unit.service" ]; then cp -p "$backup/$unit.service" /etc/systemd/system/; fi
+    if [ -f "$backup/$unit.service" ]; then
+      cp -p "$backup/$unit.service" /etc/systemd/system/
+      previous+=("$unit")
+    else
+      systemctl disable --now "$unit"
+    fi
   done
   systemctl daemon-reload
-  systemctl restart "${units[@]}"
-  echo "Accounts runtime release failed; the previous settings and units are back. Backup: $backup" >&2
+  if [ ${#previous[@]} -gt 0 ]; then
+    systemctl restart "${previous[@]}"
+    echo "Accounts runtime release failed; the previous settings and units are back. Backup: $backup" >&2
+  else
+    echo 'Accounts runtime release failed; there was no previous release, so its units are stopped.' >&2
+  fi
   exit 1
 }
 trap rollback ERR
@@ -52,10 +62,13 @@ worker.pop('BRIEFCASE_DATABASE_URL',None);worker['BRIEFCASE_DATABASE_MAX_CONNECT
 api={k:v for k,v in values.items() if not k.startswith('BRIEFCASE_WORKER_')}
 for name,settings in [('api',api),('worker',worker)]:
  p=base/(name+'.env')
- # A setting only this server has is kept: dropping it silently turned features off.
+ # The Gemini settings were only ever set on the server, so they are kept. Any other
+ # setting missing from the secret goes: removing a key there is how it is revoked.
  live=dict(line.split('=',1) for line in p.read_text().splitlines() if '=' in line) if p.exists() else {}
- kept={k:v for k,v in live.items() if k not in values and k not in settings and not k.startswith('BRIEFCASE_TELEMETRY')}
- if kept:print(f'Kept {name} settings missing from the secret (add them there, or delete them from {p}): '+', '.join(sorted(kept)))
+ missing={k:v for k,v in live.items() if k not in values and k not in settings}
+ kept={k:v for k,v in missing.items() if k.startswith('BRIEFCASE_GEMINI_')}
+ if kept:print(f'Kept {name} settings missing from the secret (add them there): '+', '.join(sorted(kept)))
+ if len(missing)>len(kept):print(f'Removed {name} settings missing from the secret: '+', '.join(sorted(set(missing)-set(kept))))
  settings.update(kept)
  if any(any(c in str(v) for c in '\r\n\0') for v in settings.values()):raise SystemExit('Invalid env value')
  p.write_text(''.join(k+'='+str(v)+'\n' for k,v in sorted(settings.items())));p.chmod(0o600)
@@ -87,8 +100,15 @@ done
 systemctl daemon-reload
 systemctl enable "${units[@]}"
 systemctl restart "${units[@]}"
+# The worker has no health address: a broken one exits and systemd restarts it.
+# shortcut: a worker that takes over 10 seconds to fail is missed, give it a health address if that happens.
+worker_steady() {
+  sleep 10
+  systemctl is-active --quiet "${units[1]}" && [ "$(systemctl show --property NRestarts --value "${units[1]}")" = 0 ]
+}
 for attempt in {1..30}; do
   if curl --fail --silent --output /dev/null http://127.0.0.1:8180/readyz; then
+    worker_steady || break
     echo "Accounts API ready privately on 8180; legacy services and public ingress unchanged. Backup: $backup"
     exit 0
   fi

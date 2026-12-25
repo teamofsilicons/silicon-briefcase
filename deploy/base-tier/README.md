@@ -115,9 +115,10 @@ Do not roll database migrations backward as an application rollback step.
 
 Briefcase records no telemetry: `install-accounts-runtime.sh` never copies
 `BRIEFCASE_TELEMETRY*` keys from the secret and names any it finds for removal.
-It keeps settings that exist only in the server's env files, names them so they
-can be added to the secret, and puts the previous settings and units back when
-the new release does not become ready.
+It keeps `BRIEFCASE_GEMINI_*` settings that exist only in the server's env files
+and removes every other setting the secret no longer has, naming both. When the
+API does not become ready or the worker keeps restarting, it puts the previous
+settings and units back.
 
 ## Documentation
 
