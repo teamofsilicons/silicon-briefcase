@@ -33,6 +33,19 @@ later. The containers are stopped and disabled, never deleted.
   `api.extra.env`, `worker.extra.env` or `accounts-web.extra.env` beside them, one
   `KEY=value` a line; they win over the first file. Every release turns both into the
   `*.systemd.env` file the service reads, so run the same release again after a change.
+  The live host has these, none of them secret:
+
+  ```sh
+  # accounts/api.extra.env
+  BRIEFCASE_FILES_URL=https://d2o00dsgh91dpx.cloudfront.net
+  BRIEFCASE_S3_ACCELERATE=true
+  BRIEFCASE_DATABASE_MAX_CONNECTIONS=10
+  # accounts/worker.extra.env
+  BRIEFCASE_RENDER_FUNCTION=silicon-briefcase-production-render
+  BRIEFCASE_DATABASE_MAX_CONNECTIONS=4
+  # accounts-web.extra.env, one line: the files CDN and both upload addresses of the bucket
+  TRANSFER_ORIGINS=https://d2o00dsgh91dpx.cloudfront.net,https://silicon-briefcase-production-234951665042-us-east-1.s3-accelerate.amazonaws.com,https://silicon-briefcase-production-234951665042-us-east-1.s3.us-east-1.amazonaws.com
+  ```
 - **Logs:** `journalctl -u briefcase-api`, `-u briefcase-worker` or `-u briefcase-web`.
 - **On disk:** the last three releases in `/opt/silicon-briefcase/releases`; the links
   `current-*` and `previous-*` beside it say what runs and what ran before.
@@ -56,7 +69,8 @@ deploy the Briefcase API/worker, web, and matching CLI/client. Follow the concre
 migration history; removing IAM authentication does not authorize deleting files.
 
 The following host notes describe the historical runtime. Do not install its
-`backend.nginx.conf` or `browser.nginx.conf` over the Accounts ingress.
+`backend.nginx.conf` or `browser.nginx.conf` over the Accounts ingress. The host still
+has `backend.nginx.conf`, for the old backend address only: it answers 410.
 
 ## Ingress and uploads
 
