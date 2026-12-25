@@ -342,6 +342,9 @@ async fn me_verifies_access_tokens_and_records_the_account() -> anyhow::Result<(
         ),
         (json!({"exp": 1_000_000_000_i64}), "token_expired"),
         (json!({"kind": null}), "token_missing_kind"),
+        // An OIDC id_token is signed with the same key but has neither of these.
+        (json!({"fid": null}), "token_missing_claim"),
+        (json!({"mid": null}), "token_missing_claim"),
         (json!({"sub": "not a uuid"}), "token_invalid_subject"),
     ] {
         let mut claims = f.issuer.claims(&ada, "carbon", &ada_id, 0, 1_800);
