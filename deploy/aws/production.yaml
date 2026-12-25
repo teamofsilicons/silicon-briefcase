@@ -739,10 +739,9 @@ Resources:
       LaunchTemplate:
         LaunchTemplateId: !Ref LaunchTemplate
         Version: !GetAtt LaunchTemplate.LatestVersionNumber
-      TargetGroupARNs:
-        - !If [SharedLoadBalancer, !Ref ApiTargetGroup, !Ref "AWS::NoValue"]
-        - !If [DedicatedLoadBalancer, !Ref DedicatedTargetGroupArn, !Ref "AWS::NoValue"]
-      HealthCheckType: ELB
+      # Nginx on the host takes the traffic directly; no load balancer is in front of it.
+      TargetGroupARNs: []
+      HealthCheckType: EC2
       HealthCheckGracePeriod: 1200
       NewInstancesProtectedFromScaleIn: false
       Tags:

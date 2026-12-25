@@ -1,8 +1,5 @@
 name: Verify existing native Apps archives
 on:
-  push:
-    branches: [release/accounts-apps-20261010]
-    paths: [.github/workflows/native-proof.yml, scripts/verify_native_apps_release.py]
   workflow_dispatch:
 permissions:
   contents: read
