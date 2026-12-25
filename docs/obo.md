@@ -21,8 +21,8 @@ are wire names from the IAM contract, kept verbatim throughout this guide.
 Briefcase supports the following proof-authorized operations. Discover the
 audience's registered endpoints with
 `GET {iam}/api/v1/obo-access/applications/tos>briefcase/endpoints`
-(URL-encode the `>`). Register the fixed paths below before issuing proofs;
-registration is separate in production and each imported IAM test Application.
+(URL-encode the `>`). Configure the fixed paths below in Honeycomb before issuing proofs. IAM consumes
+the accepted configuration at runtime; test imports pin their own accepted configuration.
 
 | Endpoint ID | Method and registered path | Metadata schema |
 | --- | --- | --- |
@@ -58,22 +58,23 @@ before sending either production or sandbox operations.
 
 You need all five of these. Briefcase fails closed on any of them.
 
-1. **Your Application is registered in IAM, in the same Team as Briefcase.**
-   OBO never crosses a Team. IAM derives the Team from the two Applications and
-   refuses to accept one from you.
+1. **Your Application is configured in Honeycomb and registered with IAM.**
+   Its owning organization may differ from Briefcase's or the selected workspace.
 2. **A subject token: the member's IAM access token, issued to *your*
-   Application** (`oat_…`). A token issued to some other Application is refused.
-3. **`obo.issue` on that subject token.** Without it the exchange answers
-   `403 obo_subject_token_forbidden`.
-4. **`self.membership.read` and `self.identity.read` disclosure**, in both the subject token
-   and Briefcase's currently approved scopes. Briefcase requires the delegated
-   authorization snapshot and answers `403` when role or membership disclosure
-   is missing. Never infer authority from an undisclosed (`null`) field.
+   Application** (`oat_…`). Tokens issued to another Application are refused.
+3. **The effective external scope for the selected Briefcase endpoint**, such as
+   `briefcase.uploads.reserve` on `tos>briefcase`, approved and consented through
+   Honeycomb/IAM. The obsolete `obo.issue` scope is not required.
+4. **`self.membership.read`, `self.identity.read`, and `self.tags.read` disclosure**
+   in the subject token and Briefcase's approved scopes. Missing or null disclosure
+   cannot become an empty role or tag list.
 5. **Your Application's own secret**, used only for HTTP Basic and the HMAC on
    the IAM exchange. It is never sent to Briefcase.
 
-The member must be an active member of your Application's Team at verification
-time. Ending a session does not by itself extend or revoke IAM authority.
+Select the resource's owning organization explicitly in the IAM exchange (`org_id`)
+when the subject has multiple memberships. IAM requires a current active membership
+and a selected organization grant; the caller's owning organization does not choose
+the file workspace. Ending a session does not by itself extend or revoke IAM authority.
 
 ## JSON controls and recoverable uploads
 
@@ -253,7 +254,7 @@ originating-app metadata is attribution rather than a separate ownership rule.
 
 Register `briefcase.invitations.create` at `POST /api/v1/obo/invitations` and
 `briefcase.link_access.update` at `POST /api/v1/obo/link-access` as **critical**
-IAM endpoints. They require user approval. Both use empty endpoint metadata;
+endpoints in Honeycomb. IAM enforces their user approval at runtime. Both use empty endpoint metadata;
 the entire operation is bound into the exact JSON body SHA-256.
 
 ```json
@@ -287,8 +288,8 @@ Every error is `{"error": {"code": …, "message": …, "request_id": …}}`.
 | `429` / `507` | — | Rate limited, or the Team's storage allowance is exhausted. |
 | `503` | — | IAM or a dependency is unavailable. This is *not* a refused proof; that is `401`. |
 
-At the IAM exchange, expect `403` (Team mismatch, inactive membership, missing
-`obo.issue`), `404` (unknown `endpoint_id` or audience), `409` (proof consumed,
+At the IAM exchange, expect `403` (ungranted organization, inactive membership,
+missing effective external endpoint scope or disclosure), `404` (unknown `endpoint_id` or audience), `409` (proof consumed,
 or an idempotency key reused with different input), `410 proof_expired` (more
 than 60 seconds elapsed), and `422` (metadata does not satisfy the schema).
 
@@ -303,8 +304,8 @@ X-Briefcase-App-Secret: <ask_ test Application secret>
 ```
 
 The test app secret does not replace the proof, and a proof from the wrong plane cannot
-fall back to production. Register the endpoint in the paired IAM test plane
-before testing. Full setup is in the
+fall back to production. Import the accepted endpoint configuration through
+Honeycomb before testing. Full setup is in the
 [testing-environment guide](testing-environments.md).
 
 ## One-shot Rust call
@@ -343,8 +344,8 @@ never `--proof` in a shared shell, where the process list would expose them.
 
 ## One-shot checklist
 
-- [ ] Same Team as Briefcase; subject token issued to your Application.
-- [ ] `obo.issue`, `self.membership.read`, `self.identity.read` present.
+- [ ] Subject token issued to your Application; resource organization selected and granted.
+- [ ] Effective external endpoint scope and identity, membership and tag disclosure present.
 - [ ] Digest taken over the exact bytes you will send.
 - [ ] `/api/v1/obo/files` bound as the path, with its `/api/v1` prefix.
 - [ ] Destination bound as metadata, not as a header or query parameter.

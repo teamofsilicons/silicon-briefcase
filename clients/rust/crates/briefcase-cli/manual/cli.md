@@ -6,7 +6,7 @@ lacks — and what it adds is remembering which deployment you meant, printing
 answers you can read, and giving a script an exit code it can branch on.
 
 ```bash
-cargo install briefcase-cli      # installs the `briefcase` binary
+honeycomb install 'tos>briefcase'  # installs the native `briefcase` binary
 briefcase --help                 # every command, every option
 briefcase ls --help              # one command in detail
 ```
@@ -140,8 +140,7 @@ without a home directory, saved profile, network connection, or login.
 `iam --json` reads the selected deployment's public IAM configuration without
 sending a member access token. It returns `app_id`, `test_environment_id`, and
 `iam_environment_id`. Use the `app_id` when requesting the single-use SLT from
-IAM in production. In testing, supply either an IAM-issued test SLT or a Carbon/Silicon ID. Production returns null for both environment IDs. No app secret or
-app secret is printed. URL/profile overrides apply as usual.
+IAM in production. In testing, supply either an IAM-issued test SLT or a Carbon/Silicon ID. Production returns null for both environment IDs. No app secret is printed. URL/profile overrides apply as usual.
 
 `login status --json` checks the session with IAM and returns one JSON object:
 
@@ -185,26 +184,36 @@ durable multipart path above that threshold; callers do not need a delegated
 upload flow for ordinary member uploads.
 Each paired testing environment is isolated from production IAM, limited to
 2 GiB of aggregate content and at most 10 active environments per deployment;
-deleted environments remain recoverable for two days. A Briefcase test bearer
+Honeycomb controls shared recovery and expiry policy. A Briefcase test bearer
 and its IAM testing app secret are both required for test-plane requests.
 
 ## Testing environments
 
-Create IAM and Briefcase together: `briefcase env create integration`.
-The result is stored as a UUID-to-IAM-test-app-secret mapping. Use
-`briefcase --test <environment-id> login <test-actor-id>` and then the same file
-commands with `--test`. In testing the SLT can be an IAM-issued test login code or the existing Carbon or Silicon ID
-(e.g. `alice` or `worker:tos`); omit the argument to enter that ID at the prompt.
-Alternatively, set `BRIEFCASE_APP_SECRET` or pass
-`--app-secret`; the CLI resolves the environment and keeps its login separate.
-The testing footer is always printed to stderr, including on errors.
+Manage shared environments through the official Honeycomb CLI and its own login:
 
-Use `env list`, `env show`, `env key`, `env edit`, `env clean`, `env delete`, and
-`env restore` to manage the local Briefcase plane. Rotate credentials in IAM
-and run `env pair-iam` with the replacement pairing. There is no independent
-Briefcase key rotation. IAM test actors retain their real role/tag permissions.
-See [Testing environments](../testing-environments.md) for provisioning,
-lifecycle, storage isolation, and exact HTTP/Rust equivalents.
+```bash
+briefcase env manage create tos integration
+briefcase env manage list
+briefcase env manage import <environment-id> 'tos>briefcase' --revision <current-revision>
+briefcase env manage action <environment-id> clean --revision <current-revision>
+```
+
+Arguments after `env manage` follow `honeycomb environments`. Install and sign in to
+Honeycomb first. Management uses its own authorization and retry state; omit Briefcase
+`--test`, bearer tokens and app secrets for these commands. Legacy direct lifecycle
+commands explain how to recover through Honeycomb. `env current` remains available
+for the currently selected Briefcase test plane.
+
+Enter an imported environment using `BRIEFCASE_APP_SECRET` or `--app-secret`, then
+`briefcase login <test-slt-or-actor-id>`. The CLI saves the UUID-to-app-secret mapping;
+subsequent `briefcase --test <environment-id> login <test-actor-id>` and normal file
+commands reuse that selection. IAM-issued test SLTs and existing Carbon/Silicon IDs
+(such as `alice` or `worker:tos`) are accepted only in testing. The actor's real
+role/tag permissions still apply. Production and testing sessions stay separate.
+The testing footer always prints to stderr, including on errors.
+
+See [Testing environments](../testing-environments.md) for lifecycle ownership,
+storage isolation, browser entry and HTTP/Rust examples.
 
 ## Addressing entries
 
@@ -484,17 +493,21 @@ where the mismatch is known and accepted.
 
 ## Background service and automatic updates
 
-Install the CLI and its login service in one step on macOS or Linux:
+Install the native CLI on Linux, macOS or Windows:
 
 ```sh
-curl -fsSL https://docs.briefcase.teamofsilicons.com/install.sh | sh
+honeycomb install 'tos>briefcase'
 ```
 
-The installer sets up Rust when needed, installs the CLI, and starts the current
-user's launchd or systemd service. Authentication is separate: obtain an SLT
-from IAM, then run `briefcase login <slt>`. Linux needs a working user systemd
-session. For a headless machine that must run after logout, its administrator
-can enable user lingering, or run `briefcase daemon run` under a supervisor.
+Honeycomb installs the binary and manages version selection and replacement; it
+does not require Rust or automatically install Briefcase's optional daemon. Update
+with `honeycomb update 'tos>briefcase'`. Packaged binaries use the `honeycomb-managed`
+feature: their automatic Cargo updater is disabled, and `briefcase system update`
+directs you to Honeycomb. Authentication is separate: obtain an IAM SLT, then run
+`briefcase login <slt>`.
+
+The optional daemon supports macOS launchd and Linux user systemd. A headless host
+can run `briefcase daemon run` under a supervisor. Install it explicitly when needed:
 
 ```bash
 briefcase daemon install   # install and start the login service
@@ -515,7 +528,8 @@ Briefcase uses a pulled notification inbox, so this daemon does not open a
 WebSocket or deliver outgoing webhooks. Incoming IAM webhooks remain a backend
 integration.
 
-The daemon checks registered homes' update policies every minute and performs
+For direct Cargo installations built without `honeycomb-managed`, the daemon
+checks registered homes' update policies every minute and performs
 at most one registry attempt per hour for the shared installation. It checks even when no CLI
 commands run. A newer stable release is installed with Cargo; the next CLI
 invocation uses it. Failed attempts are throttled too. Updates share an
@@ -529,13 +543,13 @@ briefcase config unset auto-update    # restore default-on behavior
 briefcase system update              # explicit check, ignoring the throttle
 ```
 
-The binary installation is shared. If multiple homes register, an enabled home
+For these direct Cargo installations, the binary is shared. If multiple homes register, an enabled home
 can update that shared binary; opt out in every registered home to disable all
 automatic installation. `BRIEFCASE_AUTO_UPDATE=off` disables maintenance for a
 foreground daemon started with that environment. Changing an environment
 variable on a separate CLI invocation does not change the running service.
 
-The package schedules separate, best-effort hourly maintenance in the
+The Rust package can schedule separate, best-effort hourly maintenance in the
 background after an ordinary operation completes. Download streams defer it
 until EOF, failure, or abandonment. Clients targeting the same Cargo manifest
 share the in-process throttle. Neither updater replaces code already loaded

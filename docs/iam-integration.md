@@ -79,7 +79,7 @@ caused the original live IAM delay.
 | Webhook signing secret and key version | Verify IAM's exact signed body | IAM and Briefcase backend secret stores |
 | Test Application secret | Fresh credential for the imported Application in one IAM test plane | Encrypted Briefcase pairing; never substitute production secret |
 | IAM test root | Select outbound IAM test plane and match signed test webhooks | Encrypted pairing |
-| Briefcase test selector | The paired IAM test Application secret; selects the sandbox and key-authorized self-service | Authorized operator/client secret storage |
+| Briefcase test selector | The paired IAM test Application secret; selects the sandbox; does not grant lifecycle administration | Authorized operator/client secret storage |
 
 Do not log credentials, persist raw webhook envelopes, copy secrets into docs,
 or place them in build context. The provisioned production secret is named
@@ -166,7 +166,8 @@ delivered, or successfully replayed a webhook.
 
 The caller-facing companion to this section is the [OBO guide](obo.md).
 
-Register these fixed paths in the Briefcase Application's IAM endpoint catalog.
+Configure these fixed paths in the Briefcase Application through Honeycomb.
+IAM uses the accepted endpoint catalog for proof issuance and verification.
 Every operation uses `POST`; endpoint IDs must not be repointed to other paths.
 
 | Endpoint ID | Registered path | IAM metadata schema |
@@ -184,7 +185,9 @@ Every operation uses `POST`; endpoint IDs must not be repointed to other paths.
 The one-shot file endpoint keeps its raw-byte body and metadata contract.
 The other operations put all inputs in exact JSON body bytes, including range,
 disposition, pagination and logical mutation UUIDs. The issuer and audience
-must meet IAM's same-organization and authorization rules. Proofs bind exact
+must meet IAM's current membership, selected organization grant and effective
+external endpoint-scope rules. Application ownership may cross organizations;
+select the resource's owning organization explicitly when issuing the proof. Proofs bind exact
 body bytes by SHA-256, method, endpoint, audience, actor, and environment; they
 are single-use and must not be blindly retried. Keep the same logical mutation
 UUID when recovering an uncertain JSON mutation, but obtain a fresh proof.
@@ -196,10 +199,11 @@ proof separately authorizes publication. See [delegated uploads](api/delegated-u
 
 Webhook approval and OBO catalog registration are separate operations.
 Confirm the Briefcase Application's required scope disclosure (`profile`,
-`self.organizations.read`, `self.identity.read`, `self.membership.read`) and catalog registration
-before making OBO calls. The issuing member's Application token needs
-`obo.issue`; `self.identity.read` and `self.membership.read` must also be present in both
-that token and the recipient's approved scopes. The [API](obo.md#choose-an-operation)
+`self.organizations.read`, `self.identity.read`, `self.membership.read`, `self.tags.read`)
+and accepted catalog configuration before making OBO calls. The issuing member's
+Application token needs the effective external scope for the selected endpoint
+on `tos>briefcase`; `obo.issue` is obsolete. Identity, membership and tag disclosure
+must be present in both that token and the recipient's approved scopes. The [API](obo.md#choose-an-operation)
 documents the exact request bodies and recovery behavior. Proofs remain
 dependent on current initiator authorization; storing a verified snapshot does
 not create permission for later requests.
@@ -219,11 +223,12 @@ contact for invitation mail. IAM does not reveal other members' emails; see
 
 Register `briefcase.invitations.create` (`POST /api/v1/obo/invitations`) and
 `briefcase.link_access.update` (`POST /api/v1/obo/link-access`) as critical,
-user-approved endpoints with empty metadata schemas. All other existing file
+user-approved endpoints in Honeycomb with empty metadata schemas. All other existing file
 CRUD endpoints remain noncritical. Every OBO path stays inside the calling
 app's namespace and the represented actor's permissions. See [OBO](obo.md).
 
-Testing callers now pass only the paired IAM test app secret. The backend
-retains the IAM environment key needed by the SDK's `application.testing-context`
-verification. Production and testing Application credentials are never
-interchangeable. Rotate in IAM and replace the Briefcase pairing together.
+Testing callers pass the imported IAM test app secret. Briefcase validates it
+through the official SDK and discovers its environment without manual pairing.
+Honeycomb owns creation, imports, root-key rotation and lifecycle; IAM remains
+the runtime identity authority. Production and testing credentials are never
+interchangeable. See [participant integration](honeycomb-integration.md).

@@ -343,7 +343,7 @@ For versioning we have Contract Governance/API/service contract lifecycle manage
 
 # How other apps would use Briefcase
 
-Refer to how OBO access works on [https://docs.iam.teamofsilicons.com/api/obo/], we will need to expose a list of requests that the other applications should be able to perform on us. We will expose the endpoints to:
+For other apps to use Briefcase, we would configure our OBO endpoints in Honeycomb. Briefcase would still verify the proof with IAM and check what the user can access before performing the action. We will expose the endpoints to:
 1) Create a new file for that user in the private folder - non critical endpoint
 2) Create a new file in public folder for that user - non critical endpoint
 3) Read/Update/Delete the file of that user in the specific app directory - non critical endpoint. This only let's the app perform actions inside the specific app directory only for the files that carbon/silicon has the appropriate access to. 
@@ -362,25 +362,31 @@ For all the app specific data and even the scope of the said application is just
 
 # Testing Environment
 
-We will have a test environment for Briefcase itself. This would work exactly like the main application, with the same functions, APIs, permission checks, and workflows, but with completely isolated data.
+For testing we would use the environments managed by Honeycomb. IAM would still handle the test identities, login and authorization, and Briefcase would handle its own test files and permissions.
 
-When a test environment is created, it would start empty.
+A test environment is basically the same Briefcase where I can test uploading files, deleting stuff, sharing folders, and checking the user's permissions. It starts empty and uses the same APIs and workflows with completely isolated data.
 
-Refer to [how IAM manages testing environments](https://docs.iam.teamofsilicons.com/api/testing-environments/) for environment creation, test identities, application imports, authentication, webhooks, and lifecycle.
+### Environment Lifecycle
 
-A test environment is basically the same Briefcase where I can test uploading files, deleting stuff, sharing folders, and checking whether the correct person has the correct set of permissions. It uses test IAM and test Briefcase together, so the entire flow can be tested inside one sandbox.
+Briefcase would accept authenticated instructions from Honeycomb to prepare the environment, update its key version, clean, disable, restore and permanently remove its test data. Keep the same environment_id across the services. Each operation must be safe to retry and report whether Briefcase's work is pending, completed or failed. These instructions must work even when the test sessions have been disabled.
+
+Cleaning keeps the environment but clears its files, versions, permissions, uploads and other test data. Block access while cleaning and check the environment revision and cleaning generation so old requests, jobs or webhooks cannot bring back cleared data. Only report completion once the required storage cleanup has finished.
+
+Honeycomb decides inactivity expiry and the recovery period. Briefcase reports activity and carries out the cleanup instead of independently retiring the shared environment. Disabling blocks access immediately, restoring makes retained data available again when authorized, and permanent removal clears the remaining storage. Restoring cannot undo a clean.
 
 ### Using a Test Environment
 
-In the client app, website, CLI, or API, passing the test environment’s `app_secret` would select that application’s test environment. No manual pairing or separately entering the IAM environment root key should be needed. Briefcase should validate the secret with IAM and identify the correct environment automatically.
+In the client app, website, CLI, or API, passing the test environment’s `app_secret` would select that application’s test environment. No manual pairing or separately entering the environment root key should be needed. Briefcase should validate the secret with IAM and identify the correct environment automatically.
 
 For logging in, it would ask for an SLT. In a test environment, this can either be an IAM-issued test SLT or the public ID of an existing Carbon/Silicon in the test sandbox. Entering the ID would sign me in as that test user. Unknown or inactive identities should be rejected. This shortcut must never work in production.
 
-The IAM environment root key gives administrative control over the test world. The application’s `app_secret` selects its sandbox. Once signed in as a particular user, actions must follow that user’s actual permissions. Possessing the secret must not make every signed-in user bypass permission checks.
+The testing_key managed by Honeycomb gives administrative control over the test world. The application’s `app_secret` selects its sandbox. Once signed in as a particular user, actions must follow that user’s actual permissions. Possessing the secret must not make every signed-in user bypass permission checks.
 
 If an administrative or god view is provided, it should be separate and clearly labelled so it cannot be confused with testing what a normal user is allowed to do.
 
 ### Website and CLI
+
+Environment creation and management from the website, CLI or client would go through Honeycomb. Briefcase would still let me enter an existing environment and use its normal file commands.
 
 On the website, I should be able to enter the `app_secret` from settings or the sign-in screen. Without a selected test environment, the application would use production.
 
@@ -499,7 +505,7 @@ every app cli must support the following commands:
 App Internals:
 All apps are suggested to make a rust library which is stateless. then 2 things that uses the rust library: always running daemon, and a cli interface that talks to the daemon.
 
-At the end, on the docs page, there should be one curl + sh command to run to install and get everything setup to start using it. not auth, just technical setup on the system like installing the right set of things.
+On the docs page, show `honeycomb install 'tos>briefcase'` to install the CLI, followed by how to log in.
 
 CLI design should be focused on giving details and helping finding the right command to use. CLI will often have lots of commands and it should be like a tree that can be traversed using --help.
 
@@ -562,4 +568,4 @@ We ship highly configurable apps with sensible defaults. Very much like VS Code.
 
 # Updates
 
-All CLIs when installed, within their daemon run a update checker hourly. Update the CLI to the newest one if a update is found. Don't rely on user usage to check for updates.
+For each Briefcase app release, provide one Honeycomb-compatible .tar.gz with [honeycomb.yaml](honeycomb.yaml) at the archive root and the prebuilt CLI for all required targets. Use this file to map the briefcase command for tos>briefcase to each target's executable. Before packaging, set the version to the app release version and include the binaries at the paths defined in the file. Run `honeycomb validate` and then `honeycomb pack` to create the archive. Refer to [Honeycomb docs](https://docs.honeycomb.teamofsilicons.com/) for packaging, installation and updates. The CLI uses the app's release version. Installation and updates would be handled by Honeycomb, so Briefcase must not run its own updater for a Honeycomb-managed installation. The Rust client package remains a normal project dependency.

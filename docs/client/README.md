@@ -31,7 +31,7 @@ client.download(file.id).await?.write_to_file("report-copy.pdf").await?;
 
 For initial sign-in, use `Config::for_sign_in`, `iam_info`, `login_with_slt` and the durable-key equivalents. The backend holds the production IAM Application secret; users present only the IAM SLT/access/refresh credentials. Login may be unscoped; select one of the returned authorized organizations with `with_organization`. The package owns no session or API cache. Applications own persistence and token rotation.
 
-`EnvironmentKey::new(test_app_secret)` plus `Config::with_environment` selects testing. `IamEnvironmentKey` is the distinct 32-character IAM root credential used for dependency provisioning/pairing only. Both redact Debug output. See [Testing environments](../testing-environments.md).
+`EnvironmentKey::new(test_app_secret)` plus `Config::with_environment` selects testing and redacts Debug output. Shared lifecycle management uses `honeycomb::manage_environment(&arguments)`, which invokes the official Honeycomb CLI with its own session and retry state. The library stores no Honeycomb credentials. Legacy direct management methods receive `testing_environment_managed_by_honeycomb`; use Honeycomb rather than an IAM root pairing. See [Testing environments](../testing-environments.md).
 
 ## Listing and content
 
@@ -80,7 +80,7 @@ Use `Error::is_not_found`, `is_forbidden`, `is_unauthenticated`, `code` and `ret
 
 The default-on maintenance helper checks crates.io at most hourly and can update a consuming Cargo lockfile. `Config::with_auto_update(false)` or `BRIEFCASE_CLIENT_AUTO_UPDATE=false` disables it. Production services should own dependency upgrades through reviewed builds. Delegated operations and unfinished transfers do not trigger package maintenance before authorization or during streaming.
 
-Use the [operation map](../api/operations.md), [sandbox example](examples/sandbox.rs), and crate API docs for additional request builders, storage configuration and environment lifecycle methods. All surfaces in this release target v1; development 0.x compatibility is not provided.
+Use the [operation map](../api/operations.md), [sandbox example](examples/sandbox.rs), and crate API docs for additional request builders, storage configuration and testing context methods. All surfaces in this release target v1; development 0.x compatibility is not provided.
 
 ## Reading the answers
 
@@ -242,7 +242,7 @@ recorded storage location; subsequent versions use the activated configuration.
 | Delegated uploads | `reserve_delegated_upload`, `transfer_delegated_upload`, `commit_delegated_upload`, `delegated_upload_status`, `cancel_delegated_upload` |
 | One-shot delegated upload | `create_file_on_behalf_of` |
 | IAM SLT session | `login_with_slt`, `refresh_session` |
-| Testing environments | `testing_environments`, `create_testing_environment`, lifecycle/key/self methods |
+| Testing environments | `honeycomb::manage_environment` for lifecycle; existing app-secret selection and current-context reads for file access |
 
 ## Public IAM information and live login status
 

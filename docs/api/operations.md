@@ -1,5 +1,13 @@
 # Operation inventory
 
+> Shared testing lifecycle has moved to Honeycomb. Legacy management routes beneath
+> `/organizations/{org_id}/testing-environments` and the selected-plane cleaning route
+> now return `testing_environment_managed_by_honeycomb`. Their historical shapes below
+> are compatibility references, not supported lifecycle operations. Use
+> [Honeycomb management](../testing-environments.md) and retain ordinary app-secret
+> data-plane selection. The protected [participant contract](../honeycomb-integration.md)
+> is a separate service integration.
+
 Contract **1.1.0**, API major **v1**. The 60 operations carry the revisions listed below. Sandbox sharing and permanent-link operations use revision **1.1.0**; other initial operations retain **1.0.0**. Paths are relative to `/api/v1` except permanent `/org/…` URLs. See the [HTTP guide](README.md), [Rust client](../client/README.md), and [CLI](../cli/README.md).
 
 | Operation | Method and path | Revision |

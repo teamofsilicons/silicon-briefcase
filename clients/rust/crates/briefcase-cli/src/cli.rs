@@ -612,6 +612,12 @@ pub struct AppRequestArgs {
 /// Testing-environment lifecycle and key-authorized self operations.
 #[derive(Subcommand)]
 pub enum EnvCommand {
+    /// Manage shared environments through Honeycomb; arguments follow `honeycomb environments`.
+    Manage {
+        /// Honeycomb arguments, e.g. `create tos sandbox` or `action ID clean --revision 3`.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        arguments: Vec<String>,
+    },
     /// List active or recoverable environments.
     List {
         /// `active`, `deleted`, or `all`.
