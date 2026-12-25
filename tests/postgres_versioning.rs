@@ -86,6 +86,8 @@ fn storage_settings() -> S3Settings {
         encryption: S3Encryption::SseS3,
         temporary_directory: PathBuf::from("/tmp"),
         operation_timeout: Duration::from_secs(10),
+        files_url: None,
+        accelerate: false,
     }
 }
 
@@ -553,6 +555,7 @@ async fn multipart_initialization_replays_after_the_upload_allowance_is_spent() 
         idempotency_key: IdempotencyKey::new("multipart-retry".to_owned())?,
         request_hash: [6; 32],
         self_destruct: Some(LifetimeMinutes::new(30)?),
+        direct_only: false,
     };
     let plan = MultipartPlan::for_file_size(command.size)?;
     // PostgreSQL timestamps retain microseconds; keep the fixture's precision

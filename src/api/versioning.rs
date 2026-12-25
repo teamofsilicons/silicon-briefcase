@@ -25,7 +25,7 @@ pub const SELECTED_VERSION_HEADER: HeaderName = HeaderName::from_static("briefca
 pub const SUPPORTED_API_VERSIONS: [&str; 1] = ["v1"];
 
 /// Version of the published contract document, matching `openapi.yaml`.
-pub const CONTRACT_VERSION: &str = "5.4.0";
+pub const CONTRACT_VERSION: &str = "5.5.0";
 
 /// Service identity a client checks before trusting anything else it reads.
 pub const SERVICE_NAME: &str = "silicon-briefcase";
@@ -44,7 +44,7 @@ pub struct OperationVersion {
 }
 
 /// Every contracted operation, with the revision this build serves.
-pub const OPERATIONS: [OperationVersion; 73] = [
+pub const OPERATIONS: [OperationVersion; 75] = [
     operation(
         "listShareReview",
         "1.0.0",
@@ -117,6 +117,12 @@ pub const OPERATIONS: [OperationVersion; 73] = [
         "PUT",
         "/obo/uploads/{upload_id}/content",
     ),
+    operation(
+        "transferDelegatedUploadDirectly",
+        "1.0.0",
+        "POST",
+        "/obo/uploads/{upload_id}/parts",
+    ),
     operation("readApiVersion", "1.0.0", "GET", "/version"),
     operation("readAccountsInfo", "1.0.0", "GET", "/accounts"),
     operation("readAccount", "1.0.0", "GET", "/me"),
@@ -185,6 +191,7 @@ pub const OPERATIONS: [OperationVersion; 73] = [
         "/entries/{entry_id}/archive",
     ),
     operation("uploadFile", "1.1.0", "POST", "/uploads"),
+    operation("uploadFileDirectly", "1.0.0", "POST", "/uploads/direct"),
     operation("createFileOnBehalfOfMember", "3.0.0", "POST", "/obo/files"),
     operation(
         "createFolderOnBehalfOfMember",

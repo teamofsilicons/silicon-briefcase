@@ -22,7 +22,7 @@ The exact destination, range and disposition belong in the typed JSON payload. M
 ## Delegated uploads
 
 1. Reserve with the destination, filename, content type, size and SHA-256 under the reserve scope.
-2. Transfer bytes with the returned `X-Briefcase-Upload-Capability` to the exact transfer route. Send no account bearer or proof on the transfer.
+2. Transfer bytes with the returned `X-Briefcase-Upload-Capability` to the exact transfer route. Send no account bearer or proof on the transfer. For files over 8 MiB, `POST /obo/uploads/{upload_id}/parts` hands out links instead, so the bytes go [straight to storage](api/delegated-uploads.md).
 3. Commit with a fresh proof under the commit scope. Publication rechecks authority, integrity and quota.
 4. Reconcile uncertain outcomes through status and a fresh status proof. Cancel abandoned reservations with a cancel proof.
 

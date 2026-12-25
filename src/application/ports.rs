@@ -7,8 +7,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use futures::stream::BoxStream;
 use thiserror::Error;
+use url::Url;
 
-use crate::domain::storage::EncryptionMode;
+use crate::domain::{multipart::CompletedPart, storage::EncryptionMode};
 
 /// Algorithm attached to a provider-verified object checksum.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -143,6 +144,12 @@ impl ObjectKey {
             return Err(ObjectKeyError);
         }
         Ok(Self(value))
+    }
+
+    /// Where the light copy of a sound file is kept, beside the file itself.
+    #[must_use]
+    pub fn light_copy(&self) -> Self {
+        Self(format!("{}.light.ogg", self.0))
     }
 
     /// Borrows the relative key.
@@ -296,6 +303,56 @@ pub struct OpenObjectRequest<'a> {
     pub range: Option<ByteRange>,
 }
 
+/// Request for a link that reads one object straight from storage.
+#[derive(Clone, Copy, Debug)]
+pub struct DirectReadRequest<'a> {
+    /// Resolved storage destination.
+    pub target: &'a StorageTarget,
+    /// Immutable object key.
+    pub key: &'a ObjectKey,
+    /// Exact provider object version, when bucket versioning is enabled.
+    pub provider_version_id: Option<&'a str>,
+    /// `Content-Type` the storage answers with.
+    pub content_type: &'a str,
+    /// `Content-Disposition` the storage answers with.
+    pub disposition: &'a str,
+}
+
+/// A link that stores exactly one part of an open multipart session.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct DirectPart {
+    /// One-based part number.
+    pub part_number: u32,
+    /// Where to `PUT` the part.
+    pub url: Url,
+    /// Headers the `PUT` must carry unchanged.
+    pub headers: std::collections::BTreeMap<String, String>,
+}
+
+/// A link that stores exactly one object.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct DirectWrite {
+    /// Where to `PUT` the bytes.
+    pub url: Url,
+    /// Headers the `PUT` must carry unchanged.
+    pub headers: std::collections::BTreeMap<String, String>,
+}
+
+/// Request for links that store the given parts straight in storage.
+#[derive(Clone, Copy, Debug)]
+pub struct DirectPartsRequest<'a> {
+    /// Resolved storage destination.
+    pub target: &'a StorageTarget,
+    /// Immutable object key.
+    pub key: &'a ObjectKey,
+    /// Provider multipart session identifier.
+    pub provider_upload_id: &'a str,
+    /// Part numbers with the SHA-256 their bytes must have.
+    pub parts: &'a [(u32, [u8; 32])],
+    /// Whether the sender is close enough to the bucket to skip acceleration.
+    pub near: bool,
+}
+
 /// An object opened for streaming, without buffering it in the process.
 pub struct OpenObject {
     /// Complete object size, independent of the served range.
@@ -429,6 +486,44 @@ pub trait ObjectStore: Send + Sync {
         key: &ObjectKey,
         provider_upload_id: &str,
     ) -> Result<(), ObjectStoreError>;
+
+    /// Signs a link that reads one object, or `None` when the storage is not
+    /// Briefcase's own: a customer's bucket is always relayed.
+    async fn direct_read(
+        &self,
+        _request: DirectReadRequest<'_>,
+    ) -> Result<Option<Url>, ObjectStoreError> {
+        Ok(None)
+    }
+
+    /// Signs a link that stores one whole object, or `None` when the storage is
+    /// not Briefcase's own.
+    async fn direct_write(
+        &self,
+        _target: &StorageTarget,
+        _key: &ObjectKey,
+        _content_type: &str,
+    ) -> Result<Option<DirectWrite>, ObjectStoreError> {
+        Ok(None)
+    }
+
+    /// Signs one link per part, or `None` when the storage is not Briefcase's own.
+    async fn direct_parts(
+        &self,
+        _request: DirectPartsRequest<'_>,
+    ) -> Result<Option<Vec<DirectPart>>, ObjectStoreError> {
+        Ok(None)
+    }
+
+    /// Lists the parts an open multipart session already holds, in order.
+    async fn list_parts(
+        &self,
+        _target: &StorageTarget,
+        _key: &ObjectKey,
+        _provider_upload_id: &str,
+    ) -> Result<Vec<CompletedPart>, ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
 
     /// Lists every active provider session for one exact owned object key.
     ///

@@ -316,6 +316,25 @@ const EXTRACTABLE_MEDIA_TYPES: &[&str] = &[
     "application/yaml",
 ];
 
+/// Documents whose text only the render function can read.
+pub const RENDERED_TEXT_TYPES: [&str; 4] = [
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+];
+
+/// The type of a `Content-Type`, without its parameters.
+#[must_use]
+pub fn media_type(content_type: &str) -> String {
+    content_type
+        .split(';')
+        .next()
+        .unwrap_or(content_type)
+        .trim()
+        .to_ascii_lowercase()
+}
+
 /// Returns whether a file's bytes can be read as searchable text directly.
 ///
 /// The media type decides this rather than the extension, because the bytes
@@ -325,12 +344,7 @@ pub fn is_extractable_text(content_type: Option<&str>) -> bool {
     let Some(content_type) = content_type else {
         return false;
     };
-    let media_type = content_type
-        .split(';')
-        .next()
-        .unwrap_or(content_type)
-        .trim()
-        .to_ascii_lowercase();
+    let media_type = media_type(content_type);
     media_type.starts_with("text/")
         || EXTRACTABLE_MEDIA_TYPES.contains(&media_type.as_str())
         || media_type.ends_with("+json")

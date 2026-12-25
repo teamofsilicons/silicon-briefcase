@@ -1,6 +1,6 @@
 # Operation inventory
 
-Contract **5.4.0**, API namespace **v1** (`/api/v1`). Generated from [openapi.yaml](../../openapi.yaml), which is
+Contract **5.5.0**, API namespace **v1** (`/api/v1`). Generated from [openapi.yaml](../../openapi.yaml), which is
 the wire reference; the service serves the same list at `GET /api/version`, and a client checks every operation's
 id, method, path and revision there before its first call.
 
@@ -46,6 +46,7 @@ Permanent addresses read `https://briefcase.teamofsilicons.com/{owner id}/{path}
 | `readEntryPreview` | `GET /entries/{entry_id}/preview` | 1.0.0 | bearer |
 | `downloadEntry` | `GET /entries/{entry_id}/download` | 1.0.0 | bearer |
 | `uploadFile` | `POST /uploads` | 1.1.0 | bearer |
+| `uploadFileDirectly` | `POST /uploads/direct` | 1.0.0 | bearer |
 | `listPermissions` | `GET /entries/{entry_id}/permissions` | 1.0.0 | bearer |
 | `grantPermission` | `POST /entries/{entry_id}/permissions` | 1.3.0 | bearer |
 | `revokePermission` | `DELETE /entries/{entry_id}/permissions/{grant_id}` | 1.1.0 | bearer |
@@ -61,6 +62,7 @@ Permanent addresses read `https://briefcase.teamofsilicons.com/{owner id}/{path}
 | `getDelegatedUploadStatus` | `POST /obo/uploads/status` | 3.0.0 | proof |
 | `cancelDelegatedUpload` | `POST /obo/uploads/cancel` | 3.0.0 | proof |
 | `transferDelegatedUpload` | `PUT /obo/uploads/{upload_id}/content` | 2.1.0 | upload capability |
+| `transferDelegatedUploadDirectly` | `POST /obo/uploads/{upload_id}/parts` | 1.0.0 | upload capability |
 | `createFolderOnBehalfOfMember` | `POST /obo/folders/create` | 3.0.0 | proof |
 | `listEntriesOnBehalfOfMember` | `POST /obo/entries/list` | 3.1.0 | proof |
 | `readFileOnBehalfOfMember` | `POST /obo/files/read` | 3.0.0 | proof |

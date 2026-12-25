@@ -5,10 +5,10 @@
 //! by reading the bytes the version actually points at, so a search for a word
 //! inside a document finds the document rather than only its filename.
 //!
-//! Only media types that already are text are read. Everything else is
-//! recorded as `unsupported`, which is a settled answer rather than a queue
-//! that never drains: a format-specific extractor can revisit those rows when
-//! one exists. Extraction never blocks an upload and never fails one.
+//! Only media types that already are text are read. The text of PDF and Office
+//! files arrives with their preview, from the render function. Everything else
+//! is recorded as `unsupported`, which is a settled answer rather than a queue
+//! that never drains. Extraction never blocks an upload and never fails one.
 
 use futures::StreamExt as _;
 use sqlx::PgPool;
@@ -18,7 +18,10 @@ use crate::{
     application::ports::{
         ObjectKey, ObjectStore, ObjectStoreError, OpenObjectRequest, StorageTarget,
     },
-    domain::{media::is_extractable_text, storage::EncryptionMode},
+    domain::{
+        media::{RENDERED_TEXT_TYPES, is_extractable_text},
+        storage::EncryptionMode,
+    },
 };
 
 /// Most text kept for one document.
@@ -36,10 +39,10 @@ pub(super) struct ExtractionStats {
 }
 
 #[derive(Debug, sqlx::FromRow)]
-struct PendingDocument {
-    org_id: String,
-    entry_id: uuid::Uuid,
-    content_type: Option<String>,
+pub(super) struct PendingDocument {
+    pub(super) org_id: String,
+    pub(super) entry_id: uuid::Uuid,
+    pub(super) content_type: Option<String>,
     storage_backend: String,
     storage_config_id: Option<uuid::Uuid>,
     bucket_name: String,
@@ -50,7 +53,7 @@ struct PendingDocument {
     storage_role_arn: Option<String>,
     storage_external_id: Option<String>,
     object_key: String,
-    object_version_id: Option<String>,
+    pub(super) object_version_id: Option<String>,
 }
 
 /// Extracts text for one bounded batch of pending documents.
@@ -59,7 +62,8 @@ struct PendingDocument {
 ///
 /// Returns the database error when the batch cannot be read or recorded. A
 /// single document that cannot be read from storage is left pending for the
-/// next pass instead of failing the batch.
+/// next pass instead of failing the batch. PDF and Office
+/// files are left to the preview pass.
 pub(super) async fn run<O>(
     pool: &PgPool,
     objects: &O,
@@ -89,10 +93,12 @@ where
           WHERE document.extraction_status = 'pending' \
             AND entry.entry_type = 'file' \
             AND entry.deleted_at IS NULL \
+            AND split_part(lower(COALESCE(entry.content_type, '')), ';', 1) <> ALL ($2) \
           ORDER BY document.updated_at, document.entry_id \
           LIMIT $1",
     )
     .bind(batch_size)
+    .bind(RENDERED_TEXT_TYPES)
     .fetch_all(pool)
     .await?;
 
@@ -218,7 +224,7 @@ const fn object_error_code(error: &ObjectStoreError) -> &'static str {
     }
 }
 
-fn storage_location(document: &PendingDocument) -> Option<(StorageTarget, ObjectKey)> {
+pub(super) fn storage_location(document: &PendingDocument) -> Option<(StorageTarget, ObjectKey)> {
     let encryption = match document.storage_encryption_mode.as_str() {
         "sse_s3" if document.storage_kms_key_arn.is_none() => EncryptionMode::SseS3,
         "sse_kms" if document.storage_kms_key_arn.is_some() => EncryptionMode::SseKms,
@@ -249,8 +255,24 @@ fn storage_location(document: &PendingDocument) -> Option<(StorageTarget, Object
     ))
 }
 
+/// Records the text the render function found in a document, or that there is none.
+pub(super) async fn settle_rendered(
+    executor: impl sqlx::PgExecutor<'_>,
+    document: &PendingDocument,
+    text: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    match text {
+        Some(text) => {
+            let end = text.floor_char_boundary(MAX_EXTRACTED_BYTES);
+            // PostgreSQL text holds no NUL.
+            settle_indexed(executor, document, &text[..end].replace('\0', "")).await
+        }
+        None => settle_unsupported(executor, document).await,
+    }
+}
+
 async fn settle_indexed(
-    pool: &PgPool,
+    pool: impl sqlx::PgExecutor<'_>,
     document: &PendingDocument,
     text: &str,
 ) -> Result<(), sqlx::Error> {
@@ -287,7 +309,10 @@ async fn settle_failed(
     .map(drop)
 }
 
-async fn settle_unsupported(pool: &PgPool, document: &PendingDocument) -> Result<(), sqlx::Error> {
+async fn settle_unsupported(
+    pool: impl sqlx::PgExecutor<'_>,
+    document: &PendingDocument,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE briefcase.search_documents \
             SET extracted_content = NULL, extraction_status = 'unsupported', \

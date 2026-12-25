@@ -233,3 +233,142 @@ async fn archives_list_their_contents_for_whoever_may_read_them() -> anyhow::Res
     assert_eq!(paths(&body).len(), 3);
     Ok(())
 }
+
+/// What DM's website relies on: a photo's small copy and its bytes load straight from the public
+/// link, are asked for again cheaply, and stop at once when the link is turned off.
+#[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
+async fn public_photos_load_directly_and_revalidate() -> anyhow::Result<()> {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt as _;
+
+    let store = MemoryStore::default();
+    let Some(w) = World::with_store(Arc::new(store.clone())).await? else {
+        return Ok(());
+    };
+    let folder = w.folder(&w.ada, "photos", None, None).await?;
+    let own = in_drive(&w, &w.ada, &w.ada).await?;
+    let mut photo = Vec::new();
+    image::RgbImage::from_fn(1_600, 1_200, |x, y| {
+        image::Rgb([(x % 251) as u8, (y % 241) as u8, ((x * y) % 239) as u8])
+    })
+    .write_to(
+        &mut std::io::Cursor::new(&mut photo),
+        image::ImageFormat::Jpeg,
+    )?;
+    let name = "20261224-101112-k3f9a2-beach day.jpg";
+    let id = publish(&w, &store, &own, &folder, name, "image/jpeg", &photo).await?;
+    let link = |enabled: bool| {
+        let uri = format!("/api/v1/entries/{id}/link-access");
+        let w = &w;
+        async move {
+            w.call(
+                &w.ada,
+                Method::PUT,
+                &uri,
+                Some(serde_json::json!({ "enabled": enabled })),
+            )
+            .await
+        }
+    };
+    assert_eq!(link(true).await?.0, StatusCode::OK);
+    let read = |query: &str, extra: &[(&str, &str)]| {
+        let mut request = Request::get(format!(
+            "/api/v1/public/{}/photos/20261224-101112-k3f9a2-beach%20day.jpg?{query}",
+            w.ada.id
+        ));
+        for (name, value) in extra {
+            request = request.header(*name, *value);
+        }
+        let router = w.f.router.clone();
+        async move {
+            let response = router.oneshot(request.body(Body::empty())?).await?;
+            let (parts, body) = response.into_parts();
+            let bytes = axum::body::to_bytes(body, 1 << 24).await?;
+            anyhow::Ok((parts.status, parts.headers, bytes))
+        }
+    };
+
+    // Before the worker has been: the photo itself.
+    let (status, headers, bytes) = read("view=preview", &[]).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, photo);
+    assert_eq!(headers["access-control-allow-origin"], "*");
+    assert_eq!(headers["cross-origin-resource-policy"], "same-site");
+    assert_eq!(headers["cache-control"], "private, no-cache");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    let original = headers["etag"].to_str()?.to_owned();
+
+    let same = [("if-none-match", original.as_str())];
+    let (status, headers, bytes) = read("view=inline", &same).await?;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    assert_eq!(headers["etag"], original.as_str());
+    assert_eq!(headers["access-control-allow-origin"], "*");
+    assert!(bytes.is_empty());
+
+    // Then its small copy, under a tag of its own, so a browser holding the photo fetches it.
+    let admin = &w.f.admin;
+    sqlx::query(
+        "INSERT INTO briefcase.entry_previews (org_id, entry_id, version_id) \
+         SELECT org_id, entry_id, current_version_id FROM briefcase.entries WHERE entry_id = $1",
+    )
+    .bind(Uuid::parse_str(&id)?)
+    .execute(admin)
+    .await?;
+    while sqlx::query_scalar::<_, bool>(
+        "SELECT status = 'pending' FROM briefcase.entry_previews WHERE entry_id = $1",
+    )
+    .bind(Uuid::parse_str(&id)?)
+    .fetch_one(admin)
+    .await?
+    {
+        crate::worker::previews::run(admin, &store, None, 100).await?;
+    }
+    let (status, headers, small) = read("view=preview", &same).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "image/jpeg");
+    assert!(
+        small.len() * 2 < photo.len(),
+        "{} of {}",
+        small.len(),
+        photo.len()
+    );
+    assert_eq!(image::load_from_memory(&small)?.width(), 800);
+    let tag = headers["etag"].to_str()?.to_owned();
+    assert_ne!(tag, original);
+    let (status, _, _) = read("view=preview", &[("if-none-match", &tag)]).await?;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+
+    // Parts, only of the version the reader already has the rest of.
+    let part = ("range", "bytes=10-19");
+    let (status, _, bytes) = read("view=inline", &[part, ("if-range", &original)]).await?;
+    assert_eq!(status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes, photo[10..20]);
+    let (status, _, bytes) = read("view=inline", &[part, ("if-range", "\"older\"")]).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, photo);
+
+    // Saved under the end of its name, never under another.
+    for (asked, saved) in [
+        ("beach%20day.jpg", "beach%20day%2Ejpg"),
+        (
+            "invoice.exe",
+            "20261224%2D101112%2Dk3f9a2%2Dbeach%20day%2Ejpg",
+        ),
+    ] {
+        let (_, headers, _) = read(&format!("view=attachment&filename={asked}"), &[]).await?;
+        let disposition = headers["content-disposition"].to_str()?;
+        assert!(disposition.starts_with("attachment;"), "{disposition}");
+        assert!(
+            disposition.ends_with(&format!("''{saved}")),
+            "{disposition}"
+        );
+    }
+
+    // Turned off: a kept copy is refused too, because it is always asked for again.
+    assert_eq!(link(false).await?.0, StatusCode::OK);
+    for query in ["view=preview", "view=inline"] {
+        assert_eq!(read(query, &same).await?.0, StatusCode::NOT_FOUND);
+    }
+    Ok(())
+}

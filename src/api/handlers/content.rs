@@ -5,18 +5,21 @@ use axum::{
     extract::{
         Multipart, Path, Query, State,
         multipart::{Field, MultipartRejection},
-        rejection::{JsonRejection, PathRejection},
+        rejection::{JsonRejection, PathRejection, QueryRejection},
     },
-    http::{HeaderMap, StatusCode},
-    response::Response,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse as _, Response},
 };
+use serde::Deserialize;
+use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::{
     application::{
         content::{
-            ConfigureStorageCommand, ContentIntent, RestoreVersionCommand, StagedContent,
-            UploadCommand,
+            ConfigureStorageCommand, ContentDelivery, ContentIntent, ContentRepository as _,
+            DirectUpload, DirectUploadCommand, DownloadTarget, InitiateMultipartCommand,
+            RestoreVersionCommand, StagedContent, UploadCommand,
         },
         context::ExecutionContext,
         idempotency::{upload_fingerprint, with_self_destruct},
@@ -30,6 +33,7 @@ use crate::{
         storage::EncryptionMode,
     },
     error::AppError,
+    infrastructure::postgres::TenantContext,
 };
 
 use super::super::{
@@ -37,7 +41,7 @@ use super::super::{
     delivery, drives,
     dto::{
         BucketConfigurationDto, BucketConfigurationStateDto, BucketConfigurationStatusDto,
-        EncryptionModeDto, EntryDto, FileVersionPageDto, PageQuery,
+        DirectUploadDto, EncryptionModeDto, EntryDto, FileVersionPageDto, PageQuery,
     },
     extract,
     mapping::metadata_error,
@@ -48,14 +52,37 @@ use super::super::{
 
 const DEFAULT_CONTENT_TYPE: &str = "application/octet-stream";
 
+/// Below this a second trip to the CDN takes longer than relaying the bytes.
+const DIRECT_MIN_BYTES: u64 = 1_048_576;
+/// How long a browser follows the same direct link before it asks again. A link
+/// works for at least an hour after it is given.
+const DIRECT_REDIRECT_CACHE: HeaderValue = HeaderValue::from_static("private, max-age=300");
+/// Kept by the browser that read them, but asked for again on every use: losing
+/// access works at once, and an unchanged file costs a 304.
+const REVALIDATED: HeaderValue = HeaderValue::from_static("private, no-cache");
+
+/// How the caller wants file bytes delivered.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DeliveryQuery {
+    /// Follow a redirect to storage for files of 1 MiB and more.
+    #[serde(default)]
+    pub direct: bool,
+    /// Take the light copy of a sound file, when it has one.
+    #[serde(default)]
+    pub light: bool,
+}
+
 /// Streams current file bytes for in-place rendering.
 pub(crate) async fn read_content(
     State(state): State<AppState>,
     headers: HeaderMap,
     path: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<DeliveryQuery>, QueryRejection>,
 ) -> Result<Response, AppError> {
     let entry_id = extract::entry_id(extract::path(path)?)?;
-    serve_entry_content(&state, &headers, entry_id, ContentIntent::Render).await
+    let how = extract::query(query)?;
+    serve_entry_content(&state, &headers, entry_id, ContentIntent::Render, how).await
 }
 
 /// Streams current file bytes as a local download.
@@ -63,9 +90,11 @@ pub(crate) async fn download_content(
     State(state): State<AppState>,
     headers: HeaderMap,
     path: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<DeliveryQuery>, QueryRejection>,
 ) -> Result<Response, AppError> {
     let entry_id = extract::entry_id(extract::path(path)?)?;
-    serve_entry_content(&state, &headers, entry_id, ContentIntent::Download).await
+    let how = extract::query(query)?;
+    serve_entry_content(&state, &headers, entry_id, ContentIntent::Download, how).await
 }
 
 async fn serve_entry_content(
@@ -73,6 +102,7 @@ async fn serve_entry_content(
     headers: &HeaderMap,
     entry_id: EntryId,
     intent: ContentIntent,
+    how: DeliveryQuery,
 ) -> Result<Response, AppError> {
     let resource = entry_id.to_string();
     let action = match intent {
@@ -81,16 +111,18 @@ async fn serve_entry_content(
     };
     let context = extract::authenticate(state, headers, action, &resource).await?;
     let context = drives::for_entry(state, context, entry_id).await?;
-    serve(state, headers, &context, entry_id, intent).await
+    serve(state, headers, &context, entry_id, intent, how).await
 }
 
-/// Streams already-authorized file bytes with the sandboxed response headers.
+/// Answers a caller's read of an entry they may see: a folder as an archive, a
+/// file as [`deliver`] decides.
 pub(crate) async fn serve(
     state: &AppState,
     headers: &HeaderMap,
     context: &ExecutionContext,
     entry_id: EntryId,
     intent: ContentIntent,
+    how: DeliveryQuery,
 ) -> Result<Response, AppError> {
     if matches!(intent, ContentIntent::Download) {
         let entry = state
@@ -102,13 +134,118 @@ pub(crate) async fn serve(
             return super::archive::serve(state, context, entry_id, headers).await;
         }
     }
-    let range = delivery::requested_range(headers)?;
-    let delivery = extract::scoped(
-        context,
-        state.content.open_content(context, entry_id, intent, range),
-    )
-    .await?;
-    delivery::response(delivery, intent)
+    extract::scoped(context, async {
+        let files = state.content_adapter.as_ref();
+        let target = files.authorize_download(context, entry_id).await?;
+        let tenant = TenantContext::from_execution(context);
+        let response = deliver(state, headers, &tenant, target, intent, how).await?;
+        files
+            .record_content_access(context, entry_id, intent)
+            .await?;
+        Ok(response)
+    })
+    .await
+}
+
+/// Names the bytes of a version, which never change, without asking storage.
+fn version_tag(target: &DownloadTarget) -> String {
+    hex::encode(&Sha256::digest(target.key.as_str())[..16])
+}
+
+/// Answers a read of an authorized file with the least work: nothing when the
+/// caller already holds these bytes, a link to storage when it asked for one
+/// and the file is worth the trip, the relayed bytes otherwise.
+pub(super) async fn deliver(
+    state: &AppState,
+    headers: &HeaderMap,
+    tenant: &TenantContext,
+    mut target: DownloadTarget,
+    intent: ContentIntent,
+    how: DeliveryQuery,
+) -> Result<Response, AppError> {
+    if how.light
+        && let Some(size) = state
+            .content_adapter
+            .metadata_repository()
+            .light_copy_size(tenant, target.entry_id)
+            .await?
+    {
+        target = DownloadTarget {
+            filename: format!("{}.ogg", target.filename),
+            content_type: "audio/ogg".to_owned(),
+            size,
+            key: target.key.light_copy(),
+            provider_version_id: None,
+            ..target
+        };
+    }
+    let etag = format!("\"{}\"", version_tag(&target));
+    let mut response = if delivery::names(headers, &header::IF_NONE_MATCH, &etag) {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        if how.direct
+            && target.size >= DIRECT_MIN_BYTES
+            && let Some(url) = state
+                .content
+                .direct_link(
+                    &target,
+                    delivery::served_type(&target.content_type, intent),
+                    &delivery::disposition(&target.filename, intent),
+                )
+                .await?
+        {
+            return Ok((
+                StatusCode::TEMPORARY_REDIRECT,
+                [
+                    (header::LOCATION, header_text(url.as_str())?),
+                    (header::CACHE_CONTROL, DIRECT_REDIRECT_CACHE),
+                ],
+            )
+                .into_response());
+        }
+        // A part is only good with the rest of the same version.
+        let same = !headers.contains_key(header::IF_RANGE)
+            || delivery::names(headers, &header::IF_RANGE, &etag);
+        let range = delivery::requested_range(headers)?.filter(|_| same);
+        delivery::response(state.content.open_target(target, range).await?, intent)?
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, REVALIDATED);
+    headers.insert(header::ETAG, header_text(&etag)?);
+    Ok(response)
+}
+
+/// Answers with the stored preview picture of an authorized file.
+pub(super) fn picture(
+    headers: &HeaderMap,
+    target: &DownloadTarget,
+    content_type: String,
+    bytes: Vec<u8>,
+) -> Result<Response, AppError> {
+    let etag = format!("\"{}-preview\"", version_tag(target));
+    let mut response = if delivery::names(headers, &header::IF_NONE_MATCH, &etag) {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        let content = ContentDelivery {
+            filename: target.filename.clone(),
+            content_type,
+            total_size: bytes.len() as u64,
+            range: None,
+            etag: None,
+            body: Box::pin(futures::stream::iter([Ok(bytes.into())])),
+        };
+        delivery::response(content, ContentIntent::Render)?
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, REVALIDATED);
+    headers.insert(header::ETAG, header_text(&etag)?);
+    Ok(response)
+}
+
+fn header_text(value: &str) -> Result<HeaderValue, AppError> {
+    HeaderValue::from_str(value).map_err(|_| AppError::Internal {
+        category: "content_response_header",
+    })
 }
 
 /// Stores an uploaded file of any supported size.
@@ -171,6 +308,89 @@ pub(crate) async fn upload(
         .await
         .map_err(metadata_error)?;
     Ok((StatusCode::CREATED, Json(state.entry_dto(entry).await?)))
+}
+
+/// Moves an upload its sender stores straight in the bucket on by one step:
+/// `202` with a link for every missing part, or `201` with the entry once
+/// storage holds them all. The sender repeats the same call for both.
+pub(crate) async fn direct_upload(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<DirectUploadDto>, JsonRejection>,
+) -> Result<Response, AppError> {
+    let idempotency_key = extract::required_idempotency_key(&headers)?;
+    let body = extract::json(body)?;
+    let content_type = body
+        .content_type
+        .unwrap_or_else(|| DEFAULT_CONTENT_TYPE.to_owned());
+    if content_type.len() > 255 || content_type.parse::<mime::Mime>().is_err() {
+        return Err(AppError::validation("invalid_content_type"));
+    }
+    let name = EntryName::new(body.name).map_err(|_| AppError::validation("invalid_name"))?;
+    let sha256 = extract::sha256(&body.sha256)?;
+    let part_sha256 = body
+        .part_sha256
+        .iter()
+        .map(|value| extract::sha256(value))
+        .collect::<Result<Vec<_>, _>>()?;
+    let self_destruct = body
+        .self_destruct_minutes
+        .map(LifetimeMinutes::new)
+        .transpose()
+        .map_err(|_| AppError::validation("invalid_self_destruct_minutes"))?;
+    let destination = match (body.parent_id, body.path) {
+        (Some(_), Some(_)) => return Err(AppError::bad_request("duplicate_destination")),
+        (Some(parent_id), None) => UploadDestination::Folder(extract::entry_id(parent_id)?),
+        (None, Some(path)) => UploadDestination::Path(
+            EntryPath::new(&path).map_err(|_| AppError::validation("invalid_path"))?,
+        ),
+        (None, None) => UploadDestination::DriveRoot,
+    };
+    let context = extract::authenticate(&state, &headers, Action::UploadFile, "uploads").await?;
+    let context = match &destination {
+        UploadDestination::Folder(parent_id) => {
+            drives::for_entry(&state, context, *parent_id).await?
+        }
+        UploadDestination::Path(_) | UploadDestination::DriveRoot => {
+            drives::named(&state, context, body.drive.as_deref()).await?
+        }
+    };
+    let parent_id = destination_folder(&state, &context, &destination).await?;
+    let request_hash = with_self_destruct(
+        upload_fingerprint(
+            "direct_upload",
+            &parent_id.to_string(),
+            name.as_str(),
+            &content_type,
+            body.size,
+            &sha256,
+        ),
+        self_destruct.map(LifetimeMinutes::minutes),
+    );
+    let command = DirectUploadCommand {
+        session: InitiateMultipartCommand {
+            parent_id,
+            name,
+            size: body.size,
+            content_type,
+            idempotency_key,
+            request_hash,
+            self_destruct,
+            direct_only: true,
+        },
+        sha256,
+        part_sha256,
+        near: extract::near_storage(&headers),
+    };
+    match extract::scoped(&context, state.content.direct_upload(&context, &command)).await? {
+        DirectUpload::Missing(links) => Ok((StatusCode::ACCEPTED, Json(links)).into_response()),
+        DirectUpload::Stored(entry_id) => {
+            let entry = extract::scoped(&context, state.metadata.get_entry(&context, entry_id))
+                .await
+                .map_err(metadata_error)?;
+            Ok((StatusCode::CREATED, Json(state.entry_dto(entry).await?)).into_response())
+        }
+    }
 }
 
 pub(crate) async fn list_versions(

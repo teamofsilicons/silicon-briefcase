@@ -1,49 +1,41 @@
 //! Durable Gemini embedding indexing for every stored file.
 
-use futures::StreamExt as _;
+use futures::{StreamExt as _, TryStreamExt as _};
 use sqlx::PgPool;
 use tracing::warn;
 
+use super::{extraction::PendingDocument, previews::read_photo};
 use crate::{
-    application::ports::{ObjectKey, ObjectStore, OpenObjectRequest, StorageTarget},
-    domain::storage::EncryptionMode,
+    application::ports::ObjectStore, domain::media::media_type,
     infrastructure::gemini::GeminiEmbeddingService,
 };
 
-/// Inline files up to four MiB so PDFs, images, and other supported formats
-/// receive a multimodal signal. Larger files still receive a metadata/text
-/// embedding and remain searchable.
-const MAX_INLINE_BYTES: usize = 4 << 20;
+/// Files embedded at once.
+const EMBEDDED_AT_ONCE: usize = 4;
+/// A photo too small to have a small copy is sent as it is.
+const MAX_PHOTO_BYTES: i64 = 4 << 20;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct EmbeddingStats {
     pub(super) indexed: u64,
     pub(super) failed: u64,
-    pub(super) deferred: u64,
 }
 
 #[derive(Debug, sqlx::FromRow)]
 struct PendingEmbedding {
-    org_id: String,
-    entry_id: uuid::Uuid,
+    #[sqlx(flatten)]
+    document: PendingDocument,
     version_id: uuid::Uuid,
     filename: String,
-    content_type: Option<String>,
     extracted_content: Option<String>,
     size_bytes: i64,
-    storage_backend: String,
-    storage_config_id: Option<uuid::Uuid>,
-    bucket_name: String,
-    storage_region: String,
-    storage_prefix: String,
-    storage_encryption_mode: String,
-    storage_kms_key_arn: Option<String>,
-    storage_role_arn: Option<String>,
-    object_key: String,
-    object_version_id: Option<String>,
+    picture: Option<Vec<u8>>,
+    picture_type: Option<String>,
 }
 
-/// Embeds one bounded batch of current files.
+/// Embeds one bounded batch of current files whose text and preview are settled.
+///
+/// A failure is tried again after five minutes, then after twice as long each time, up to a day.
 pub(super) async fn run<O>(
     pool: &PgPool,
     objects: &O,
@@ -60,20 +52,28 @@ where
                 version.storage_config_id, version.bucket_name, version.storage_region, \
                 version.storage_prefix, version.storage_encryption_mode, \
                 version.storage_kms_key_arn, storage_config.role_arn AS storage_role_arn, \
-                version.object_key, version.object_version_id \
+                storage_config.external_id AS storage_external_id, \
+                version.object_key, version.object_version_id, \
+                preview.image_bytes AS picture, preview.content_type AS picture_type \
            FROM briefcase.search_documents AS document \
            JOIN briefcase.entries AS entry \
              ON entry.org_id = document.org_id AND entry.entry_id = document.entry_id \
            JOIN briefcase.entry_versions AS version \
              ON version.org_id = entry.org_id AND version.entry_id = entry.entry_id \
             AND version.version_id = entry.current_version_id \
+           JOIN briefcase.entry_previews AS preview \
+             ON preview.org_id = entry.org_id AND preview.entry_id = entry.entry_id \
+            AND preview.version_id = entry.current_version_id AND preview.status <> 'pending' \
       LEFT JOIN briefcase.organization_storage_configs AS storage_config \
              ON storage_config.org_id = version.org_id \
             AND storage_config.storage_config_id = version.storage_config_id \
           WHERE document.embedding_status IN ('pending', 'failed') \
             AND (document.embedding_status = 'pending' \
                  OR document.embedding_updated_at IS NULL \
-                 OR document.embedding_updated_at < clock_timestamp() - interval '5 minutes') \
+                 OR document.embedding_updated_at < clock_timestamp() \
+                    - LEAST(interval '5 minutes' * power(2, LEAST(document.embedding_attempts, 10) - 1), \
+                            interval '1 day')) \
+            AND document.extraction_status <> 'pending' \
             AND entry.entry_type = 'file' AND entry.deleted_at IS NULL \
           ORDER BY document.updated_at, document.entry_id \
           LIMIT $1",
@@ -82,121 +82,98 @@ where
     .fetch_all(pool)
     .await?;
 
-    let mut stats = EmbeddingStats::default();
-    for document in pending {
-        let inline_bytes = if document.size_bytes >= 0
-            && usize::try_from(document.size_bytes).is_ok_and(|size| size <= MAX_INLINE_BYTES)
-        {
-            read_inline(objects, &document).await
-        } else {
-            None
-        };
-        match gemini
-            .embed_document(
-                &document.filename,
-                document.content_type.as_deref(),
-                document.extracted_content.as_deref(),
-                inline_bytes.as_deref(),
-            )
-            .await
-        {
-            Ok(embedding) => {
-                sqlx::query(
-                    "UPDATE briefcase.search_documents \
-                        SET embedding = $3, embedding_model = $4, embedding_version_id = $5, \
-                            embedding_status = 'indexed', embedding_error_code = NULL, \
-                            embedding_updated_at = clock_timestamp() \
-                      WHERE org_id = $1 AND entry_id = $2 AND embedding_status IN ('pending', 'failed')",
-                )
-                .bind(&document.org_id)
-                .bind(document.entry_id)
-                .bind(embedding)
-                .bind(gemini.model())
-                .bind(document.version_id)
-                .execute(pool)
-                .await?;
+    futures::stream::iter(pending)
+        .map(|document| embed(pool, objects, gemini, document))
+        .buffer_unordered(EMBEDDED_AT_ONCE)
+        .try_fold(EmbeddingStats::default(), |mut stats, indexed| async move {
+            if indexed {
                 stats.indexed += 1;
-            }
-            Err(error) => {
-                warn!(
-                    event = "embedding_request_failed",
-                    error = %error,
-                    "Gemini embedding request failed"
-                );
-                sqlx::query(
-                    "UPDATE briefcase.search_documents \
-                        SET embedding = NULL, embedding_model = NULL, embedding_version_id = NULL, \
-                            embedding_status = 'failed', embedding_error_code = 'gemini_request_failed', \
-                            embedding_updated_at = clock_timestamp() \
-                      WHERE org_id = $1 AND entry_id = $2 AND embedding_status IN ('pending', 'failed')",
-                )
-                .bind(&document.org_id)
-                .bind(document.entry_id)
-                .execute(pool)
-                .await?;
+            } else {
                 stats.failed += 1;
             }
-        }
-    }
-    Ok(stats)
+            Ok(stats)
+        })
+        .await
 }
 
-async fn read_inline<O>(objects: &O, document: &PendingEmbedding) -> Option<Vec<u8>>
+/// Embeds one file by its words or, when it has none, by its picture.
+async fn embed<O>(
+    pool: &PgPool,
+    objects: &O,
+    gemini: &GeminiEmbeddingService,
+    file: PendingEmbedding,
+) -> Result<bool, sqlx::Error>
 where
     O: ObjectStore + ?Sized,
 {
-    let (target, key) = storage_location(document)?;
-    let opened = objects
-        .open_object(OpenObjectRequest {
-            target: &target,
-            key: &key,
-            provider_version_id: document.object_version_id.as_deref(),
-            range: None,
-        })
-        .await
-        .ok()?;
-    if opened.total_size > u64::try_from(MAX_INLINE_BYTES).ok()? {
-        return None;
-    }
-    let mut bytes = Vec::with_capacity(usize::try_from(opened.total_size).ok()?);
-    let mut body = opened.body;
-    while let Some(chunk) = body.next().await {
-        let chunk = chunk.ok()?;
-        bytes.extend_from_slice(&chunk);
-        if bytes.len() > MAX_INLINE_BYTES {
-            return None;
+    let text = file
+        .extracted_content
+        .as_deref()
+        .filter(|text| !text.trim().is_empty());
+    let kind = file.document.content_type.as_deref().map(media_type);
+    let picture = if text.is_some() {
+        None
+    } else {
+        match (kind.as_deref(), file.picture_type.as_deref(), file.picture) {
+            // The waveform of a sound says nothing about it.
+            (Some(kind), Some(small @ ("image/jpeg" | "image/png")), Some(bytes))
+                if !kind.starts_with("audio/") =>
+            {
+                Some((small, bytes))
+            }
+            (Some(kind @ ("image/jpeg" | "image/png")), _, _)
+                if file.size_bytes <= MAX_PHOTO_BYTES =>
+            {
+                read_photo(objects, &file.document)
+                    .await
+                    .unwrap_or_default()
+                    .map(|bytes| (kind, bytes))
+            }
+            _ => None,
         }
-    }
-    Some(bytes)
-}
-
-fn storage_location(document: &PendingEmbedding) -> Option<(StorageTarget, ObjectKey)> {
-    let encryption = match document.storage_encryption_mode.as_str() {
-        "sse_s3" if document.storage_kms_key_arn.is_none() => EncryptionMode::SseS3,
-        "sse_kms" if document.storage_kms_key_arn.is_some() => EncryptionMode::SseKms,
-        _ => return None,
     };
-    let (role_arn, external_id) = match document.storage_backend.as_str() {
-        "platform" if document.storage_config_id.is_none() => (None, None),
-        "organization" if document.storage_config_id.is_some() => (
-            Some(document.storage_role_arn.clone()?),
-            Some(crate::infrastructure::s3::organization_storage_external_id(
-                &document.org_id,
-            )),
-        ),
-        _ => return None,
+    let embedding = gemini
+        .embed_document(
+            &file.filename,
+            file.document.content_type.as_deref(),
+            text,
+            picture
+                .as_ref()
+                .map(|(kind, bytes)| (*kind, bytes.as_slice())),
+        )
+        .await;
+    let (embedding, model) = match embedding {
+        Ok(embedding) => (Some(embedding), Some(gemini.model())),
+        Err(error) => {
+            warn!(
+                event = "embedding_request_failed",
+                error = %error,
+                "Gemini embedding request failed"
+            );
+            (None, None)
+        }
     };
-    let key = ObjectKey::new(document.object_key.clone()).ok()?;
-    Some((
-        StorageTarget {
-            bucket: document.bucket_name.clone(),
-            region: document.storage_region.clone(),
-            prefix: document.storage_prefix.clone(),
-            role_arn,
-            external_id,
-            encryption,
-            kms_key_arn: document.storage_kms_key_arn.clone(),
-        },
-        key,
-    ))
+    let indexed = embedding.is_some();
+    sqlx::query(
+        "UPDATE briefcase.search_documents \
+            SET embedding = $3, embedding_model = $4, \
+                embedding_version_id = CASE WHEN $6 THEN $5 END, \
+                embedding_status = CASE WHEN $6 THEN 'indexed' ELSE 'failed' END, \
+                embedding_error_code = CASE WHEN $6 THEN NULL ELSE 'gemini_request_failed' END, \
+                embedding_attempts = CASE WHEN $6 THEN 0 ELSE LEAST(embedding_attempts, 100) + 1 END, \
+                embedding_updated_at = clock_timestamp() \
+          WHERE org_id = $1 AND entry_id = $2 AND embedding_status IN ('pending', 'failed') \
+            AND EXISTS (SELECT 1 FROM briefcase.entries AS entry \
+                         WHERE entry.org_id = $1 AND entry.entry_id = $2 \
+                           AND entry.current_version_id = $5)",
+    )
+    .bind(&file.document.org_id)
+    .bind(file.document.entry_id)
+    .bind(embedding)
+    .bind(model)
+    .bind(file.version_id)
+    .bind(indexed)
+    .execute(pool)
+    .await?;
+    Ok(indexed)
 }

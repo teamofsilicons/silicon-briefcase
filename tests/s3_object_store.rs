@@ -18,8 +18,8 @@ use futures::TryStreamExt as _;
 use sha2::{Digest as _, Sha256};
 use silicon_briefcase::{
     application::ports::{
-        ByteRange, CopyObjectRequest, ObjectKey, ObjectStore, OpenObjectRequest, StorageTarget,
-        StoredPart, UploadPartRequest,
+        ByteRange, CopyObjectRequest, DirectPartsRequest, DirectReadRequest, ObjectKey,
+        ObjectStore, OpenObjectRequest, StorageTarget, StoredPart, UploadPartRequest,
     },
     config::{S3Encryption, S3Settings},
     domain::storage::EncryptionMode,
@@ -39,11 +39,16 @@ fn settings(bucket: String) -> anyhow::Result<S3Settings> {
         region: std::env::var("BRIEFCASE_S3_REGION").unwrap_or_else(|_| "us-east-1".to_owned()),
         bucket,
         key_prefix: "tests".to_owned(),
+        force_path_style: endpoint_url.is_some(),
         endpoint_url,
-        force_path_style: true,
         encryption: S3Encryption::SseS3,
         temporary_directory: std::env::temp_dir(),
         operation_timeout: Duration::from_secs(30),
+        files_url: std::env::var("BRIEFCASE_FILES_URL")
+            .ok()
+            .map(|value| value.parse())
+            .transpose()?,
+        accelerate: std::env::var("BRIEFCASE_S3_ACCELERATE").as_deref() == Ok("true"),
     })
 }
 
@@ -208,4 +213,123 @@ async fn collect(
 ) -> anyhow::Result<Vec<u8>> {
     let chunks: Vec<bytes::Bytes> = body.try_collect().await?;
     Ok(chunks.concat())
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
+async fn direct_links_store_and_read_without_credentials() -> anyhow::Result<()> {
+    let Ok(bucket) = std::env::var("BRIEFCASE_TEST_S3_BUCKET") else {
+        eprintln!("skipping: BRIEFCASE_TEST_S3_BUCKET is not set");
+        return Ok(());
+    };
+    let settings = settings(bucket.clone())?;
+    let store = S3ObjectStore::from_settings(&settings).await;
+    let target = StorageTarget {
+        bucket,
+        region: settings.region.clone(),
+        prefix: settings.key_prefix.clone(),
+        role_arn: None,
+        external_id: None,
+        encryption: EncryptionMode::SseS3,
+        kms_key_arn: None,
+    };
+    let key = ObjectKey::new(format!("objects/{}", Uuid::now_v7()))?;
+    let part_size = 8 * 1_048_576;
+    let bytes: Vec<u8> = (0..=250).cycle().take(part_size + 1_000).collect();
+    let parts: Vec<(u32, [u8; 32])> = (1..)
+        .zip(bytes.chunks(part_size))
+        .map(|(number, chunk)| (number, Sha256::digest(chunk).into()))
+        .collect();
+    let http = reqwest::Client::new();
+
+    let session = store.create_multipart(&target, &key, "video/mp4").await?;
+    for near in [false, true] {
+        let links = store
+            .direct_parts(DirectPartsRequest {
+                target: &target,
+                key: &key,
+                provider_upload_id: &session,
+                parts: &parts,
+                near,
+            })
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("the platform bucket has direct links"))?;
+        // The large part goes once: the plain route is slow from far away.
+        for (link, chunk) in links.iter().zip(bytes.chunks(part_size)).skip(near.into()) {
+            let send = |body: Vec<u8>| {
+                let mut request = http.put(link.url.clone()).body(body);
+                for (name, value) in &link.headers {
+                    request = request.header(name, value);
+                }
+                request.send()
+            };
+            let host = link.url.host_str().unwrap_or_default();
+            assert_eq!(host.contains("accelerate"), settings.accelerate && !near);
+            // The link takes the promised bytes and no others.
+            if chunk.len() < part_size {
+                assert_eq!(send(vec![1; chunk.len()]).await?.status(), 400);
+            }
+            let response = send(chunk.to_vec()).await?;
+            assert_eq!(response.status(), 200, "{}", response.text().await?);
+        }
+    }
+    let held = store.list_parts(&target, &key, &session).await?;
+    assert_eq!(held.len(), 2);
+    assert_eq!(held[1].byte_size(), 1_000);
+    let stored = held
+        .iter()
+        .map(|part| StoredPart {
+            part_number: part.part_number(),
+            etag: part.etag().to_owned(),
+            checksum_sha256: *part.checksum_sha256(),
+        })
+        .collect::<Vec<_>>();
+    store
+        .complete_multipart(&target, &key, &session, &stored, bytes.len() as u64)
+        .await?;
+    assert!(store.list_parts(&target, &key, &session).await.is_err());
+
+    let read = || {
+        store.direct_read(DirectReadRequest {
+            target: &target,
+            key: &key,
+            provider_version_id: None,
+            content_type: "application/octet-stream",
+            disposition: "attachment; filename=\"a b.mp4\"; filename*=UTF-8''a%20b%C3%A9.mp4",
+        })
+    };
+    let link = read()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the platform bucket has direct links"))?;
+    let response = http.get(link.clone()).send().await?;
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/octet-stream"
+    );
+    assert!(
+        response.headers()["content-disposition"]
+            .to_str()?
+            .contains("a%20b%C3%A9.mp4")
+    );
+    assert_eq!(
+        response.headers()["cache-control"],
+        "max-age=3600, immutable"
+    );
+    assert!(
+        response.bytes().await? == bytes,
+        "the stored bytes are the sent bytes"
+    );
+    let part = http.get(link.clone()).header("range", "bytes=5-9");
+    let part = part.send().await?;
+    assert_eq!(part.status(), 206);
+    assert_eq!(part.bytes().await?.as_ref(), &bytes[5..=9]);
+    // Asking again gives the same address, so whoever holds the bytes can reuse them.
+    assert_eq!(read().await?, Some(link.clone()));
+    let mut other = link;
+    other.set_path(&format!("{}x", other.path()));
+    assert_eq!(http.get(other).send().await?.status(), 403);
+
+    store.delete(&target, &key, None).await?;
+    Ok(())
 }

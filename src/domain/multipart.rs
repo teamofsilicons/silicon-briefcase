@@ -17,8 +17,6 @@ pub const GIB: u64 = 1_073_741_824;
 pub const TIB: u64 = 1_099_511_627_776;
 /// Largest file accepted by the single-request upload route.
 pub const SINGLE_UPLOAD_MAX_BYTES: u64 = 100 * MIB;
-/// Smallest declared size accepted by multipart initialization.
-pub const MULTIPART_MIN_FILE_BYTES: u64 = SINGLE_UPLOAD_MAX_BYTES + 1;
 /// Desired number of parts before applying S3 part-size limits.
 pub const MULTIPART_TARGET_PART_COUNT: u64 = 1_000;
 /// Minimum multipart part size, except for the final part.
@@ -70,15 +68,12 @@ impl MultipartPlan {
     ///
     /// # Errors
     ///
-    /// Returns [`MultipartPlanError`] when multipart is unnecessary, the file
-    /// exceeds the service limit, or the plan cannot be represented within the
-    /// provider limits.
+    /// Returns [`MultipartPlanError`] when the file is empty or exceeds the
+    /// service limit, or the plan cannot be represented within the provider
+    /// limits.
     pub fn for_file_size(file_size: u64) -> Result<Self, MultipartPlanError> {
-        if file_size < MULTIPART_MIN_FILE_BYTES {
-            return Err(MultipartPlanError::MultipartNotRequired {
-                file_size,
-                threshold: SINGLE_UPLOAD_MAX_BYTES,
-            });
+        if file_size == 0 {
+            return Err(MultipartPlanError::EmptyFile);
         }
         if file_size > MAX_UPLOAD_BYTES {
             return Err(MultipartPlanError::FileTooLarge {
@@ -177,14 +172,9 @@ fn checked_ceil_div(dividend: u64, divisor: u64) -> Result<u64, MultipartPlanErr
 /// Failure to calculate a valid multipart plan.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
 pub enum MultipartPlanError {
-    /// The single-request route must be used at or below the threshold.
-    #[error("multipart is not required for {file_size} bytes; threshold is {threshold}")]
-    MultipartNotRequired {
-        /// Declared file size.
-        file_size: u64,
-        /// Inclusive single-request threshold.
-        threshold: u64,
-    },
+    /// An empty file has no parts.
+    #[error("an empty file cannot be sent in parts")]
+    EmptyFile,
     /// The declared size exceeds the 5 TiB service limit.
     #[error("file size {file_size} exceeds maximum {maximum}")]
     FileTooLarge {
@@ -465,9 +455,8 @@ mod tests {
 
     use super::{
         CompletedPart, CompletionValidationError, GIB, MAX_UPLOAD_BYTES, MIB,
-        MULTIPART_MAX_PART_BYTES, MULTIPART_MIN_FILE_BYTES, MULTIPART_MIN_PART_BYTES,
-        MultipartPlan, MultipartUploadState, SINGLE_UPLOAD_MAX_BYTES, TIB, UploadStrategy,
-        validate_completion,
+        MULTIPART_MAX_PART_BYTES, MULTIPART_MIN_PART_BYTES, MultipartPlan, MultipartUploadState,
+        SINGLE_UPLOAD_MAX_BYTES, TIB, UploadStrategy, validate_completion,
     };
 
     fn plan(file_size: u64) -> MultipartPlan {
@@ -491,7 +480,7 @@ mod tests {
             Ok(UploadStrategy::SingleRequest)
         );
         assert!(matches!(
-            UploadStrategy::for_file_size(MULTIPART_MIN_FILE_BYTES),
+            UploadStrategy::for_file_size(SINGLE_UPLOAD_MAX_BYTES + 1),
             Ok(UploadStrategy::Multipart(_))
         ));
     }
@@ -553,7 +542,7 @@ mod tests {
     proptest! {
         #[test]
         fn valid_sizes_always_produce_bounded_exact_plans(
-            file_size in MULTIPART_MIN_FILE_BYTES..=MAX_UPLOAD_BYTES
+            file_size in 1..=MAX_UPLOAD_BYTES
         ) {
             if let Ok(plan) = MultipartPlan::for_file_size(file_size) {
                 prop_assert!(plan.part_size() >= MULTIPART_MIN_PART_BYTES);

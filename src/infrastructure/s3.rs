@@ -4,14 +4,16 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
     sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use async_trait::async_trait;
-use aws_config::{SdkConfig, sts::AssumeRoleProvider};
+use aws_config::{SdkConfig, identity::IdentityCache, sts::AssumeRoleProvider};
 use aws_credential_types::provider::SharedCredentialsProvider;
 use aws_sdk_s3::{
     Client as S3Client,
     config::Region,
+    presigning::PresigningConfig,
     types::{
         ChecksumAlgorithm, ChecksumMode, ChecksumType, CompletedMultipartUpload, CompletedPart,
         ServerSideEncryption,
@@ -39,14 +41,14 @@ use uuid::Uuid;
 
 use crate::{
     application::ports::{
-        CopyObjectRequest, DownloadRangeRequest, ObjectChecksum, ObjectChecksumAlgorithm,
-        ObjectChecksumType, ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, OpenObject,
-        OpenObjectRequest, StorageTarget, StorageValidation, StoredObject, StoredPart,
-        UploadPartRequest,
+        CopyObjectRequest, DirectPart, DirectPartsRequest, DirectReadRequest, DirectWrite,
+        DownloadRangeRequest, ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType,
+        ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, OpenObject, OpenObjectRequest,
+        StorageTarget, StorageValidation, StoredObject, StoredPart, UploadPartRequest,
     },
     config::{S3Encryption, S3Settings},
     domain::actor::OrganizationId,
-    domain::multipart::MultipartPlan,
+    domain::multipart::{self, MultipartPlan},
     domain::storage::EncryptionMode,
 };
 
@@ -57,6 +59,12 @@ const MULTIPART_DISCOVERY_PAGE_SIZE: i32 = 100;
 const MAXIMUM_MULTIPART_DISCOVERY_PAGES: usize = 10;
 const MAXIMUM_MULTIPART_DISCOVERY_UPLOADS: usize = 1000;
 const COPY_OBJECT_MAX_BYTES: u64 = 5 * 1_073_741_824;
+/// How long a direct link works at most; it always works for at least half of this.
+const DIRECT_LINK_LIFETIME: Duration = Duration::from_hours(2);
+/// Links to one file are the same for this long, so browsers and the CDN can reuse the bytes.
+const DIRECT_LINK_WINDOW: Duration = Duration::from_hours(1);
+/// An object key never gets new bytes, so whoever holds them may keep them.
+const DIRECT_READ_CACHE: &str = "max-age=3600, immutable";
 const VALIDATION_CONTENT: &[u8] = b"silicon-briefcase-storage-validation-v1";
 const UPDATED_VALIDATION_CONTENT: &[u8] = b"silicon-briefcase-storage-validation-v2";
 
@@ -125,6 +133,8 @@ pub struct S3ObjectStore {
     base_config: SdkConfig,
     endpoint_url: Option<String>,
     force_path_style: bool,
+    files_url: Option<Url>,
+    accelerate: bool,
     clients: RwLock<BTreeMap<ClientCacheKey, Arc<ResolvedClients>>>,
 }
 
@@ -137,6 +147,8 @@ struct ClientCacheKey {
 
 struct ResolvedClients {
     s3: S3Client,
+    /// Signs links through S3 Transfer Acceleration, when the bucket has it.
+    accelerated: Option<S3Client>,
     sts: StsClient,
 }
 
@@ -265,11 +277,15 @@ impl S3ObjectStore {
             .timeout_config(timeout)
             .load()
             .await;
-        Self::new(
-            base_config,
-            settings.endpoint_url.clone(),
-            settings.force_path_style,
-        )
+        Self {
+            files_url: settings.files_url.clone(),
+            accelerate: settings.accelerate,
+            ..Self::new(
+                base_config,
+                settings.endpoint_url.clone(),
+                settings.force_path_style,
+            )
+        }
     }
 
     /// Builds an adapter from the process AWS credential chain.
@@ -288,6 +304,8 @@ impl S3ObjectStore {
             base_config,
             endpoint_url: endpoint_url.map(Into::into),
             force_path_style,
+            files_url: None,
+            accelerate: false,
             clients: RwLock::new(BTreeMap::new()),
         }
     }
@@ -335,6 +353,13 @@ impl S3ObjectStore {
             let provider = provider_builder.build().await;
             config_builder =
                 config_builder.credentials_provider(SharedCredentialsProvider::new(provider));
+        } else {
+            // A link dies with the credentials that signed it, so fetch new ones in time.
+            config_builder = config_builder.identity_cache(
+                IdentityCache::lazy()
+                    .buffer_time(DIRECT_LINK_LIFETIME)
+                    .build(),
+            );
         }
 
         let shared_config = config_builder.build();
@@ -343,8 +368,11 @@ impl S3ObjectStore {
         if let Some(endpoint_url) = self.endpoint_url.as_deref() {
             s3_builder = s3_builder.endpoint_url(endpoint_url);
         }
+        let accelerated = (self.accelerate && target.role_arn.is_none())
+            .then(|| S3Client::from_conf(s3_builder.clone().accelerate(true).build()));
         Ok(ResolvedClients {
             s3: S3Client::from_conf(s3_builder.build()),
+            accelerated,
             sts: StsClient::new(&shared_config),
         })
     }
@@ -373,6 +401,20 @@ impl S3ObjectStore {
             ),
             None => encoded_source.to_string(),
         }
+    }
+
+    /// The signing time and lifetime of a link to read a file.
+    fn read_window(now: SystemTime) -> Result<PresigningConfig, ObjectStoreError> {
+        let seconds = now
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| ObjectStoreError::Internal(error.into()))?
+            .as_secs();
+        let window = DIRECT_LINK_WINDOW.as_secs();
+        PresigningConfig::builder()
+            .start_time(UNIX_EPOCH + Duration::from_secs(seconds - seconds % window))
+            .expires_in(DIRECT_LINK_LIFETIME)
+            .build()
+            .map_err(|error| ObjectStoreError::Internal(error.into()))
     }
 
     async fn cleanup_object(
@@ -1318,6 +1360,165 @@ impl ObjectStore for S3ObjectStore {
             upload_id_marker = Some(next_upload.to_owned());
         }
         Err(ObjectStoreError::Unavailable)
+    }
+
+    async fn direct_read(
+        &self,
+        request: DirectReadRequest<'_>,
+    ) -> Result<Option<Url>, ObjectStoreError> {
+        let target = request.target;
+        if target.role_arn.is_some() {
+            return Ok(None);
+        }
+        let clients = self.clients(target).await?;
+        let signed = clients
+            .s3
+            .get_object()
+            .bucket(&target.bucket)
+            .key(Self::full_key(target, request.key))
+            .set_version_id(request.provider_version_id.map(str::to_owned))
+            .response_content_type(request.content_type)
+            .response_content_disposition(request.disposition)
+            .response_cache_control(DIRECT_READ_CACHE)
+            .presigned(Self::read_window(SystemTime::now())?)
+            .await
+            .map_err(|_| ObjectStoreError::Unavailable)?;
+        let mut url =
+            Url::parse(signed.uri()).map_err(|error| ObjectStoreError::Internal(error.into()))?;
+        // The CDN passes the signature on and asks storage under the name it was signed for.
+        if let Some(files) = &self.files_url
+            && (url.set_host(files.host_str()).is_err() || url.set_port(files.port()).is_err())
+        {
+            return Err(ObjectStoreError::InvalidConfiguration);
+        }
+        Ok(Some(url))
+    }
+
+    async fn direct_write(
+        &self,
+        target: &StorageTarget,
+        key: &ObjectKey,
+        content_type: &str,
+    ) -> Result<Option<DirectWrite>, ObjectStoreError> {
+        if target.role_arn.is_some() {
+            return Ok(None);
+        }
+        let lifetime = PresigningConfig::expires_in(DIRECT_LINK_LIFETIME)
+            .map_err(|error| ObjectStoreError::Internal(error.into()))?;
+        let signed = self
+            .clients(target)
+            .await?
+            .s3
+            .put_object()
+            .bucket(&target.bucket)
+            .key(Self::full_key(target, key))
+            .content_type(content_type)
+            .presigned(lifetime)
+            .await
+            .map_err(|_| ObjectStoreError::Unavailable)?;
+        Ok(Some(DirectWrite {
+            url: Url::parse(signed.uri())
+                .map_err(|error| ObjectStoreError::Internal(error.into()))?,
+            headers: signed
+                .headers()
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                .collect(),
+        }))
+    }
+
+    async fn direct_parts(
+        &self,
+        request: DirectPartsRequest<'_>,
+    ) -> Result<Option<Vec<DirectPart>>, ObjectStoreError> {
+        let target = request.target;
+        if target.role_arn.is_some() {
+            return Ok(None);
+        }
+        let clients = self.clients(target).await?;
+        let client = clients
+            .accelerated
+            .as_ref()
+            .filter(|_| !request.near)
+            .unwrap_or(&clients.s3);
+        let lifetime = PresigningConfig::expires_in(DIRECT_LINK_LIFETIME)
+            .map_err(|error| ObjectStoreError::Internal(error.into()))?;
+        let mut links = Vec::with_capacity(request.parts.len());
+        for (part_number, checksum) in request.parts {
+            let signed = client
+                .upload_part()
+                .bucket(&target.bucket)
+                .key(Self::full_key(target, request.key))
+                .upload_id(request.provider_upload_id)
+                .part_number(
+                    i32::try_from(*part_number)
+                        .map_err(|error| ObjectStoreError::Internal(error.into()))?,
+                )
+                .checksum_sha256(STANDARD.encode(checksum))
+                .presigned(lifetime.clone())
+                .await
+                .map_err(|_| ObjectStoreError::Unavailable)?;
+            links.push(DirectPart {
+                part_number: *part_number,
+                url: Url::parse(signed.uri())
+                    .map_err(|error| ObjectStoreError::Internal(error.into()))?,
+                headers: signed
+                    .headers()
+                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                    .collect(),
+            });
+        }
+        Ok(Some(links))
+    }
+
+    async fn list_parts(
+        &self,
+        target: &StorageTarget,
+        key: &ObjectKey,
+        provider_upload_id: &str,
+    ) -> Result<Vec<multipart::CompletedPart>, ObjectStoreError> {
+        let clients = self.clients(target).await?;
+        let mut pages = clients
+            .s3
+            .list_parts()
+            .bucket(&target.bucket)
+            .key(Self::full_key(target, key))
+            .upload_id(provider_upload_id)
+            .into_paginator()
+            .send();
+        let mut parts = Vec::new();
+        while let Some(page) = pages.next().await {
+            let page = page.map_err(|error| {
+                match error
+                    .as_service_error()
+                    .and_then(|inner| inner.meta().code())
+                {
+                    Some("NoSuchUpload") => ObjectStoreError::NotFound,
+                    _ => ObjectStoreError::Unavailable,
+                }
+            })?;
+            for part in page.parts() {
+                let (Some(number), Some(etag), Some(size), Some(checksum)) = (
+                    part.part_number(),
+                    part.e_tag(),
+                    part.size(),
+                    part.checksum_sha256(),
+                ) else {
+                    return Err(ObjectStoreError::Conflict);
+                };
+                parts.push(
+                    multipart::CompletedPart::new(
+                        u32::try_from(number)
+                            .map_err(|error| ObjectStoreError::Internal(error.into()))?,
+                        etag,
+                        u64::try_from(size)
+                            .map_err(|error| ObjectStoreError::Internal(error.into()))?,
+                        decode_sha256(checksum)?,
+                    )
+                    .map_err(|error| ObjectStoreError::Internal(error.into()))?,
+                );
+            }
+        }
+        Ok(parts)
     }
 
     async fn multipart_upload_is_empty(

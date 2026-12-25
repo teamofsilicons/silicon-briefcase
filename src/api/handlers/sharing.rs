@@ -2,16 +2,14 @@
 
 use super::super::{
     auth::Action,
-    delivery, drives,
+    drives,
     dto::{LinkAccessDto, PageQuery},
     extract,
     state::AppState,
 };
+use super::content::DeliveryQuery;
 use crate::{
-    application::{
-        content::{ContentDelivery, ContentIntent, map_object_error, resolve_range},
-        ports::OpenObjectRequest,
-    },
+    application::content::{ContentDelivery, ContentIntent},
     domain::{account::is_tenant_key, entry::EntryPath},
     error::AppError,
     infrastructure::postgres::{TenantContext, sharing::LogPage},
@@ -19,7 +17,7 @@ use crate::{
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::HeaderMap,
+    http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
@@ -120,9 +118,19 @@ pub(crate) async fn logs(
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PublicQuery {
-    /// metadata, contents, inline, or attachment.
+    /// metadata, contents, inline, preview, or attachment.
     pub view: Option<String>,
     pub cursor: Option<Uuid>,
+    /// With `view=attachment`, the name to save the file under: the end of its own name (an app
+    /// that stores `20261224-k3f9a2-plan.pdf` offers `plan.pdf`). Any other name is ignored, so
+    /// a link never passes a file off as something else.
+    pub filename: Option<String>,
+    /// With `view=inline` or `attachment`, follow a redirect to storage for files of 1 MiB and more.
+    #[serde(default)]
+    pub direct: bool,
+    /// With `view=inline` or `attachment`, take the light copy of a sound file, when it has one.
+    #[serde(default)]
+    pub light: bool,
 }
 
 /// Serves what anyone with the link may read at `path` in the drive `org`.
@@ -146,7 +154,7 @@ pub(crate) async fn read_public(
                 .await?,
         )
         .into_response()),
-        "inline" | "attachment" => {
+        "inline" | "preview" | "attachment" => {
             let intent = if query.view.as_deref() == Some("attachment") {
                 ContentIntent::Download
             } else {
@@ -157,21 +165,33 @@ pub(crate) async fn read_public(
                 return super::archive::serve_public(state, tenant, path.into_inner(), headers)
                     .await;
             }
-            let content = open_public(
-                state,
-                &tenant,
-                path.as_str(),
-                delivery::requested_range(headers)?,
-            )
-            .await?;
-            delivery::response(content, intent)
+            let mut target = state
+                .content_adapter
+                .public_download(&tenant, path.as_str())
+                .await?;
+            if query.view.as_deref() == Some("preview")
+                && let Some((content_type, bytes)) =
+                    repo.public_thumbnail(&tenant, target.entry_id).await?
+            {
+                return super::content::picture(headers, &target, content_type, bytes);
+            }
+            if let Some(name) = query.filename
+                && !name.is_empty()
+                && target.filename.ends_with(&name)
+            {
+                target.filename = name;
+            }
+            let how = DeliveryQuery {
+                direct: query.direct,
+                light: query.light,
+            };
+            return super::content::deliver(state, headers, &tenant, target, intent, how).await;
         }
         _ => Err(AppError::bad_request("invalid_view")),
     }?;
-    response.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
 }
 
@@ -182,23 +202,5 @@ pub(super) async fn open_public(
     range: Option<crate::application::ports::RangeRequest>,
 ) -> Result<ContentDelivery, AppError> {
     let target = state.content_adapter.public_download(tenant, path).await?;
-    let range = range.map(|r| resolve_range(r, target.size)).transpose()?;
-    let object = state
-        .objects
-        .open_object(OpenObjectRequest {
-            target: &target.target,
-            key: &target.key,
-            provider_version_id: target.provider_version_id.as_deref(),
-            range,
-        })
-        .await
-        .map_err(|e| map_object_error(&e))?;
-    Ok(ContentDelivery {
-        filename: target.filename,
-        content_type: target.content_type,
-        total_size: object.total_size,
-        range: object.range,
-        etag: object.etag,
-        body: object.body,
-    })
+    state.content.open_target(target, range).await
 }

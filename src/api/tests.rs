@@ -37,7 +37,7 @@ pub(crate) const TEST_APP_SECRET: &str = "sa_app_briefcase_test_secret_012345678
 /// A well-formed webhook signing secret for tests.
 pub(crate) const TEST_WEBHOOK_SECRET: &str = "whsec_briefcase_test_signing_secret_0123456789";
 
-const CONTRACT: [(&str, &str, &str); 73] = [
+const CONTRACT: [(&str, &str, &str); 75] = [
     ("/accounts/{account}/share-review", "get", "200"),
     ("/accounts/{account}/share-review/{id}", "post", "204"),
     (
@@ -77,12 +77,14 @@ const CONTRACT: [(&str, &str, &str); 73] = [
     ("/org/{org_id}/{path}", "get", "200"),
     ("/entries/{entry_id}/archive", "get", "200"),
     ("/uploads", "post", "201"),
+    ("/uploads/direct", "post", "201"),
     ("/obo/files", "post", "410"),
     ("/obo/uploads/reserve", "post", "200"),
     ("/obo/uploads/commit", "post", "200"),
     ("/obo/uploads/status", "post", "200"),
     ("/obo/uploads/cancel", "post", "200"),
     ("/obo/uploads/{upload_id}/content", "put", "200"),
+    ("/obo/uploads/{upload_id}/parts", "post", "200"),
     ("/obo/folders/create", "post", "201"),
     ("/obo/entries/list", "post", "200"),
     ("/obo/files/read", "post", "200"),
@@ -218,7 +220,7 @@ fn openapi_models_accounts_tokens_and_proofs_explicitly() -> anyhow::Result<()> 
         );
     }
 
-    // Only the capability transfer still names a tenant selector header;
+    // Only the capability transfers still name a tenant selector header;
     // every other operation derives the tenant from the verified credential.
     let text = include_str!("../../openapi.yaml");
     assert_eq!(
@@ -228,8 +230,8 @@ fn openapi_models_accounts_tokens_and_proofs_explicitly() -> anyhow::Result<()> 
     );
     assert_eq!(
         text.matches("#/components/parameters/UploadTenant").count(),
-        1,
-        "only transferDelegatedUpload selects a tenant by header"
+        2,
+        "only the capability transfers select a tenant by header"
     );
     assert!(!text.contains("X-Briefcase-App-Secret"));
     assert!(!text.contains("X-IAM-OBO-Access-Token"));
@@ -490,6 +492,8 @@ pub(crate) fn test_state_with_store(
         encryption: S3Encryption::SseS3,
         temporary_directory: std::env::temp_dir().join("silicon-briefcase-tests"),
         operation_timeout: Duration::from_secs(1),
+        files_url: None,
+        accelerate: false,
     };
     let metadata_repository: Arc<dyn MetadataRepository> = Arc::new(repository.clone());
     let concrete_content = Arc::new(PostgresContentRepository::new(repository, s3.clone()));
@@ -554,7 +558,6 @@ pub(crate) fn test_state_with_store(
         metadata: MetadataService::new(metadata_repository),
         content,
         content_adapter: concrete_content,
-        objects: object_store,
         delegated_uploads,
         database,
         contract_database: None,

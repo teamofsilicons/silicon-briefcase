@@ -6,10 +6,10 @@ mod email;
 mod embeddings;
 mod extraction;
 pub(crate) mod lifetimes;
-mod maintenance;
+pub(crate) mod maintenance;
 mod outbox;
 mod policy;
-mod previews;
+pub(crate) mod previews;
 
 use std::io;
 
@@ -23,8 +23,10 @@ use tracing::{error, info};
 
 use crate::{
     application::ports::ObjectStore,
-    config::{WorkerProcessSettings, WorkerSettings},
-    infrastructure::{gemini::GeminiEmbeddingService, postgres, s3::S3ObjectStore},
+    config::{S3Settings, WorkerProcessSettings, WorkerSettings},
+    infrastructure::{
+        gemini::GeminiEmbeddingService, postgres, render::RenderFunction, s3::S3ObjectStore,
+    },
 };
 
 /// Runs the durable worker until an interrupt or termination signal arrives.
@@ -44,10 +46,19 @@ pub async fn run(settings: WorkerProcessSettings) -> anyhow::Result<()> {
         .context("worker database connection failed")?;
     postgres::verify_cross_tenant_role(&pool).await?;
 
-    let objects = S3ObjectStore::from_settings(&settings.s3).await;
+    // The render function reads from storage itself, not through the readers' CDN.
+    let storage = S3Settings {
+        files_url: None,
+        ..settings.s3.clone()
+    };
+    let objects = S3ObjectStore::from_settings(&storage).await;
     let gemini = GeminiEmbeddingService::from_settings(&settings.gemini)?;
+    let reader = match settings.render_function {
+        Some(name) => Some(RenderFunction::new(name, storage.region).await),
+        None => None,
+    };
     let runtime = WorkerRuntime::new(settings.worker, settings.s3.operation_timeout)?;
-    let result = Box::pin(runtime.run(&pool, &objects, gemini.as_ref())).await;
+    let result = Box::pin(runtime.run(&pool, &objects, gemini.as_ref(), reader.as_ref())).await;
     pool.close().await;
     result
 }
@@ -90,18 +101,21 @@ impl WorkerRuntime {
         pool: &PgPool,
         objects: &O,
         gemini: Option<&GeminiEmbeddingService>,
+        reader: Option<&RenderFunction>,
     ) -> anyhow::Result<()>
     where
         O: ObjectStore + ?Sized,
     {
         let email = email::Sender::from_environment()?;
         let mut poll_timer = interval(self.settings.poll_interval);
-        let mut maintenance = interval(self.settings.maintenance_interval);
         poll_timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        maintenance.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
         let shutdown = shutdown_signal();
         tokio::pin!(shutdown);
+        // Beside the fast work, not before it: reading a long recording must not hold up an
+        // email or a file's deletion. Stopping part-way is safe, as after a crash.
+        let maintenance = self.maintain(pool, objects, gemini, reader);
+        tokio::pin!(maintenance);
 
         info!(event = "worker_started", "background worker started");
         loop {
@@ -129,12 +143,28 @@ impl WorkerRuntime {
                         );
                     }
                 }
-                _ = maintenance.tick() => {
-                    self.run_maintenance(pool, objects, gemini).await;
-                }
+                () = &mut maintenance => {}
             }
         }
         Ok(())
+    }
+
+    /// Runs the maintenance pass at its interval, for as long as it is polled.
+    async fn maintain<O>(
+        &self,
+        pool: &PgPool,
+        objects: &O,
+        gemini: Option<&GeminiEmbeddingService>,
+        reader: Option<&RenderFunction>,
+    ) where
+        O: ObjectStore + ?Sized,
+    {
+        let mut timer = interval(self.settings.maintenance_interval);
+        timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            timer.tick().await;
+            self.run_maintenance(pool, objects, gemini, reader).await;
+        }
     }
 
     async fn sweep_lifetimes(pool: &PgPool, batch_size: i64) {
@@ -161,6 +191,7 @@ impl WorkerRuntime {
         pool: &PgPool,
         objects: &O,
         gemini: Option<&GeminiEmbeddingService>,
+        reader: Option<&RenderFunction>,
     ) where
         O: ObjectStore + ?Sized,
     {
@@ -183,7 +214,24 @@ impl WorkerRuntime {
             );
         }
 
-        if let Ok(stats) = previews::run(pool, self.batch_size).await {
+        // In this order: a card shows the text, and an embedding is made of both.
+        if let Ok(stats) = extraction::run(pool, objects, self.batch_size).await {
+            info!(
+                event = "search_extraction_completed",
+                documents_indexed = stats.indexed,
+                documents_unsupported = stats.unsupported,
+                documents_deferred = stats.deferred,
+                "search extraction batch completed"
+            );
+        } else {
+            error!(
+                event = "search_extraction_failed",
+                error_code = "extraction_database_error",
+                "search extraction batch failed"
+            );
+        }
+
+        if let Ok(stats) = previews::run(pool, objects, reader, self.batch_size).await {
             info!(
                 event = "preview_generation_completed",
                 generated = stats.generated,
@@ -204,7 +252,6 @@ impl WorkerRuntime {
                     event = "embedding_index_completed",
                     indexed = stats.indexed,
                     failed = stats.failed,
-                    deferred = stats.deferred,
                     model = gemini.model(),
                     "Gemini embedding batch completed"
                 );
@@ -215,22 +262,6 @@ impl WorkerRuntime {
                     "Gemini embedding batch failed"
                 );
             }
-        }
-
-        if let Ok(stats) = extraction::run(pool, objects, self.batch_size).await {
-            info!(
-                event = "search_extraction_completed",
-                documents_indexed = stats.indexed,
-                documents_unsupported = stats.unsupported,
-                documents_deferred = stats.deferred,
-                "search extraction batch completed"
-            );
-        } else {
-            error!(
-                event = "search_extraction_failed",
-                error_code = "extraction_database_error",
-                "search extraction batch failed"
-            );
         }
 
         if let Ok(stats) = delegated_cleanup::process_batch(

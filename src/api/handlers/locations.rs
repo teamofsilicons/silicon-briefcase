@@ -38,7 +38,7 @@ use super::{
         mapping::metadata_error,
         state::AppState,
     },
-    content,
+    content::{self, DeliveryQuery},
     sharing::{self, PublicQuery},
 };
 use crate::{
@@ -193,7 +193,11 @@ async fn serve(
             headers,
             drive,
             path.as_str(),
-            PublicQuery { view, cursor: None },
+            PublicQuery {
+                view,
+                direct: query.direct,
+                ..PublicQuery::default()
+            },
         )
         .await;
     }
@@ -218,7 +222,11 @@ async fn serve(
     if entry.is_folder() && !matches!(intent, ContentIntent::Download) {
         return Err(AppError::NotFound);
     }
-    content::serve(state, headers, &context, entry.id(), intent).await
+    let how = DeliveryQuery {
+        direct: query.direct,
+        light: false,
+    };
+    content::serve(state, headers, &context, entry.id(), intent, how).await
 }
 
 /// Where a pre-migration address leads: the drive it was moved to, or a

@@ -413,9 +413,15 @@ where
                 .await
         }
         CleanupKind::VersionDelete => {
-            objects
-                .delete(&target, &key, job.object_version_id.as_deref())
-                .await
+            // Its light copy first: once the file is gone nothing remembers there was one.
+            match objects.delete(&target, &key.light_copy(), None).await {
+                Ok(()) | Err(ObjectStoreError::NotFound) => {
+                    objects
+                        .delete(&target, &key, job.object_version_id.as_deref())
+                        .await
+                }
+                error => error,
+            }
         }
     };
 

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde_yaml::{Mapping, Value};
 
-const EXPECTED_OPERATIONS: [&str; 73] = [
+const EXPECTED_OPERATIONS: [&str; 75] = [
     "listShareReview",
     "decideShareReview",
     "allowReviewSender",
@@ -59,9 +59,11 @@ const EXPECTED_OPERATIONS: [&str; 73] = [
     "revokePermission",
     "searchFiles",
     "transferDelegatedUpload",
+    "transferDelegatedUploadDirectly",
     "trashEntryOnBehalfOfMember",
     "updateEntry",
     "uploadFile",
+    "uploadFileDirectly",
     "listInvitations",
     "createInvitation",
     "revokeInvitation",
@@ -242,7 +244,7 @@ fn the_served_operation_registry_matches_the_published_contract() -> anyhow::Res
 #[test]
 fn the_contract_is_version_five_with_accounts_security() -> anyhow::Result<()> {
     let document = serde_yaml::from_str::<Value>(include_str!("../openapi.yaml"))?;
-    assert_eq!(document["info"]["version"].as_str(), Some("5.4.0"));
+    assert_eq!(document["info"]["version"].as_str(), Some("5.5.0"));
     assert_eq!(
         document["info"]["version"].as_str(),
         Some(silicon_briefcase::api::versioning::CONTRACT_VERSION)

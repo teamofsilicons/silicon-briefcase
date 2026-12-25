@@ -273,6 +273,25 @@ where
     Ok(bytes_fingerprint(operation, &canonical))
 }
 
+/// Reads a SHA-256 in lowercase hexadecimal.
+pub(crate) fn sha256(value: &str) -> Result<[u8; 32], AppError> {
+    let mut digest = [0_u8; 32];
+    if value.bytes().any(|byte| byte.is_ascii_uppercase())
+        || hex::decode_to_slice(value, &mut digest).is_err()
+    {
+        return Err(AppError::validation("invalid_sha256"));
+    }
+    Ok(digest)
+}
+
+/// Whether the CDN says the caller is where the bucket is, so that sending to
+/// it directly is as fast as S3 Transfer Acceleration and free.
+pub(crate) fn near_storage(headers: &HeaderMap) -> bool {
+    headers
+        .get("cloudfront-viewer-country")
+        .is_some_and(|country| country == "US" || country == "CA")
+}
+
 pub(crate) fn entry_id(value: Uuid) -> Result<EntryId, AppError> {
     EntryId::from_uuid(value).map_err(|_| AppError::NotFound)
 }

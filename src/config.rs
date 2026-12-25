@@ -54,6 +54,8 @@ pub struct WorkerProcessSettings {
     pub worker: WorkerSettings,
     /// Optional Gemini embeddings integration.
     pub gemini: GeminiSettings,
+    /// Name or ARN of the function that reads documents, video and sound.
+    pub render_function: Option<String>,
     /// Tracing filter directive.
     pub log_filter: String,
 }
@@ -139,6 +141,10 @@ pub struct S3Settings {
     pub temporary_directory: PathBuf,
     /// Deadline for one S3 control- or data-plane operation.
     pub operation_timeout: Duration,
+    /// Address of the CDN in front of the platform bucket, for direct downloads.
+    pub files_url: Option<Url>,
+    /// Whether the platform bucket has S3 Transfer Acceleration turned on.
+    pub accelerate: bool,
 }
 
 /// Server-side encryption for the platform bucket.
@@ -257,6 +263,7 @@ impl WorkerProcessSettings {
             s3,
             worker,
             gemini,
+            render_function: optional("BRIEFCASE_RENDER_FUNCTION"),
             log_filter: value_or("BRIEFCASE_LOG_FILTER", "silicon_briefcase=info"),
         })
     }
@@ -459,6 +466,10 @@ fn s3_settings() -> Result<S3Settings, SettingsError> {
         encryption,
         temporary_directory,
         operation_timeout: duration_secs("BRIEFCASE_S3_OPERATION_TIMEOUT_SECONDS", 1_800)?,
+        files_url: optional("BRIEFCASE_FILES_URL")
+            .map(|value| parse("BRIEFCASE_FILES_URL", &value))
+            .transpose()?,
+        accelerate: parse_or("BRIEFCASE_S3_ACCELERATE", "false")?,
     };
     require_nonzero_duration(
         "BRIEFCASE_S3_OPERATION_TIMEOUT_SECONDS",
@@ -550,12 +561,6 @@ fn validate_environment_safety(
         require_https(name, url)?;
     }
     validate_storage_environment_safety(environment, s3)?;
-    if server.bind_addr.ip().is_loopback() {
-        return Err(invalid(
-            "BRIEFCASE_BIND_ADDR",
-            "must not bind only to loopback in production",
-        ));
-    }
     Ok(())
 }
 

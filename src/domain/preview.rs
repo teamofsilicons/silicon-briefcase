@@ -1,11 +1,158 @@
-//! Small, deterministic preview images used before a format-specific renderer is available.
+//! Preview images: a small copy of a photo, and a deterministic card for every other file.
 
-use std::fmt::Write as _;
+use std::{fmt::Write as _, io::Cursor};
+
+use image::{
+    DynamicImage, ImageDecoder as _, ImageEncoder as _, ImageFormat, ImageReader,
+    codecs::{
+        jpeg::JpegEncoder,
+        png::{PngDecoder, PngEncoder},
+        webp::WebPDecoder,
+    },
+    metadata::Orientation,
+};
 
 /// Width of the generated preview card.
 pub const PREVIEW_WIDTH: u32 = 640;
 /// Height of the generated preview card.
 pub const PREVIEW_HEIGHT: u32 = 360;
+
+/// Longest side of a photo's small copy: what a chat shows, on a screen with two pixels per point.
+const THUMBNAIL_EDGE: u32 = 800;
+/// Largest file read to make one.
+pub const THUMBNAIL_SOURCE_MAX_BYTES: u64 = 32 << 20;
+/// Largest PNG or WebP decoded, in bytes of pixels; they are decoded whole.
+const DECODED_MAX_BYTES: u64 = 64_000_000;
+/// Most pixels of a JPEG. It is decoded at a fraction of its size, so a large one is cheap.
+const JPEG_MAX_PIXELS: u64 = 50_000_000;
+/// The same for a progressive JPEG, whose coefficients are all held until its last scan.
+const PROGRESSIVE_JPEG_MAX_PIXELS: u64 = 16_000_000;
+
+/// A photo's small copy.
+#[derive(Clone, Debug)]
+pub struct Thumbnail {
+    /// `image/jpeg`, or `image/png` for a photo with transparency.
+    pub content_type: &'static str,
+    /// The encoded picture.
+    pub bytes: Vec<u8>,
+    /// Width in pixels, the way up it is shown.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+}
+
+/// Whether a file of this declared type and size may get a [`thumbnail`].
+#[must_use]
+pub fn may_have_thumbnail(content_type: Option<&str>, size_bytes: Option<u64>) -> bool {
+    let essence = content_type.and_then(|value| value.split(';').next());
+    size_bytes.is_some_and(|size| size <= THUMBNAIL_SOURCE_MAX_BYTES)
+        && essence.is_some_and(|value| {
+            ["image/jpeg", "image/png", "image/webp"]
+                .iter()
+                .any(|known| value.trim().eq_ignore_ascii_case(known))
+        })
+}
+
+/// A decoded picture, how to turn it, and the colours it is in.
+type Decoded = (DynamicImage, Orientation, Option<Vec<u8>>);
+
+fn decoded_jpeg(file: &[u8]) -> Option<Decoded> {
+    use jpeg_decoder::{CodingProcess, Decoder, PixelFormat};
+    let mut decoder = Decoder::new(file);
+    decoder.read_info().ok()?;
+    let info = decoder.info()?;
+    let most = match info.coding_process {
+        CodingProcess::DctSequential => JPEG_MAX_PIXELS,
+        CodingProcess::DctProgressive => PROGRESSIVE_JPEG_MAX_PIXELS,
+        CodingProcess::Lossless => return None,
+    };
+    if u32::from(info.width.max(info.height)) <= THUMBNAIL_EDGE
+        || u64::from(info.width) * u64::from(info.height) > most
+    {
+        return None;
+    }
+    // An eighth, a quarter, a half or all of it: the smallest that covers the small copy.
+    let edge = f64::from(THUMBNAIL_EDGE) / f64::from(info.width.max(info.height));
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "both are at most THUMBNAIL_EDGE"
+    )]
+    let covering = |side: u16| (f64::from(side) * edge).ceil() as u16;
+    let (width, height) = decoder
+        .scale(covering(info.width), covering(info.height))
+        .ok()?;
+    let pixels = decoder.decode().ok()?;
+    let (width, height) = (u32::from(width), u32::from(height));
+    let picture = match info.pixel_format {
+        PixelFormat::RGB24 => image::RgbImage::from_raw(width, height, pixels)?.into(),
+        PixelFormat::L8 => image::GrayImage::from_raw(width, height, pixels)?.into(),
+        PixelFormat::L16 | PixelFormat::CMYK32 => return None,
+    };
+    let orientation = decoder
+        .exif_data()
+        .and_then(Orientation::from_exif_chunk)
+        .unwrap_or(Orientation::NoTransforms);
+    Some((picture, orientation, decoder.icc_profile()))
+}
+
+fn decoded_still(file: &[u8], format: ImageFormat) -> Option<Decoded> {
+    let moves = match format {
+        ImageFormat::Png => PngDecoder::new(Cursor::new(file)).ok()?.is_apng().ok()?,
+        ImageFormat::WebP => WebPDecoder::new(Cursor::new(file)).ok()?.has_animation(),
+        _ => return None,
+    };
+    let mut decoder = ImageReader::with_format(Cursor::new(file), format)
+        .into_decoder()
+        .ok()?;
+    let (width, height) = decoder.dimensions();
+    if moves || width.max(height) <= THUMBNAIL_EDGE || decoder.total_bytes() > DECODED_MAX_BYTES {
+        return None;
+    }
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let colours = decoder.icc_profile().ok().flatten();
+    let picture = DynamicImage::from_decoder(decoder).ok()?;
+    Some((picture, orientation, colours))
+}
+
+/// The small copy of a JPEG, PNG or WebP photo, turned the way its camera held it and in its own
+/// colours. `None` when the photo itself is what to show: it is small already, it moves, it is
+/// too large to decode here, or it is not a picture after all.
+#[must_use]
+pub fn thumbnail(file: &[u8]) -> Option<Thumbnail> {
+    let (picture, orientation, colours) = match image::guess_format(file).ok()? {
+        ImageFormat::Jpeg => decoded_jpeg(file)?,
+        format => decoded_still(file, format)?,
+    };
+    let mut small = picture.thumbnail(THUMBNAIL_EDGE, THUMBNAIL_EDGE);
+    drop(picture);
+    small.apply_orientation(orientation);
+
+    let mut bytes = Vec::new();
+    let transparent =
+        small.color().has_alpha() && small.to_rgba8().pixels().any(|pixel| pixel.0[3] < 255);
+    let content_type = if transparent {
+        let mut encoder = PngEncoder::new(&mut bytes);
+        if let Some(colours) = colours {
+            let _ = encoder.set_icc_profile(colours);
+        }
+        small.to_rgba8().write_with_encoder(encoder).ok()?;
+        "image/png"
+    } else {
+        let mut encoder = JpegEncoder::new_with_quality(&mut bytes, 80);
+        if let Some(colours) = colours {
+            let _ = encoder.set_icc_profile(colours);
+        }
+        small.to_rgb8().write_with_encoder(encoder).ok()?;
+        "image/jpeg"
+    };
+    (bytes.len() < file.len()).then(|| Thumbnail {
+        content_type,
+        width: small.width(),
+        height: small.height(),
+        bytes,
+    })
+}
 
 /// Builds a safe SVG preview card for one stored file.
 ///
@@ -77,7 +224,84 @@ fn format_bytes(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::render_svg;
+    use std::io::Cursor;
+
+    use image::{DynamicImage, GenericImageView as _, ImageFormat, Rgba, RgbaImage};
+
+    use super::{may_have_thumbnail, render_svg, thumbnail};
+
+    /// A 1600 x 1000 photo: red on the left, noisy blue on the right.
+    fn photo(alpha: u8) -> DynamicImage {
+        RgbaImage::from_fn(1_600, 1_000, |x, y| {
+            let noise = u8::try_from((x * 31 + y * 17) % 97).unwrap_or(0);
+            if x < 800 {
+                Rgba([220, noise, 20, 255])
+            } else {
+                Rgba([20, noise, 220, alpha])
+            }
+        })
+        .into()
+    }
+
+    fn encoded(photo: &DynamicImage, format: ImageFormat) -> anyhow::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        photo.write_to(&mut Cursor::new(&mut bytes), format)?;
+        Ok(bytes)
+    }
+
+    #[test]
+    fn a_photo_gets_a_small_copy_the_right_way_up() -> anyhow::Result<()> {
+        let jpeg = encoded(&photo(255).to_rgb8().into(), ImageFormat::Jpeg)?;
+        let small = thumbnail(&jpeg).ok_or_else(|| anyhow::anyhow!("no thumbnail"))?;
+        assert_eq!((small.width, small.height), (800, 500));
+        assert_eq!(small.content_type, "image/jpeg");
+        assert!(small.bytes.len() < jpeg.len());
+
+        // The same photo from a camera held on its side (EXIF orientation 6: turn it right).
+        let mut turned = jpeg[..2].to_vec();
+        turned.extend_from_slice(b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01");
+        turned.extend_from_slice(b"\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0");
+        turned.extend_from_slice(&jpeg[2..]);
+        let small = thumbnail(&turned).ok_or_else(|| anyhow::anyhow!("no thumbnail"))?;
+        assert_eq!((small.width, small.height), (500, 800));
+        let top = image::load_from_memory(&small.bytes)?.get_pixel(250, 100);
+        assert!(
+            top.0[0] > 150 && top.0[2] < 100,
+            "the left side is now the top: {top:?}"
+        );
+
+        let clear = encoded(&photo(0), ImageFormat::Png)?;
+        let small = thumbnail(&clear).ok_or_else(|| anyhow::anyhow!("no thumbnail"))?;
+        assert_eq!(small.content_type, "image/png");
+        assert_eq!(
+            image::load_from_memory(&small.bytes)?.get_pixel(700, 100).0[3],
+            0
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn what_needs_no_small_copy_gets_none() -> anyhow::Result<()> {
+        let small = encoded(&photo(255).thumbnail(400, 400), ImageFormat::Png)?;
+        assert!(thumbnail(&small).is_none(), "small already");
+        assert!(thumbnail(b"<svg onload=alert(1)>").is_none(), "not a photo");
+        let jpeg = encoded(&photo(255).to_rgb8().into(), ImageFormat::Jpeg)?;
+        assert!(thumbnail(&jpeg[..400]).is_none(), "cut short");
+        // A header that claims 65,500 x 65,500 pixels is refused before anything is decoded.
+        let mut bomb = jpeg.clone();
+        let frame = bomb
+            .windows(2)
+            .position(|marker| marker == [0xff, 0xc0])
+            .ok_or_else(|| anyhow::anyhow!("no frame header"))?;
+        bomb[frame + 5..frame + 9].copy_from_slice(&[0xff, 0xdc, 0xff, 0xdc]);
+        assert!(thumbnail(&bomb).is_none(), "too large to decode");
+
+        assert!(may_have_thumbnail(Some("image/JPEG; q=1"), Some(5_000_000)));
+        assert!(!may_have_thumbnail(Some("image/jpeg"), Some(64 << 20)));
+        assert!(!may_have_thumbnail(Some("image/svg+xml"), Some(1_000)));
+        assert!(!may_have_thumbnail(None, Some(1_000)));
+        Ok(())
+    }
 
     #[test]
     fn preview_escapes_untrusted_file_names() -> anyhow::Result<()> {

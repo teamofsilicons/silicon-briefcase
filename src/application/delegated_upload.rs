@@ -15,11 +15,15 @@ use uuid::Uuid;
 
 use crate::{
     application::{
-        content::{map_object_error, sha256_file_range},
+        content::{
+            DirectUpload, DirectUploadLinks, direct_plan, map_object_error, missing_parts,
+            sha256_file_range,
+        },
         context::ExecutionContext,
         ports::{
-            ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType, ObjectKey, ObjectStore,
-            ObjectStoreError, StorageTarget, StoredObject, StoredPart, UploadPartRequest,
+            DirectPartsRequest, ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType,
+            ObjectKey, ObjectStore, ObjectStoreError, StorageTarget, StoredObject, StoredPart,
+            UploadPartRequest,
         },
     },
     domain::{
@@ -185,6 +189,17 @@ pub trait DelegatedUploadRepository: Send + Sync {
         lease_seconds: i64,
     ) -> Result<DelegatedUploadTransfer, AppError>;
 
+    /// Claims a reservation for parts its sender stores itself, or finds the
+    /// session an earlier call opened with the same capability. The capability
+    /// keeps working, and the claim lasts, until the reservation expires.
+    async fn claim_direct(
+        &self,
+        scope: &DelegatedUploadScope,
+        upload_id: Uuid,
+        capability_hash: &[u8; 32],
+        part_sha256: &[[u8; 32]],
+    ) -> Result<(DelegatedUploadTransfer, Option<String>), AppError>;
+
     /// CAS-validates state, lease and test generation before EACH mutation.
     /// The first call durably marks that provider bytes may now exist.
     async fn before_provider_write(
@@ -200,10 +215,12 @@ pub trait DelegatedUploadRepository: Send + Sync {
     ) -> Result<(), AppError>;
 
     /// Records the exact created multipart ID before any parts are uploaded.
+    /// A direct upload gives its capability back so its sender can return.
     async fn record_multipart(
         &self,
         transfer: &DelegatedUploadTransfer,
         provider_upload_id: &str,
+        capability_hash: Option<&[u8; 32]>,
     ) -> Result<(), AppError>;
 
     /// Freezes verified object evidence without publishing any entry.
@@ -435,6 +452,124 @@ where
         result
     }
 
+    /// Moves a direct transfer on: links for the parts storage does not hold
+    /// yet, or the staged file once it holds them all.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid grant, parts that do not fit the
+    /// manifest, a customer's own storage, or a provider or persistence
+    /// failure. The sender asks again after any of the last two.
+    pub async fn direct(
+        &self,
+        scope: &DelegatedUploadScope,
+        upload_id: Uuid,
+        capability: &SecretString,
+        part_sha256: &[[u8; 32]],
+        near: bool,
+    ) -> Result<DirectUpload<DelegatedUploadStatus>, AppError> {
+        let hash = capability_hash(capability.expose_secret())?;
+        let (transfer, session) = self
+            .repository
+            .claim_direct(scope, upload_id, &hash, part_sha256)
+            .await?;
+        let provider_id = match session {
+            Some(provider_id) => provider_id,
+            None => self.open_direct_session(&transfer, &hash).await?,
+        };
+        let plan = direct_plan(transfer.size, &transfer.sha256, part_sha256)?;
+        let expected = composite_checksum(part_sha256)?;
+        let result = match self
+            .objects
+            .list_parts(&transfer.target, &transfer.key, &provider_id)
+            .await
+        {
+            Ok(held) => {
+                let missing = missing_parts(plan, part_sha256, &held);
+                if !missing.is_empty() {
+                    let parts = self
+                        .objects
+                        .direct_parts(DirectPartsRequest {
+                            target: &transfer.target,
+                            key: &transfer.key,
+                            provider_upload_id: &provider_id,
+                            parts: &missing,
+                            near,
+                        })
+                        .await
+                        .map_err(|error| map_object_error(&error))?
+                        .ok_or_else(|| AppError::conflict("direct_upload_unavailable"))?;
+                    return Ok(DirectUpload::Missing(DirectUploadLinks {
+                        upload_id,
+                        part_size: plan.part_size(),
+                        part_count: plan.part_count(),
+                        expires_at: transfer.lease_expires_at,
+                        parts,
+                    }));
+                }
+                let parts = held
+                    .iter()
+                    .map(|part| StoredPart {
+                        part_number: part.part_number(),
+                        etag: part.etag().to_owned(),
+                        checksum_sha256: *part.checksum_sha256(),
+                    })
+                    .collect::<Vec<_>>();
+                self.provider_mutation(
+                    self.repository.before_provider_completion(&transfer),
+                    || {
+                        self.objects.complete_multipart(
+                            &transfer.target,
+                            &transfer.key,
+                            &provider_id,
+                            &parts,
+                            transfer.size,
+                        )
+                    },
+                )
+                .await?
+            }
+            // The session is gone once its object exists: an earlier call finished it.
+            Err(error @ ObjectStoreError::NotFound) => Err(error),
+            Err(error) => return Err(map_object_error(&error)),
+        };
+        let stored = self.reconcile_write(&transfer, result, &expected).await?;
+        self.repository
+            .complete_transfer(&transfer, &stored)
+            .await
+            .map(DirectUpload::Stored)
+    }
+
+    async fn open_direct_session(
+        &self,
+        transfer: &DelegatedUploadTransfer,
+        capability_hash: &[u8; 32],
+    ) -> Result<String, AppError> {
+        // Dropped before it is disarmed, the lease leaves the session to cleanup.
+        let mut lease = DelegatedUploadLease {
+            repository: Arc::clone(&self.repository),
+            transfer: transfer.clone(),
+            provider_upload_id: None,
+            stored: None,
+            armed: true,
+        };
+        let provider_id = self
+            .provider_mutation(self.repository.before_provider_write(transfer), || {
+                self.objects.create_multipart(
+                    &transfer.target,
+                    &transfer.key,
+                    &transfer.content_type,
+                )
+            })
+            .await?
+            .map_err(|error| map_object_error(&error))?;
+        lease.provider_upload_id = Some(provider_id.clone());
+        self.repository
+            .record_multipart(transfer, &provider_id, Some(capability_hash))
+            .await?;
+        lease.armed = false;
+        Ok(provider_id)
+    }
+
     async fn store_multipart(
         &self,
         lease: &mut DelegatedUploadLease<R>,
@@ -458,7 +593,7 @@ where
             .map_err(|error| map_object_error(&error))?;
         lease.provider_upload_id = Some(provider_id.clone());
         self.repository
-            .record_multipart(&lease.transfer, &provider_id)
+            .record_multipart(&lease.transfer, &provider_id, None)
             .await?;
         for part in &mut parts {
             let part_size =
@@ -655,7 +790,7 @@ async fn prepare_parts(
     plan: MultipartPlan,
 ) -> Result<(Vec<StoredPart>, ObjectChecksum), AppError> {
     let mut parts = Vec::with_capacity(plan.part_count() as usize);
-    let mut composite = Sha256::new();
+    let mut checksums = Vec::with_capacity(plan.part_count() as usize);
     for part_number in 1..=plan.part_count() {
         let offset = u64::from(part_number - 1) * plan.part_size();
         let size = plan
@@ -664,22 +799,26 @@ async fn prepare_parts(
                 category: "delegated_upload_plan",
             })?;
         let checksum = sha256_file_range(path, offset, size).await?;
-        composite.update(checksum);
+        checksums.push(checksum);
         parts.push(StoredPart {
             part_number,
             etag: String::new(),
             checksum_sha256: checksum,
         });
     }
-    let expected = checksum(
+    Ok((parts, composite_checksum(&checksums)?))
+}
+
+/// The checksum storage gives an object assembled from parts with these digests.
+fn composite_checksum(parts: &[[u8; 32]]) -> Result<ObjectChecksum, AppError> {
+    checksum(
         ObjectChecksumType::Composite,
         format!(
             "{}-{}",
-            STANDARD.encode(composite.finalize()),
-            plan.part_count()
+            STANDARD.encode(Sha256::digest(parts.as_flattened())),
+            parts.len()
         ),
-    )?;
-    Ok((parts, expected))
+    )
 }
 
 fn checksum(kind: ObjectChecksumType, encoded: String) -> Result<ObjectChecksum, AppError> {

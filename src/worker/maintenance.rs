@@ -10,7 +10,7 @@ use sqlx::PgPool;
 const RETAINED_NOTIFICATIONS_PER_RECIPIENT: i64 = 200;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct MaintenanceStats {
+pub(crate) struct MaintenanceStats {
     pub(super) indexed_entries: u64,
     pub(super) removed_search_documents: u64,
     pub(super) expired_idempotency_records: u64,
@@ -20,7 +20,7 @@ pub(super) struct MaintenanceStats {
 }
 
 #[allow(clippy::too_many_lines)]
-pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> {
+pub(crate) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> {
     let mut transaction = pool.begin().await?;
 
     let indexed_entries = sqlx::query(
@@ -62,7 +62,8 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
             AND entry.current_version_id IS NOT NULL \
          ON CONFLICT (org_id, entry_id) DO UPDATE \
              SET version_id = EXCLUDED.version_id, status = 'pending', \
-                 image_bytes = NULL, error_code = NULL, generated_at = NULL \
+                 image_bytes = NULL, error_code = NULL, generated_at = NULL, \
+                 attempts = 0, audio_bytes = NULL \
            WHERE briefcase.entry_previews.version_id IS DISTINCT FROM EXCLUDED.version_id",
     )
     .execute(&mut *transaction)
