@@ -55,9 +55,15 @@ Description=Briefcase Accounts website
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+# Keep retrying if DNS takes longer than systemd's default start limit.
+StartLimitIntervalSec=0
 [Service]
 Restart=always
 RestartSec=5
+# Docker snapshots the host resolver when creating the container. Wait for an
+# upstream resolver so a boot-time empty resolv.conf is not retained indefinitely.
+ExecStartPre=/usr/bin/grep -Eq '^nameserver[[:space:]]+[^[:space:]]+' /etc/resolv.conf
+ExecStartPre=/usr/bin/timeout 5 /usr/bin/getent ahostsv4 accounts.teamofsilicons.com
 ExecStartPre=-/usr/bin/docker rm -f silicon-briefcase-accounts-web
 ExecStart=/usr/bin/docker run --name silicon-briefcase-accounts-web --network host --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:size=32m,mode=1777 --tmpfs /app/.next/cache:size=64m,mode=1777 --memory 384m --env-file /etc/silicon-briefcase/accounts-web.env --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 $image
 ExecStop=/usr/bin/docker stop -t 20 silicon-briefcase-accounts-web
