@@ -82,6 +82,21 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
     .await?
     .rows_affected();
 
+    // The trigger cannot subtract files whose entry went first, so an account
+    // whose last file was purged would keep its old total.
+    sqlx::query(
+        "DELETE FROM briefcase.actor_storage_usage AS tally \
+          WHERE NOT EXISTS ( \
+              SELECT 1 FROM briefcase.entries AS entry \
+                JOIN briefcase.entry_versions AS version \
+                  ON version.org_id = entry.org_id AND version.entry_id = entry.entry_id \
+               WHERE entry.org_id = tally.org_id AND entry.owner_type = tally.actor_type \
+                 AND entry.owner_id = tally.actor_id \
+          )",
+    )
+    .execute(&mut *transaction)
+    .await?;
+
     let reconciled_actor_usage = sqlx::query(
         "INSERT INTO briefcase.actor_storage_usage (org_id, actor_type, actor_id, stored_bytes) \
          SELECT version.org_id, entry.owner_type, entry.owner_id, SUM(version.size_bytes) \
@@ -143,6 +158,41 @@ pub(super) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn an_account_without_files_loses_its_storage_total() -> anyhow::Result<()> {
+        let Ok(url) = std::env::var("BRIEFCASE_TEST_DATABASE_URL") else {
+            return Ok(());
+        };
+        let pool = sqlx::PgPool::connect_with(
+            url.parse::<sqlx::postgres::PgConnectOptions>()?
+                .options([("search_path", "public")]),
+        )
+        .await?;
+        crate::infrastructure::postgres::migrate(&pool).await?;
+        let drive = uuid::Uuid::new_v4().to_string();
+        for statement in [
+            "INSERT INTO briefcase.organizations (org_id) VALUES ($1)",
+            "INSERT INTO briefcase.organization_members (org_id, actor_type, actor_id) VALUES ($1, 'carbon', $1)",
+            "INSERT INTO briefcase.actor_storage_usage (org_id, actor_type, actor_id, stored_bytes) VALUES ($1, 'carbon', $1, 30)",
+        ] {
+            sqlx::query(statement).bind(&drive).execute(&pool).await?;
+        }
+        super::run(&pool).await?;
+        let left: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM briefcase.actor_storage_usage WHERE org_id = $1",
+        )
+        .bind(&drive)
+        .fetch_one(&pool)
+        .await?;
+        sqlx::query("DELETE FROM briefcase.organizations WHERE org_id = $1")
+            .bind(&drive)
+            .execute(&pool)
+            .await?;
+        pool.close().await;
+        assert_eq!(left, 0);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn retirement_requires_seven_days_without_consumers() -> anyhow::Result<()> {
         let Ok(url) = std::env::var("BRIEFCASE_TEST_DATABASE_URL") else {
