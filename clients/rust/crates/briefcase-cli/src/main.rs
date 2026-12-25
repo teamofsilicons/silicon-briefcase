@@ -49,14 +49,8 @@ async fn main() -> std::process::ExitCode {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(run::CliError::Exit(code)) => std::process::ExitCode::from(code),
         Err(error) => {
-            if json {
-                eprintln!("{}", error.to_json());
-            } else {
-                eprintln!("briefcase: {error}");
-                if let Some(hint) = error.hint() {
-                    eprintln!("hint: {hint}");
-                }
-            }
+            session::recheck_contract(&error);
+            error.report(json, None);
             std::process::ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(1))
         }
     }

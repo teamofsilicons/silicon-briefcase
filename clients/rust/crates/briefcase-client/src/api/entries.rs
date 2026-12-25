@@ -202,7 +202,8 @@ impl Client {
         } else {
             response
         };
-        if response.status().is_success() {
+        // A file read may answer with a link to storage, which `Client::content` follows.
+        if response.status().is_success() || response.status() == StatusCode::TEMPORARY_REDIRECT {
             Ok(response)
         } else if response.status().is_redirection() {
             Err(Error::Protocol(

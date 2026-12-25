@@ -1,6 +1,6 @@
 //! Uploading bytes, reading them back, and file versions.
 
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use reqwest::{
     Method,
@@ -9,6 +9,7 @@ use reqwest::{
 use tokio::io::AsyncWriteExt as _;
 use uuid::Uuid;
 
+use super::direct::{self, FileHashes, RANGED_BYTES, Replacement, Stored};
 use crate::{
     client::{Client, IdempotencyKey},
     error::{Error, Result, io, transport},
@@ -22,6 +23,8 @@ pub struct ContentStream {
     content_type: Option<String>,
     content_length: Option<u64>,
     content_range: Option<String>,
+    /// Set when the bytes come from storage; holds a link, so never shown.
+    pub(super) stored: Option<Stored>,
 }
 
 impl std::fmt::Debug for ContentStream {
@@ -50,6 +53,7 @@ impl ContentStream {
             content_length: response.content_length(),
             content_range: header(reqwest::header::CONTENT_RANGE),
             response,
+            stored: None,
         }
     }
 
@@ -95,12 +99,23 @@ impl ContentStream {
 
     /// Writes the whole body to a local file, returning the bytes written.
     ///
+    /// A large file that comes straight from storage arrives in several ranges
+    /// at once and replaces `path` only when complete.
+    ///
     /// # Errors
     ///
-    /// Returns an I/O error when the file cannot be written, and a transport
-    /// error when the stream breaks mid-file.
+    /// Returns an I/O error when the file cannot be written, a transport
+    /// error when the stream breaks mid-file, and `file_changed` when a large
+    /// file is replaced in storage while its ranges arrive.
     pub async fn write_to_file(mut self, path: impl AsRef<Path>) -> Result<u64> {
         let path = path.as_ref();
+        if self.content_range.is_none()
+            && let Some(size) = self.content_length.filter(|size| *size >= RANGED_BYTES)
+            && let Some(stored) = self.stored.take()
+            && let Some(file) = Replacement::beside(path, size).await
+        {
+            return stored.write(self.response, file, size).await;
+        }
         let display = path.display().to_string();
         let mut file = tokio::fs::File::create(path)
             .await
@@ -122,6 +137,10 @@ impl ContentStream {
 impl Client {
     /// Uploads a file of any supported size.
     ///
+    /// A file of more than 8 MiB is hashed first and its bytes go straight to
+    /// storage, several parts at once. Repeating the call with the same
+    /// `idempotency_key` sends only the parts still missing.
+    ///
     /// Uploading a name an active file already carries publishes that file's
     /// next version and returns the same entry; the history keeps the complete
     /// immutable history.
@@ -134,10 +153,58 @@ impl Client {
     /// its storage is full (`storage_limit_exhausted`). The bytes count against
     /// the drive they land in, whoever uploads them.
     pub async fn upload(&self, upload: &Upload) -> Result<Entry> {
-        let key = upload
-            .idempotency_key
-            .clone()
-            .unwrap_or_else(IdempotencyKey::random);
+        if direct::sent_in_parts(&upload.source).await {
+            let hashes = FileHashes::of(upload.source.clone()).await?;
+            return self.upload_hashed(upload, &hashes).await;
+        }
+        let key = upload.idempotency_key.clone();
+        self.upload_relayed(upload, &key.unwrap_or_else(IdempotencyKey::random))
+            .await
+    }
+
+    /// [`Client::upload`] for a file that was already hashed, so a caller that
+    /// needs the hash itself reads the file once.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::upload`]. A file that changed since it was hashed
+    /// is refused rather than stored half old, half new.
+    pub async fn upload_hashed(&self, upload: &Upload, hashes: &FileHashes) -> Result<Entry> {
+        let key = upload.idempotency_key.clone();
+        let key = key.unwrap_or_else(IdempotencyKey::random);
+        if hashes.part_sha256.len() > 1 && direct::sent_in_parts(&upload.source).await {
+            let (parent_id, drive, path) = match &upload.destination {
+                Destination::Id(id) => (Some(id), None, None),
+                Destination::Path { drive, path } => (None, drive.as_ref(), Some(path)),
+            };
+            let body = serde_json::json!({
+                "parent_id": parent_id,
+                "drive": drive,
+                "path": path.filter(|path| !path.is_empty()),
+                "name": upload.file_name,
+                "content_type": upload.content_type,
+                "size": hashes.size,
+                "sha256": hashes.sha256,
+                "part_sha256": hashes.part_sha256,
+                "self_destruct_minutes": upload.self_destruct_minutes,
+            });
+            let url = self.api_url(&["uploads", "direct"])?;
+            let ask = || {
+                self.request(Method::POST, url.clone())
+                    .header("idempotency-key", key.as_str())
+                    .json(&body)
+                    .timeout(self.transfer_timeout())
+            };
+            let source = Arc::new(upload.source.clone());
+            if let Some(entry) = self.send_directly(&source, hashes, ask).await? {
+                return Ok(entry);
+            }
+        }
+        self.upload_relayed(upload, &key).await
+    }
+
+    /// Sends the bytes through Briefcase in one request.
+    async fn upload_relayed(&self, upload: &Upload, key: &IdempotencyKey) -> Result<Entry> {
         let content_type = upload
             .content_type
             .clone()
@@ -187,8 +254,9 @@ impl Client {
 
     /// Opens a file's bytes for reading, optionally one range of them.
     ///
-    /// Briefcase relays the bytes itself rather than signing a provider URL,
-    /// so every read stays bound to the caller's current sign-in.
+    /// Briefcase checks the caller's access, then the bytes of a file of 1 MiB
+    /// or more come straight from storage over a short-lived link that is
+    /// followed without any credential.
     ///
     /// # Errors
     ///
@@ -199,7 +267,8 @@ impl Client {
         entry_id: Uuid,
         range: Option<ByteRange>,
     ) -> Result<ContentStream> {
-        let url = self.api_url(&["entries", &entry_id.to_string(), "content"])?;
+        let mut url = self.api_url(&["entries", &entry_id.to_string(), "content"])?;
+        url.set_query(Some("direct=true"));
         self.open_content(url, range).await
     }
 
@@ -209,7 +278,8 @@ impl Client {
     ///
     /// Returns a not-found error when the file is not visible to the caller.
     pub async fn download(&self, entry_id: Uuid) -> Result<ContentStream> {
-        let url = self.api_url(&["entries", &entry_id.to_string(), "download"])?;
+        let mut url = self.api_url(&["entries", &entry_id.to_string(), "download"])?;
+        url.set_query(Some("direct=true"));
         self.open_content(url, None).await
     }
 
@@ -243,15 +313,30 @@ impl Client {
     /// Returns a not-found error when nothing readable sits at that path, or
     /// when the path names a folder rather than a file.
     pub async fn read_content_at(&self, owner: &str, path: &str) -> Result<ContentStream> {
+        self.open_address(owner, path, "disposition=inline&direct=true")
+            .await
+    }
+
+    /// Opens what sits at an address as an attachment, in one trip: a file's
+    /// bytes, or a folder as a `tar.zst` archive, served as `application/zstd`.
+    /// Files are always served as `application/octet-stream`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error when nothing readable sits at that path.
+    pub async fn download_at(&self, owner: &str, path: &str) -> Result<ContentStream> {
+        self.open_address(owner, path, "disposition=attachment&direct=true")
+            .await
+    }
+
+    async fn open_address(&self, owner: &str, path: &str, query: &str) -> Result<ContentStream> {
         let response = self
             .resolve_address(owner, path, |client, mut url| {
-                url.query_pairs_mut().append_pair("disposition", "inline");
-                client
-                    .request(Method::GET, url)
-                    .timeout(client.transfer_timeout())
+                url.set_query(Some(query));
+                client.file_request(url, None, true)
             })
             .await?;
-        Ok(ContentStream::new(response))
+        self.content(response, None, true).await
     }
 
     /// Lists what an archive file holds without extracting it (zip, tar,
@@ -283,26 +368,8 @@ impl Client {
         url: url::Url,
         range: Option<ByteRange>,
     ) -> Result<ContentStream> {
-        let mut request = self
-            .request(Method::GET, url)
-            .timeout(self.transfer_timeout());
-        if let Some(range) = range {
-            request = request.header(reqwest::header::RANGE, range.header_value());
-        }
-        let response = self.receive(request).await?;
-        let header = |name: reqwest::header::HeaderName| {
-            response
-                .headers()
-                .get(name)
-                .and_then(|value| value.to_str().ok())
-                .map(ToOwned::to_owned)
-        };
-        Ok(ContentStream {
-            content_type: header(reqwest::header::CONTENT_TYPE),
-            content_length: response.content_length(),
-            content_range: header(reqwest::header::CONTENT_RANGE),
-            response,
-        })
+        let response = Self::send(self.file_request(url, range, true)).await?;
+        self.content(response, range, true).await
     }
 
     /// Lists a file's retained versions, newest first.

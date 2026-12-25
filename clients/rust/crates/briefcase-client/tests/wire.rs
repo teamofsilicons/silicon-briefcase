@@ -189,7 +189,7 @@ fn version_document(list_entries_revision: &str) -> serde_json::Value {
         "service": "silicon-briefcase",
         "selected_api_version": "v1",
         "supported_api_versions": ["v1"],
-        "contract_version": "5.4.0",
+        "contract_version": "5.5.0",
         "build": "5.0.0",
         "operations": operations,
     })
@@ -252,9 +252,9 @@ async fn connected(server: &MockServer) -> Client {
 }
 
 #[test]
-fn the_client_carries_the_five_point_three_operation_catalogue() {
-    assert_eq!(briefcase_client::OPERATIONS.len(), 73);
-    assert_eq!(briefcase_client::CONTRACT_VERSION, "5.4.0");
+fn the_client_carries_the_five_point_five_operation_catalogue() {
+    assert_eq!(briefcase_client::OPERATIONS.len(), 75);
+    assert_eq!(briefcase_client::CONTRACT_VERSION, "5.5.0");
     for retired in [
         "submitTelemetry",
         "readIamInfo",
@@ -289,12 +289,14 @@ fn the_client_carries_the_five_point_three_operation_catalogue() {
         "decideShareReview",
         "allowReviewSender",
         "removeReviewSender",
+        "uploadFileDirectly",
+        "transferDelegatedUploadDirectly",
     ] {
         assert!(
             briefcase_client::OPERATIONS
                 .iter()
                 .any(|operation| operation.id == added),
-            "{added} is part of contract 5.4.0"
+            "{added} is part of contract 5.5.0"
         );
     }
 }

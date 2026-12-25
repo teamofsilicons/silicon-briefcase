@@ -1,10 +1,11 @@
 //! The client itself: one deployment, one credential, no stored state.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
-use reqwest::{Method, RequestBuilder, Response, StatusCode};
+use reqwest::{ClientBuilder, Method, RequestBuilder, Response, StatusCode};
 use secrecy::ExposeSecret as _;
 use serde::{Serialize, de::DeserializeOwned};
+use tokio::sync::Semaphore;
 use url::Url;
 use uuid::Uuid;
 
@@ -13,7 +14,11 @@ use crate::{
     contract::{API_VERSION, ServiceVersion},
     error::{ApiError, Error, Result, WireErrorEnvelope, transport},
     models::ServiceStatus,
+    requests::ByteRange,
 };
+
+/// Parts and ranges in flight at storage, across every file a client moves.
+pub(crate) const PARTS_AT_ONCE: usize = 6;
 
 /// A key that makes a retried mutation return the first answer again.
 ///
@@ -67,6 +72,10 @@ impl Default for IdempotencyKey {
 #[derive(Clone, Debug)]
 pub struct Client {
     http: reqwest::Client,
+    /// For file bytes: never asks for or undoes compression, so they arrive
+    /// exactly as stored, and opens a connection per range instead of sharing one.
+    pub(crate) files: reqwest::Client,
+    pub(crate) parts: Arc<Semaphore>,
     config: Config,
 }
 
@@ -96,20 +105,27 @@ impl Client {
     ///
     /// Returns [`Error::Configuration`] when the HTTP client cannot be built.
     pub fn new_unchecked(config: Config) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(config.connect_timeout)
-            // A redirect must never move a bearer, a proof or an
-            // idempotency-bound body outside the configured deployment.
-            .redirect(reqwest::redirect::Policy::none())
-            // Proofs and staging capabilities are single-attempt calls;
-            // even implicit protocol retries must remain caller-controlled.
-            .retry(reqwest::retry::never())
-            .user_agent(config.user_agent.clone())
-            .build()
-            .map_err(|error| {
-                Error::Configuration(format!("HTTP client could not be built: {error}"))
-            })?;
-        Ok(Self { http, config })
+        let build = |builder: ClientBuilder| {
+            builder
+                .connect_timeout(config.connect_timeout)
+                // A redirect must never move a bearer, a proof or an
+                // idempotency-bound body outside the configured deployment.
+                .redirect(reqwest::redirect::Policy::none())
+                // Proofs and staging capabilities are single-attempt calls;
+                // even implicit protocol retries must remain caller-controlled.
+                .retry(reqwest::retry::never())
+                .user_agent(config.user_agent.clone())
+                .build()
+                .map_err(|error| {
+                    Error::Configuration(format!("HTTP client could not be built: {error}"))
+                })
+        };
+        Ok(Self {
+            http: build(reqwest::Client::builder())?,
+            files: build(reqwest::Client::builder().no_gzip().http1_only())?,
+            parts: Arc::new(Semaphore::new(PARTS_AT_ONCE)),
+            config,
+        })
     }
 
     /// Returns the configuration this client was built with.
@@ -222,11 +238,33 @@ impl Client {
 
     /// Starts a request carrying the configured bearer, when there is one.
     pub(crate) fn request(&self, method: Method, url: Url) -> RequestBuilder {
-        let builder = Self::apply_headers(self.http.request(method, url));
+        self.signed_in(Self::apply_headers(self.http.request(method, url)))
+    }
+
+    fn signed_in(&self, builder: RequestBuilder) -> RequestBuilder {
         match &self.config.credential {
             Credential::Bearer(token) => builder.bearer_auth(token.expose_secret()),
             Credential::None => builder,
         }
+    }
+
+    /// Starts a read of file bytes from Briefcase, with the configured bearer
+    /// when `signed_in`.
+    pub(crate) fn file_request(
+        &self,
+        url: Url,
+        range: Option<ByteRange>,
+        signed_in: bool,
+    ) -> RequestBuilder {
+        let mut request =
+            Self::apply_headers(self.files.get(url)).timeout(self.config.transfer_timeout);
+        if let Some(range) = range {
+            request = request.header(reqwest::header::RANGE, range.header_value());
+        }
+        if signed_in {
+            request = self.signed_in(request);
+        }
+        request
     }
 
     /// Starts a request that never carries the configured bearer: links,

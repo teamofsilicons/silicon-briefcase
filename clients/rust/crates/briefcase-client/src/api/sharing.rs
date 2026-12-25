@@ -383,7 +383,9 @@ impl Client {
         } else {
             response
         };
-        if response.status().is_success() {
+        if response.status().is_success()
+            || response.status() == reqwest::StatusCode::TEMPORARY_REDIRECT
+        {
             Ok(response)
         } else if response.status().is_redirection() {
             Err(crate::Error::Protocol(
@@ -463,16 +465,11 @@ impl Client {
     ) -> Result<ContentStream> {
         let response = self
             .public_request(owner, path, |client, url| {
-                let mut request = client
-                    .anonymous_request(Method::GET, url)
-                    .query(&[("view", view)])
-                    .timeout(client.transfer_timeout());
-                if let Some(range) = range {
-                    request = request.header(reqwest::header::RANGE, range.header_value());
-                }
-                request
+                client
+                    .file_request(url, range, false)
+                    .query(&[("view", view), ("direct", "true")])
             })
             .await?;
-        Ok(ContentStream::new(response))
+        self.content(response, range, false).await
     }
 }

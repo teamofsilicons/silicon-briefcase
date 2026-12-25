@@ -83,7 +83,7 @@ pub struct GlobalArgs {
     #[arg(long, global = true)]
     pub json: bool,
 
-    /// Skip the contract check this client makes before its first call.
+    /// Skip the contract check this client makes once a day per API address.
     #[arg(long, global = true)]
     pub no_verify: bool,
 
@@ -164,9 +164,9 @@ pub enum Command {
     Stat(TargetArgs),
     /// Create a folder.
     Mkdir(MkdirArgs),
-    /// Upload one or more local files.
+    /// Upload one or more local files, up to four at a time.
     Put(PutArgs),
-    /// Download a file, or a folder as tar.zst.
+    /// Download files, up to four at a time; a folder arrives as tar.zst.
     Get(GetArgs),
     /// Write a file's bytes to standard output.
     Cat(TargetArgs),
@@ -607,7 +607,7 @@ pub struct MkdirArgs {
 }
 
 /// Arguments for `put`.
-#[derive(Args, Debug)]
+#[derive(Args, Clone, Debug)]
 pub struct PutArgs {
     /// Local files to upload.
     #[arg(required = true, value_name = "LOCAL")]
@@ -642,10 +642,13 @@ pub struct PutArgs {
 /// Arguments for `get`.
 #[derive(Args, Debug)]
 pub struct GetArgs {
-    /// File or folder to download.
-    pub target: Target,
+    /// Files or folders to download.
+    #[arg(required = true, value_name = "TARGET")]
+    pub targets: Vec<Target>,
 
     /// Where to write it; the entry's own name in the working directory by default.
+    ///
+    /// Only valid with a single target.
     #[arg(short, long, value_name = "PATH")]
     pub output: Option<PathBuf>,
 }

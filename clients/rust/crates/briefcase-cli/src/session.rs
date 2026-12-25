@@ -1,7 +1,7 @@
 //! The saved sign-in, refreshed single-flight and turned into a connected client.
 
 use briefcase_client::{
-    Client, Config,
+    Client, Config, Error,
     accounts::{SignIn, SignInError, SignedIn},
 };
 use secrecy::ExposeSecret as _;
@@ -19,6 +19,8 @@ pub const DEFAULT_API_URL: &str = briefcase_client::DEFAULT_API_URL;
 pub const DEFAULT_ACCOUNTS_URL: &str = briefcase_client::accounts::DEFAULT_ACCOUNTS_URL;
 /// Keep using a token that cannot be refreshed right now only while it has this long left.
 const GRACE: Duration = Duration::seconds(10);
+/// An access token a command starts with is good for about this long at least.
+pub const MIN_TOKEN_LIFE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Which profile and deployment a command uses.
 pub struct Selection {
@@ -90,6 +92,7 @@ pub fn selection_from(
 }
 
 /// A connected client and who it acts as.
+#[derive(Clone)]
 pub struct Context {
     /// The Briefcase client, carrying the access token.
     pub client: Client,
@@ -159,7 +162,7 @@ pub async fn connect(global: &GlobalArgs) -> Result<Context> {
 }
 
 /// Builds a client for `api_url`, presenting `token` when given, checking the
-/// contract first unless `--no-verify`.
+/// contract first unless `--no-verify` or it was found compatible within a day.
 ///
 /// # Errors
 ///
@@ -171,11 +174,35 @@ pub async fn client(global: &GlobalArgs, api_url: &str, token: Option<&str>) -> 
     if let Some(token) = token {
         config = config.with_token(token);
     }
-    Ok(if global.no_verify {
-        Client::new_unchecked(config)?
-    } else {
-        Client::connect(config).await?
-    })
+    let state = StateDirectory::locate().ok();
+    let checked = |state: &StateDirectory| state.contract_is_checked(api_url);
+    if global.no_verify || state.as_ref().is_some_and(checked) {
+        return Ok(Client::new_unchecked(config)?);
+    }
+    let client = Client::connect(config).await?;
+    if let Some(state) = state {
+        // Without it the next command only asks again.
+        let _ = state.keep_contract_check(api_url);
+    }
+    Ok(client)
+}
+
+/// Makes the next command check the contract again after a failure that a
+/// changed contract would explain.
+pub fn recheck_contract(error: &CliError) {
+    let suspicious = match error.refusal() {
+        Some(Error::Protocol(_) | Error::Incompatible(_)) => true,
+        Some(Error::Api(api)) => match api.status {
+            400 | 405 | 406 | 410 | 415 | 422 => true,
+            // An address the server does not know, rather than a missing entry.
+            404 => api.request_id.is_none(),
+            _ => false,
+        },
+        _ => false,
+    };
+    if suspicious && let Ok(state) = StateDirectory::locate() {
+        state.forget_contract_checks();
+    }
 }
 
 /// The profile's sign-in, refreshed single-flight when less than a minute is left.
