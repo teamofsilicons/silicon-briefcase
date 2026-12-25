@@ -82,6 +82,8 @@ class AccountsRuntimeTests(unittest.TestCase):
         for value in ('only-here', 'revoked'):
             self.assertNotIn(value, result.stdout + result.stderr)
         self.assertIn(IMAGE, self.files()['silicon-briefcase-accounts-api.service'])
+        started = next(i for i, call in enumerate(self.calls()) if call.startswith('restart '))
+        self.assertTrue(self.calls()[started - 1].startswith('reset-failed '))
 
     def test_the_secret_wins_and_reaches_the_worker(self):
         self.assertEqual(self.release({**SECRET, 'BRIEFCASE_GEMINI_API_KEY': 'new'}).returncode, 0)
@@ -112,6 +114,7 @@ class AccountsRuntimeTests(unittest.TestCase):
         for name in ('api', 'worker'):
             self.assertIn(f'disable --now silicon-briefcase-accounts-{name}', self.calls())
         self.assertEqual(self.calls()[-1], 'daemon-reload')
+        self.assertEqual(list(self.units.iterdir()), [])
 
 
 if __name__ == '__main__':

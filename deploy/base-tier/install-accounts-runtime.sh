@@ -27,6 +27,7 @@ rollback() {
       previous+=("$unit")
     else
       systemctl disable --now "$unit"
+      rm -f "/etc/systemd/system/$unit.service"
     fi
   done
   systemctl daemon-reload
@@ -99,6 +100,8 @@ UNIT
 done
 systemctl daemon-reload
 systemctl enable "${units[@]}"
+# A crash-looping old release would otherwise pass its restart count to this one.
+systemctl reset-failed "${units[@]}" || true
 systemctl restart "${units[@]}"
 # The worker has no health address: a broken one exits and systemd restarts it.
 # shortcut: a worker that takes over 10 seconds to fail is missed, give it a health address if that happens.
