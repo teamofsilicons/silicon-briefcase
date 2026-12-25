@@ -250,6 +250,14 @@ Resources:
             Status: Enabled
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
+          # Few files are read again after their first days. They stay readable at once, for a fifth of the price;
+          # S3 leaves those under 128 KB where they are.
+          - Id: files-to-glacier-instant-retrieval
+            Status: Enabled
+            Prefix: accounts/
+            Transitions:
+              - StorageClass: GLACIER_IR
+                TransitionInDays: 3
       # Senders far from the bucket store parts through the nearest CloudFront location.
       AccelerateConfiguration:
         AccelerationStatus: Enabled
