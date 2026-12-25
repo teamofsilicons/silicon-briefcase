@@ -75,6 +75,15 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
     let sound_id = publish(&w, &store, &own, &folder, &sound.0, sound.1, &loud).await?;
     let broken_id = publish(&w, &store, &own, &folder, &broken.0, broken.1, b"%PDF").await?;
 
+    let uri = format!("/api/v1/entries/{pdf_id}/link-access");
+    let on = Some(json!({"enabled": true}));
+    assert_eq!(
+        w.call(&w.ada, Method::PUT, &uri, on).await?.0,
+        StatusCode::OK
+    );
+    let public = format!("/api/v1/public/{}/desk/{}?view=preview", w.ada.id, pdf.0);
+    assert_eq!(read(&w, public.clone()).await?.0, StatusCode::NOT_FOUND);
+
     let function = MockServer::start().await;
     let picture = json!({
         "content_type": "image/jpeg", "data": STANDARD.encode(JPEG), "width": 565, "height": 800,
@@ -112,6 +121,8 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
     let (status, headers, bytes) = read(&w, format!("/api/v1/entries/{pdf_id}/preview")).await?;
     assert_eq!((status, bytes.as_slice()), (StatusCode::OK, &JPEG[..]));
     assert_eq!(headers["content-type"], "image/jpeg");
+    let (status, _, bytes) = read(&w, public).await?;
+    assert_eq!((status, bytes.as_slice()), (StatusCode::OK, &JPEG[..]));
     let (_, found) = w
         .call(&w.ada, Method::GET, "/api/v1/search?q=zeppelin", None)
         .await?;

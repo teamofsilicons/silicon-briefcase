@@ -205,6 +205,7 @@ Briefcase again rather than storing it. Follow the redirect without your
 not a signed link: the public address with `direct=true` for a file with link access,
 or your own route that asks Briefcase for the `307` and passes its `Location` on.
 Thumbnails come from `/preview`, or `view=preview` on a public address; do not make your own.
+A public address answers `404` while a file other than a photo has no picture yet.
 
 **Caching.** Answers carry an `ETag`. Keep a copy, send `If-None-Match`, and `304`
 means that it is still current and that you may still read it.

@@ -2013,8 +2013,9 @@ paths:
           - preview
           - attachment
           default: metadata
-        description: '`preview` is a picture''s small copy (up to 800 pixels), or the file itself while there is none. Any web page
-          may show `inline`, `preview` and `attachment` answers.'
+        description: '`preview` is a picture of up to 800 pixels: a photo made small, the first page of a PDF, a frame of a video
+          or the waveform of a sound file. While there is none, a photo answers with the file itself and any other file with
+          `404`. Any web page may show `inline`, `preview` and `attachment` answers.'
       - in: query
         name: filename
         schema:

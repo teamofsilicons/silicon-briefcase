@@ -66,6 +66,7 @@ async fn send(
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
 async fn one_repeated_call_sends_resumes_and_finishes_an_upload() -> anyhow::Result<()> {
     let store = MemoryStore::default();
     let Some(w) = World::with_store(Arc::new(store.clone())).await? else {

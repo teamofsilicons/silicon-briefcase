@@ -169,11 +169,16 @@ pub(crate) async fn read_public(
                 .content_adapter
                 .public_download(&tenant, path.as_str())
                 .await?;
-            if query.view.as_deref() == Some("preview")
-                && let Some((content_type, bytes)) =
+            if query.view.as_deref() == Some("preview") {
+                if let Some((content_type, bytes)) =
                     repo.public_thumbnail(&tenant, target.entry_id).await?
-            {
-                return super::content::picture(headers, &target, content_type, bytes);
+                {
+                    return super::content::picture(headers, &target, content_type, bytes);
+                }
+                // A photo stands in for its small copy; a video must not load as its own poster.
+                if !target.content_type.starts_with("image/") {
+                    return Err(AppError::NotFound);
+                }
             }
             if let Some(name) = query.filename
                 && !name.is_empty()
