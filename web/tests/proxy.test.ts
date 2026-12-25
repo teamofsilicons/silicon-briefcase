@@ -6,10 +6,13 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../app/api/[...path]/route";
+import { GET as publicGet } from "../app/public-api/[...path]/route";
+import { directUrl } from "../lib/briefcase/types";
 import { appConfig } from "../lib/app.config";
 import { forwardRequestHeaders, relayResponseHeaders, upstreamPath } from "../lib/server/forward";
 import { sealSession, type StoredSession } from "../lib/server/session";
 import { forgetRefreshes } from "../lib/server/tokens";
+import { proxy } from "../proxy";
 import { json, mockFetch, tokenBody, applyTestEnv } from "./env";
 
 const ACCOUNT = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
@@ -25,12 +28,12 @@ afterEach(() => restore());
 
 test("forwarded: what describes the request; never cookies, the browser's Authorization, Origin or unknown headers", () => {
   const incoming = new Headers({
-    accept: "application/json", "accept-language": "en", "content-type": "application/json", "content-length": "12", "if-none-match": '"v1"', "idempotency-key": "k1",
+    "cloudfront-viewer-country": "IN", "if-range": '"v1"', accept: "application/json", "accept-language": "en", "content-type": "application/json", "content-length": "12", "if-none-match": '"v1"', "idempotency-key": "k1",
     "x-request-id": "r1", cookie: "briefcase_session=v1.secret", authorization: "Bearer forged", origin: "http://127.0.0.1:4260", host: "127.0.0.1:4260", "x-custom": "no", "sec-fetch-site": "same-origin",
   });
   const out = forwardRequestHeaders(incoming, "eyJ.token.sig", { "X-Forwarded-For": "203.0.113.9", "User-Agent": "Browser/1" }, []);
   assert.deepEqual(Object.fromEntries(out), {
-    accept: "application/json", "accept-language": "en", authorization: "Bearer eyJ.token.sig", "content-length": "12", "content-type": "application/json", "idempotency-key": "k1",
+    "cloudfront-viewer-country": "IN", "if-range": '"v1"', accept: "application/json", "accept-language": "en", authorization: "Bearer eyJ.token.sig", "content-length": "12", "content-type": "application/json", "idempotency-key": "k1",
     "if-none-match": '"v1"', "user-agent": "Browser/1", "x-forwarded-for": "203.0.113.9", "x-request-id": "r1",
     // The site records no telemetry: the service's opt-out header always goes as "off".
     ...(appConfig.api?.telemetryOptOut ? { [appConfig.api.telemetryOptOut]: "off" } : {}),
@@ -41,7 +44,7 @@ test("forwarded: what describes the request; never cookies, the browser's Author
   assert.equal(extra.get("authorization"), "Bearer t", "never the browser's Authorization, even if listed");
 });
 
-test("relayed: the allowlist, never Set-Cookie or framing, always private and no-store", () => {
+test("relayed: the allowlist, never Set-Cookie or framing, always private and, unless the service says otherwise, no-store", () => {
   const upstream = new Headers({
     "content-type": "application/json", "content-length": "99", "content-encoding": "gzip", etag: '"e"', location: "/v1/items/itm_1", "retry-after": "5", "x-request-id": "r",
     "set-cookie": "stub=1", "cache-control": "public, max-age=600", "x-total-count": "3", server: "stub",
@@ -54,6 +57,10 @@ test("relayed: the allowlist, never Set-Cookie or framing, always private and no
   assert.equal(part.get("content-length"), "9", "an unencoded body keeps its length");
   assert.equal(part.get("cache-control"), "private, no-store, no-transform", "a byte range is never compressed");
   assert.equal(relayResponseHeaders(upstream, ["set-cookie"]).get("set-cookie"), null);
+  const caching = (headers: Record<string, string>) => relayResponseHeaders(new Headers(headers), []).get("cache-control");
+  assert.equal(caching({ "cache-control": "private, no-cache" }), "private, no-cache", "the browser may keep a file and ask again");
+  assert.equal(caching({ "cache-control": "private, no-cache", "content-range": "bytes 0-8/39" }), "private, no-cache, no-transform");
+  assert.equal(caching({}), "private, no-store");
 });
 
 test("paths are passed on exactly, except ones that could climb out of the service's path", () => {
@@ -79,6 +86,51 @@ test("a GET reaches the service with the bearer token, the query as sent, and th
   assert.equal(headers.get("cookie"), null);
   assert.equal(headers.get("x-forwarded-for"), "203.0.113.7", "the right-most address: the one this server's own proxy added");
   assert.equal(mock.calls[0]!.init.redirect, "manual");
+});
+
+test("both relays hand the browser a redirect to storage, a 304 and the service's caching as they are", async () => {
+  let upstream: () => Response = () => new Response(null);
+  const mock = mockFetch(() => upstream());
+  restore = mock.restore;
+  const headers = { cookie: cookieFor(session()), range: "bytes=0-8", "if-range": '"v1"', "if-none-match": '"v1"' };
+  const relays = [
+    () => GET(new NextRequest(`http://127.0.0.1:4260${directUrl("/api/v1/entries/e1/content", true)}`, { headers })),
+    () => publicGet(new NextRequest(`http://127.0.0.1:4260${directUrl("/public-api/c:ada/film.mp4?view=inline", true)}`, { headers })),
+  ];
+  for (const relay of relays) {
+    upstream = () => new Response(null, { status: 307, headers: { location: "https://files.test/film?X-Amz-Signature=s", "cache-control": "private, max-age=300" } });
+    const redirect = await relay();
+    assert.deepEqual([redirect.status, redirect.headers.get("location"), redirect.headers.get("cache-control")], [307, "https://files.test/film?X-Amz-Signature=s", "private, max-age=300"]);
+    upstream = () => new Response(null, { status: 304, headers: { etag: '"v1"', "cache-control": "private, no-cache" } });
+    const unchanged = await relay();
+    assert.deepEqual([unchanged.status, unchanged.headers.get("etag"), unchanged.headers.get("cache-control"), await unchanged.text()], [304, '"v1"', "private, no-cache", ""]);
+  }
+  assert.deepEqual(mock.calls.map(call => call.url), [
+    ...Array(2).fill("http://127.0.0.1:4261/v1/entries/e1/content?direct=true"),
+    ...Array(2).fill("http://127.0.0.1:4261/v1/public/c:ada/film.mp4?view=inline&direct=true"),
+  ], "nothing here follows the redirect");
+  for (const { init } of mock.calls) {
+    const sent = new Headers(init.headers);
+    assert.deepEqual([init.redirect, sent.get("range"), sent.get("if-range"), sent.get("if-none-match"), sent.get("cookie")], ["manual", "bytes=0-8", '"v1"', '"v1"', null]);
+  }
+});
+
+test("the page may reach TRANSFER_ORIGINS for images, media and uploads, and nothing more without it", async () => {
+  const policy = async () => {
+    const response = await proxy(new NextRequest("http://127.0.0.1:4260/sign-in"));
+    // Without script-src, whose nonce is new each time.
+    return Object.fromEntries(response.headers.get("content-security-policy")!.split("; ").filter(line => !line.startsWith("script-src")).map(line => [line.split(" ")[0], line.split(" ").slice(1).join(" ")]));
+  };
+  const before = await policy();
+  assert.equal(before["connect-src"], "'self'");
+  assert.equal(before["media-src"], "'self' blob:");
+  applyTestEnv({ TRANSFER_ORIGINS: "https://d1.cloudfront.net,https://bucket.test" });
+  assert.deepEqual(await policy(), {
+    ...before,
+    "img-src": `${before["img-src"]} https://d1.cloudfront.net https://bucket.test`,
+    "connect-src": "'self' https://d1.cloudfront.net https://bucket.test",
+    "media-src": "'self' blob: https://d1.cloudfront.net https://bucket.test",
+  });
 });
 
 test("a POST streams its body through and needs this site's Origin", async () => {

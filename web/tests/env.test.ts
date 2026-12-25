@@ -67,6 +67,13 @@ test("URLs must be http(s) origins where an origin is meant", () => {
   assert.deepEqual(problemsOf({ EXTRA_IMG_ORIGINS: "http://127.0.0.1:9594, nope" }), ['EXTRA_IMG_ORIGINS has "nope", which is not an origin; each entry must look like https://example.com.']);
 });
 
+test("TRANSFER_ORIGINS names exact origins: none by default, never a wildcard", () => {
+  assert.deepEqual(read({}).transferOrigins, []);
+  assert.deepEqual(read({ TRANSFER_ORIGINS: "https://d1.cloudfront.net/, https://bucket.s3.us-east-1.amazonaws.com" }).transferOrigins, ["https://d1.cloudfront.net", "https://bucket.s3.us-east-1.amazonaws.com"]);
+  assert.deepEqual(problemsOf({ TRANSFER_ORIGINS: "https://*.amazonaws.com" }), ["TRANSFER_ORIGINS has a wildcard; name each origin exactly, so files can only travel to and from this app's own storage."]);
+  assert.deepEqual(problemsOf({ TRANSFER_ORIGINS: "https://bucket.test/files" }), ['TRANSFER_ORIGINS has "https://bucket.test/files"; each entry must be an origin (scheme://host[:port]), separated by commas.']);
+});
+
 test("production needs https outside loopback", () => {
   assert.deepEqual(problemsOf({ NODE_ENV: "production", PUBLIC_URL: "http://remind.example" }), ['PUBLIC_URL is "http://remind.example"; in production it must use https:// (plain http is only for localhost and 127.0.0.1).']);
   const env = read({ NODE_ENV: "production", PUBLIC_URL: "https://remind.teamofsilicons.com", ACCOUNTS_URL: "https://accounts.teamofsilicons.com", ACCOUNTS_API_URL: undefined });

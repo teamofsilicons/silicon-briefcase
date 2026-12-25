@@ -79,10 +79,8 @@ impl GeminiEmbeddingService {
         .await
     }
 
-    /// Embeds one file using its descriptive metadata and, when bounded, its
-    /// original bytes. Gemini 2 accepts text and inline multimodal parts, so
-    /// every file receives an embedding even when its format has no local text
-    /// extractor.
+    /// Embeds one file by its name and type with its text or, for a file
+    /// without words, a picture of it (a JPEG or PNG).
     ///
     /// # Errors
     ///
@@ -93,7 +91,7 @@ impl GeminiEmbeddingService {
         filename: &str,
         content_type: Option<&str>,
         extracted_text: Option<&str>,
-        inline_bytes: Option<&[u8]>,
+        picture: Option<(&str, &[u8])>,
     ) -> Result<Vec<f32>, GeminiError> {
         let mut description = if self.uses_embedding_two() {
             format!("title: {filename}")
@@ -108,12 +106,7 @@ impl GeminiEmbeddingService {
             });
             description.push_str(content_type);
         }
-        // When the original bytes are present, Gemini can read their visual and
-        // text content directly. Omitting the duplicate extraction keeps PDFs
-        // and multimodal files inside the model's shared input-token limit.
-        if inline_bytes.is_none()
-            && let Some(extracted_text) = extracted_text
-        {
+        if let Some(extracted_text) = extracted_text {
             description.push_str(if self.uses_embedding_two() {
                 " | text: "
             } else {
@@ -122,12 +115,10 @@ impl GeminiEmbeddingService {
             description.push_str(&truncate_utf8(extracted_text, MAX_TEXT_BYTES));
         }
         let mut parts = vec![json!({"text": description})];
-        if let (Some(bytes), Some(content_type)) = (inline_bytes, content_type)
-            && !bytes.is_empty()
-        {
+        if let Some((kind, bytes)) = picture {
             parts.push(json!({
                 "inline_data": {
-                    "mime_type": content_type,
+                    "mime_type": kind,
                     "data": BASE64.encode(bytes),
                 }
             }));
@@ -138,11 +129,8 @@ impl GeminiEmbeddingService {
         );
         match request.await {
             Ok(values) => Ok(values),
-            Err(error) if inline_bytes.is_some() => {
-                // Some MIME types or oversized documents cannot be sent inline
-                // even though their metadata can still be indexed. Preserve
-                // natural-language search for those files with a text-only
-                // retry instead of marking the document permanently failed.
+            Err(error) if picture.is_some() => {
+                // A picture the model refuses leaves the name to search by.
                 self.embed_parts(
                     vec![json!({"text": description})],
                     (!self.uses_embedding_two()).then_some("RETRIEVAL_DOCUMENT"),

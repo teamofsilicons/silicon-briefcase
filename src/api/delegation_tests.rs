@@ -35,7 +35,14 @@ const ISSUERS: &str = "briefcase.entries.list=interface|waveform \
 
 /// Serves `POST /v1/proofs/verify` for one proof token: `app` acting for
 /// `who` with `scopes`.
-async fn proof(w: &World, token: &str, app: &str, who: &Account, kind: &str, scopes: &[&str]) {
+pub(super) async fn proof(
+    w: &World,
+    token: &str,
+    app: &str,
+    who: &Account,
+    kind: &str,
+    scopes: &[&str],
+) {
     Mock::given(method("POST"))
         .and(path("/v1/proofs/verify"))
         .and(body_string_contains(token))
@@ -49,7 +56,7 @@ async fn proof(w: &World, token: &str, app: &str, who: &Account, kind: &str, sco
         .await;
 }
 
-async fn delegated(
+pub(super) async fn delegated(
     w: &World,
     token: &str,
     uri: &str,

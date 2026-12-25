@@ -141,7 +141,8 @@ impl CliError {
     }
 
     /// Briefcase's own answer, when the failure is one.
-    fn refusal(&self) -> Option<&briefcase_client::Error> {
+    #[must_use]
+    pub fn refusal(&self) -> Option<&briefcase_client::Error> {
         match self {
             Self::Client(error) => Some(error),
             Self::Explained { source, .. } => Some(source),
@@ -221,6 +222,27 @@ impl CliError {
             }
         }
         serde_json::json!({ "error": error })
+    }
+
+    /// Says the failure on standard error, naming the `file` it is about when
+    /// the command moves several.
+    pub fn report(&self, json: bool, file: Option<&str>) {
+        if json {
+            let mut value = self.to_json();
+            if let Some(file) = file {
+                value["file"] = file.into();
+            }
+            eprintln!("{value}");
+            return;
+        }
+        let message = self.to_string();
+        match file.filter(|file| !message.starts_with(file)) {
+            Some(file) => eprintln!("briefcase: {file}: {message}"),
+            None => eprintln!("briefcase: {message}"),
+        }
+        if let Some(hint) = self.hint() {
+            eprintln!("hint: {hint}");
+        }
     }
 }
 

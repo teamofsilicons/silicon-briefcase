@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Silicon Briefcase API
-  version: 5.4.0
+  version: 5.5.0
   description: File storage for personal and work accounts, with organization administration, team sharing,
     previews, search, versioning and recovery. Interfaces use Briefcase-specific Accounts access tokens on the
     same endpoints as the website. Every bearer request is introspected for active access-token class, audience
@@ -657,17 +657,23 @@ paths:
       - Entries
       operationId: readEntryContent
       summary: Stream current file bytes for sandboxed in-place rendering
-      description: 'Briefcase relays the bytes itself, so the response is always bound to a current verified account
-        and is never cacheable. Responses are sandboxed by Content-Security-Policy and served with `X-Content-Type-Options:
-        nosniff`. Byte ranges are supported for media playback.'
+      description: 'Responses are sandboxed by Content-Security-Policy and served with `X-Content-Type-Options:
+        nosniff`. Byte ranges are supported for media playback. Only the browser that asked may keep the bytes, and it asks
+        again before each use: with the `ETag` in `If-None-Match`, an unchanged file answers `304` with no body.'
       parameters:
       - $ref: '#/components/parameters/EntryId'
       - $ref: '#/components/parameters/Range'
+      - $ref: '#/components/parameters/Direct'
+      - $ref: '#/components/parameters/Light'
       responses:
         '200':
           $ref: '#/components/responses/FileContent'
         '206':
           $ref: '#/components/responses/PartialFileContent'
+        '304':
+          description: The file is still the one If-None-Match names
+        '307':
+          $ref: '#/components/responses/DirectFile'
         default:
           $ref: '#/components/responses/Error'
       x-operation-version: 1.0.0
@@ -680,11 +686,17 @@ paths:
       parameters:
       - $ref: '#/components/parameters/EntryId'
       - $ref: '#/components/parameters/Range'
+      - $ref: '#/components/parameters/Direct'
+      - $ref: '#/components/parameters/Light'
       responses:
         '200':
           $ref: '#/components/responses/FileContent'
         '206':
           $ref: '#/components/responses/PartialFileContent'
+        '304':
+          description: The file is still the one If-None-Match names
+        '307':
+          $ref: '#/components/responses/DirectFile'
         default:
           $ref: '#/components/responses/Error'
       x-operation-version: 1.0.0
@@ -771,6 +783,55 @@ paths:
         default:
           $ref: '#/components/responses/Error'
       x-operation-version: 1.1.0
+  /uploads/direct:
+    post:
+      tags:
+      - Uploads
+      operationId: uploadFileDirectly
+      summary: Upload a file straight to storage, in parts
+      description: 'The fast way to send a file larger than 8 MiB: the bytes never pass through Briefcase, and several parts can
+        travel at once. Send the file''s name, size and SHA-256 with the SHA-256 of every part. The part size is
+        the file''s size divided by 1,000, rounded up to a whole MiB and never under 8 MiB; the last part is what is left.
+
+
+        Storage answers `202` with a link for every part it does not hold yet. `PUT` each part to its `url` with exactly the
+        `headers` listed for it and no credentials, then repeat this same call with the same Idempotency-Key: `201` is the
+        stored file, and another `202` lists what is still missing. That one rule covers a lost connection, a restarted sender and
+        expired links. Links last one hour; the upload may be continued for 24.
+
+
+        Everything `POST /uploads` says about the destination, permissions, versions, allowances and `self_destruct_minutes`
+        holds here too. A drive that keeps its files in its owner''s own bucket answers `409 direct_upload_unavailable`: use
+        `POST /uploads`. Web pages of any origin may call this with an access token.'
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DirectUpload'
+      responses:
+        '201':
+          description: File created, or a new version published on the existing file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Entry'
+        '202':
+          description: Parts still to send
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectUploadLinks'
+        '429':
+          description: The drive's daily upload allowance is spent; Retry-After gives the seconds until it resets
+            at 00:00 UTC
+        '507':
+          description: The drive has no storage capacity left
+        default:
+          $ref: '#/components/responses/Error'
+      x-operation-version: 1.0.0
   /entries/{entry_id}/permissions:
     parameters:
     - $ref: '#/components/parameters/EntryId'
@@ -1199,6 +1260,69 @@ paths:
         default:
           $ref: '#/components/responses/Error'
       x-operation-version: 2.1.0
+  /obo/uploads/{upload_id}/parts:
+    post:
+      tags:
+      - Applications
+      - Uploads
+      operationId: transferDelegatedUploadDirectly
+      summary: Send a reserved upload straight to storage, in parts
+      description: 'Instead of `PUT …/content`: whoever holds the reservation''s capability, a web page of any origin included, sends the
+        bytes to storage itself. The part size is the reserved size divided by 1,000, rounded up to a whole MiB and
+        never under 8 MiB; the last part is what is left.
+
+
+        `202` lists a link for every part storage does not hold yet: `PUT` each to its `url` with exactly the `headers` listed
+        for it, then repeat this call. `200` with state `staged` means every byte arrived, and the app commits as usual; the
+        capability is spent then, so a repeat after a lost answer is `404` and the status operation tells what happened.
+        `409 direct_upload_unavailable` means the drive keeps its files in its owner''s own bucket: use `PUT …/content`.
+
+
+        Storage checks every part against `part_sha256`, which the sender names. Nobody checks the whole file against the
+        SHA-256 it was reserved with, which is recorded as reserved: an app that must be sure of the bytes a page sent uses
+        `PUT …/content`.'
+      security:
+      - uploadCapability: []
+      parameters:
+      - $ref: '#/components/parameters/UploadTenant'
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - part_sha256
+              properties:
+                part_sha256:
+                  $ref: '#/components/schemas/PartChecksums'
+      responses:
+        '200':
+          description: Exact bytes are privately staged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DelegatedUploadStatus'
+        '202':
+          description: Parts still to send
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectUploadLinks'
+        '404':
+          description: No open reservation has this upload id and capability
+        '409':
+          description: Transfer cannot start in the current lifecycle state, or this drive takes no direct uploads
+        default:
+          $ref: '#/components/responses/Error'
+      x-operation-version: 1.0.0
   /obo/folders/create:
     post:
       tags:
@@ -1347,6 +1471,7 @@ paths:
           content:
             image/svg+xml: {}
             image/png: {}
+            image/jpeg: {}
         default:
           $ref: '#/components/responses/Error'
       x-operation-version: 1.0.0
@@ -1532,6 +1657,7 @@ paths:
           - attachment
         description: Omit to receive entry metadata
       - $ref: '#/components/parameters/Range'
+      - $ref: '#/components/parameters/Direct'
       responses:
         '200':
           description: Entry metadata, or complete file bytes when a disposition is requested
@@ -1545,6 +1671,10 @@ paths:
                 format: binary
         '206':
           $ref: '#/components/responses/PartialFileContent'
+        '304':
+          description: The file is still the one If-None-Match names
+        '307':
+          $ref: '#/components/responses/DirectFile'
         '308':
           $ref: '#/components/responses/Moved'
         default:
@@ -1885,8 +2015,19 @@ paths:
           - metadata
           - contents
           - inline
+          - preview
           - attachment
           default: metadata
+        description: '`preview` is a picture of up to 800 pixels: a photo made small, the first page of a PDF, a frame of a video
+          or the waveform of a sound file. While there is none, a photo answers with the file itself and any other file with
+          `404`. Any web page may show `inline`, `preview` and `attachment` answers.'
+      - in: query
+        name: filename
+        schema:
+          type: string
+        description: With `view=attachment`, the name to save under, when it is the end of the file's own name; any other is ignored
+      - $ref: '#/components/parameters/Direct'
+      - $ref: '#/components/parameters/Light'
       - $ref: '#/components/parameters/Cursor'
       responses:
         '200':
@@ -1905,6 +2046,10 @@ paths:
               schema:
                 type: string
                 format: binary
+        '304':
+          description: The file is still the one If-None-Match names
+        '307':
+          $ref: '#/components/responses/DirectFile'
         '308':
           $ref: '#/components/responses/Moved'
         default:
@@ -2080,7 +2225,31 @@ components:
       schema:
         type: string
         pattern: ^bytes=(\d+-\d*|-\d+)$
+    Light:
+      name: light
+      in: query
+      description: With `true`, a sound file answers with its light copy (Opus in Ogg, about 15 MB an hour), when it has one.
+        Files of 1 MiB and more get one within a few minutes. Any other file, and a sound file without one, answers as usual.
+      schema:
+        type: boolean
+        default: false
+    Direct:
+      name: direct
+      in: query
+      description: 'With `true`, a file of 1 MiB or more answers `307` with a short-lived link to storage near the reader, which is
+        much faster for large files; smaller files and folders are answered here. Follow it without `Authorization`; `Range` works
+        there too. The link opens the file for whoever holds it, for at least one and at most two hours, even after a share ends.'
+      schema:
+        type: boolean
+        default: false
   responses:
+    DirectFile:
+      description: The file is at `Location`, for up to two hours
+      headers:
+        Location:
+          schema:
+            type: string
+            format: uri
     Error:
       description: Error
       content:
@@ -2103,7 +2272,11 @@ components:
             const: nosniff
         Cache-Control:
           schema:
-            const: private, no-store
+            const: private, no-cache
+        ETag:
+          schema:
+            type: string
+          description: Names these exact bytes, for If-None-Match and If-Range
         Accept-Ranges:
           schema:
             const: bytes
@@ -3101,6 +3274,98 @@ components:
         operation_id:
           type: string
           format: uuid
+    PartChecksums:
+      type: array
+      minItems: 1
+      maxItems: 1000
+      items:
+        type: string
+        pattern: ^[0-9a-f]{64}$
+      description: The SHA-256 of every part in order, in lowercase hexadecimal
+    DirectUpload:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - size
+      - sha256
+      - part_sha256
+      properties:
+        parent_id:
+          type: string
+          format: uuid
+          description: Destination folder identifier
+        path:
+          type: string
+          maxLength: 2048
+          description: Destination folder path within the drive, as an alternative to parent_id
+        drive:
+          type: string
+          maxLength: 80
+          description: The drive for path or for the top of a drive (its owner's `c:`/`si:` id or uuid); refused with parent_id
+        name:
+          type: string
+        content_type:
+          type: string
+          maxLength: 255
+          default: application/octet-stream
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 5497558138880
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          description: The SHA-256 of the whole file. Storage checks every part; this one is recorded as sent.
+        part_sha256:
+          $ref: '#/components/schemas/PartChecksums'
+        self_destruct_minutes:
+          $ref: '#/components/schemas/LifetimeMinutes'
+    DirectUploadLinks:
+      type: object
+      required:
+      - upload_id
+      - part_size
+      - part_count
+      - expires_at
+      - parts
+      properties:
+        upload_id:
+          type: string
+          format: uuid
+        part_size:
+          type: integer
+          format: int64
+          description: Bytes in every part but the last
+        part_count:
+          type: integer
+        expires_at:
+          type: string
+          format: date-time
+          description: When the upload ends. Its links last one hour; repeating the call renews them.
+        parts:
+          type: array
+          description: The parts storage does not hold yet
+          items:
+            type: object
+            required:
+            - part_number
+            - url
+            - headers
+            properties:
+              part_number:
+                type: integer
+                minimum: 1
+              url:
+                type: string
+                format: uri
+                description: Where to PUT this part
+              headers:
+                type: object
+                additionalProperties:
+                  type: string
+                description: Headers the PUT must carry unchanged
     DelegatedUploadStatus:
       type: object
       required:

@@ -16,8 +16,11 @@ export const FORWARD_REQUEST_HEADERS = [
   "if-modified-since",
   "if-unmodified-since",
   "range",
+  "if-range",
   "idempotency-key",
   "x-request-id",
+  // Set by CloudFront: the service picks the upload route from it.
+  "cloudfront-viewer-country",
 ] as const;
 
 /**
@@ -67,9 +70,12 @@ export function relayResponseHeaders(upstream: Headers, extra: readonly string[]
   }
   const length = upstream.get("content-length");
   if (length !== null && !upstream.has("content-encoding")) out.set("content-length", length);
-  // Answers carry one account's data: no shared cache (a CDN in front of this site) may keep them.
+  // Answers carry one account's data: no shared cache (a CDN in front of this site) may keep them. The service says
+  // itself what the browser may keep (files, previews and links to storage).
+  const own = upstream.get("cache-control");
+  const cache = own?.startsWith("private") ? own : "private, no-store";
   // Part of a file is never compressed on the way out: its byte positions would no longer match Content-Range.
-  out.set("cache-control", upstream.has("content-range") ? "private, no-store, no-transform" : "private, no-store");
+  out.set("cache-control", upstream.has("content-range") ? `${cache}, no-transform` : cache);
   out.set("x-content-type-options", "nosniff");
   return out;
 }

@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use anyhow::anyhow;
 use serde_json::{Value, json};
 use sqlx::{Postgres, QueryBuilder, Transaction};
@@ -107,56 +109,89 @@ pub(in crate::infrastructure::postgres) async fn build_authorizable(
     execution: &ExecutionContext,
     row: EntryRow,
 ) -> Result<AuthorizableEntry> {
-    let tag_name = match row.tag_id.as_deref() {
-        Some(tag_id) => sqlx::query_scalar::<_, String>(
-            "SELECT name FROM briefcase.organization_tags \
-              WHERE org_id = briefcase.current_org_id() AND tag_id = $1",
-        )
-        .bind(tag_id)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(map_sql)?,
-        None => None,
-    };
-    let grants = load_relevant_grants(transaction, execution, row.entry_id).await?;
-    let owns_ancestor = owns_containing_folder(transaction, execution, row.entry_id).await?;
-    let required_for_traversal = if row.deleted_at.is_some() {
-        false
-    } else {
-        has_visible_descendant(transaction, execution, row.entry_id).await?
-    };
-    Ok(AuthorizableEntry {
-        entry: entry_view(&row, tag_name.as_deref(), execution)?,
-        system_kind: system_kind(row.system_kind.as_deref())?,
-        grants,
-        owns_ancestor,
-        required_for_traversal,
-        database_filter_matches: Vec::new(),
-    })
+    build_authorizables(transaction, execution, vec![row])
+        .await?
+        .pop()
+        .ok_or_else(|| internal("an entry was loaded and then lost"))
 }
 
-/// Reports whether the caller (or a Silicon it looks after) created a folder
-/// the entry sits inside.
+/// Resolves what decides access to each of these entries, in as many round trips as for one.
+pub(in crate::infrastructure::postgres) async fn build_authorizables(
+    transaction: &mut Transaction<'_, Postgres>,
+    execution: &ExecutionContext,
+    rows: Vec<EntryRow>,
+) -> Result<Vec<AuthorizableEntry>> {
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.entry_id).collect();
+    let tags: Vec<&str> = rows
+        .iter()
+        .filter_map(|row| row.tag_id.as_deref())
+        .collect();
+    let tag_names: HashMap<String, String> = if tags.is_empty() {
+        HashMap::new()
+    } else {
+        sqlx::query_as(
+            "SELECT tag_id, name FROM briefcase.organization_tags \
+              WHERE org_id = briefcase.current_org_id() AND tag_id = ANY($1)",
+        )
+        .bind(&tags)
+        .fetch_all(&mut **transaction)
+        .await
+        .map_err(map_sql)?
+        .into_iter()
+        .collect()
+    };
+    let mut grants = load_relevant_grants(transaction, execution, &ids).await?;
+    let owned = owned_containing_folders(transaction, execution, &ids).await?;
+    let traversed: Vec<Uuid> = rows
+        .iter()
+        .filter(|row| row.deleted_at.is_none() && row.entry_type == "folder")
+        .map(|row| row.entry_id)
+        .collect();
+    let traversed = with_visible_descendants(transaction, execution, &traversed).await?;
+    rows.into_iter()
+        .map(|row| {
+            let tag_name = row.tag_id.as_ref().and_then(|tag| tag_names.get(tag));
+            Ok(AuthorizableEntry {
+                entry: entry_view(&row, tag_name.map(String::as_str), execution)?,
+                system_kind: system_kind(row.system_kind.as_deref())?,
+                grants: grants.remove(&row.entry_id).unwrap_or_default(),
+                owns_ancestor: owned.contains(&row.entry_id),
+                required_for_traversal: traversed.contains(&row.entry_id),
+                database_filter_matches: Vec::new(),
+            })
+        })
+        .collect()
+}
+
+/// Finds the entries that sit inside a folder the caller (or a Silicon it
+/// looks after) created.
 ///
 /// System folders are excluded: a drive's root and its apps folders belong to
 /// the drive, whose rights come from the drive itself, and the legacy
 /// organization containers name whoever first materialized them.
-async fn owns_containing_folder(
+async fn owned_containing_folders(
     transaction: &mut Transaction<'_, Postgres>,
     execution: &ExecutionContext,
-    entry_id: Uuid,
-) -> Result<bool> {
+    entry_ids: &[Uuid],
+) -> Result<HashSet<Uuid>> {
     let creators = execution.authorization().creator_ids();
-    let mut builder = QueryBuilder::<Postgres>::new("SELECT ");
-    push_owned_ancestor_access(&mut builder, OwnedAncestorPrincipal::Creators(&creators));
     // The shared predicate is correlated on `entry`; provide the target row
     // exactly as the listing/search queries do.
-    builder.push(" FROM briefcase.entries AS entry WHERE entry.org_id = briefcase.current_org_id() AND entry.entry_id = ");
-    builder.push_bind(entry_id);
+    let mut builder = QueryBuilder::<Postgres>::new(
+        "SELECT entry.entry_id FROM briefcase.entries AS entry \
+          WHERE entry.org_id = briefcase.current_org_id() AND entry.entry_id = ANY(",
+    );
+    builder.push_bind(entry_ids.to_vec());
+    builder.push(") AND ");
+    push_owned_ancestor_access(&mut builder, OwnedAncestorPrincipal::Creators(&creators));
     builder
-        .build_query_scalar::<bool>()
-        .fetch_one(&mut **transaction)
+        .build_query_scalar::<Uuid>()
+        .fetch_all(&mut **transaction)
         .await
+        .map(HashSet::from_iter)
         .map_err(map_sql)
 }
 
@@ -206,8 +241,8 @@ pub(in crate::infrastructure::postgres) fn push_owned_ancestor_access(
 async fn load_relevant_grants(
     transaction: &mut Transaction<'_, Postgres>,
     execution: &ExecutionContext,
-    entry_id: Uuid,
-) -> Result<Vec<ResolvedPermissionGrant>> {
+    entry_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<ResolvedPermissionGrant>>> {
     #[derive(sqlx::FromRow)]
     struct ResolvedGrantRow {
         org_id: String,
@@ -225,6 +260,7 @@ async fn load_relevant_grants(
         created_at: OffsetDateTime,
         expires_at: Option<OffsetDateTime>,
         depth: i32,
+        descendant_id: Uuid,
     }
 
     let actor = execution.authorization().actor();
@@ -233,72 +269,76 @@ async fn load_relevant_grants(
                 access_grant.principal_id, access_grant.access_mask, access_grant.inherits_to_descendants, \
                 access_grant.granted_by_type, access_grant.granted_by_id, access_grant.revoked_at, \
                 access_grant.revoked_by_type, access_grant.revoked_by_id, access_grant.created_at, \
-                access_grant.expires_at, path.depth \
+                access_grant.expires_at, path.depth, path.descendant_id \
            FROM briefcase.entry_closure AS path \
            JOIN briefcase.effective_permission_grants AS access_grant \
              ON access_grant.org_id = path.org_id AND access_grant.entry_id = path.ancestor_id \
           WHERE path.org_id = briefcase.current_org_id() \
-            AND path.descendant_id = $1 \
+            AND path.descendant_id = ANY($1) \
             AND access_grant.principal_type = $2 AND access_grant.principal_id = $3 \
             AND access_grant.revoked_at IS NULL \
             AND (path.depth = 0 OR access_grant.inherits_to_descendants) \
           ORDER BY path.depth, access_grant.grant_id",
     )
-    .bind(entry_id)
+    .bind(entry_ids)
     .bind(actor_kind(actor.kind()))
     .bind(actor.id().as_str())
     .fetch_all(&mut **transaction)
     .await
     .map_err(map_sql)?;
 
-    rows.into_iter()
-        .map(|row| {
-            let grant_row = PermissionGrantRow {
-                org_id: row.org_id,
-                entry_id: row.entry_id,
-                grant_id: row.grant_id,
-                principal_type: row.principal_type,
-                principal_id: row.principal_id,
-                access_mask: row.access_mask,
-                inherits_to_descendants: row.inherits_to_descendants,
-                granted_by_type: row.granted_by_type,
-                granted_by_id: row.granted_by_id,
-                revoked_at: row.revoked_at,
-                revoked_by_type: row.revoked_by_type,
-                revoked_by_id: row.revoked_by_id,
-                created_at: row.created_at,
-                expires_at: row.expires_at,
-            };
-            Ok(ResolvedPermissionGrant {
+    let mut grants = HashMap::<Uuid, Vec<ResolvedPermissionGrant>>::new();
+    for row in rows {
+        let grant_row = PermissionGrantRow {
+            org_id: row.org_id,
+            entry_id: row.entry_id,
+            grant_id: row.grant_id,
+            principal_type: row.principal_type,
+            principal_id: row.principal_id,
+            access_mask: row.access_mask,
+            inherits_to_descendants: row.inherits_to_descendants,
+            granted_by_type: row.granted_by_type,
+            granted_by_id: row.granted_by_id,
+            revoked_at: row.revoked_at,
+            revoked_by_type: row.revoked_by_type,
+            revoked_by_id: row.revoked_by_id,
+            created_at: row.created_at,
+            expires_at: row.expires_at,
+        };
+        grants
+            .entry(row.descendant_id)
+            .or_default()
+            .push(ResolvedPermissionGrant {
                 grant: permission_grant(&grant_row, execution)?,
                 scope: if row.depth == 0 {
                     ResolvedGrantScope::Direct
                 } else {
                     ResolvedGrantScope::Inherited
                 },
-            })
-        })
-        .collect()
+            });
+    }
+    Ok(grants)
 }
 
-async fn has_visible_descendant(
+/// Finds the folders that hold something the caller may see, at any depth.
+async fn with_visible_descendants(
     transaction: &mut Transaction<'_, Postgres>,
     execution: &ExecutionContext,
-    entry_id: Uuid,
-) -> Result<bool> {
+    folder_ids: &[Uuid],
+) -> Result<HashSet<Uuid>> {
     let authorization = execution.authorization();
-    if authorization.has_owner_rights() {
-        return Ok(false);
+    if authorization.has_owner_rights() || folder_ids.is_empty() {
+        return Ok(HashSet::new());
     }
     let actor = authorization.actor();
-    sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS ( \
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT folder.entry_id FROM unnest($1::uuid[]) AS folder(entry_id) WHERE EXISTS ( \
              SELECT 1 \
                FROM briefcase.entry_closure AS subtree \
                JOIN briefcase.entries AS child \
                  ON child.org_id = subtree.org_id AND child.entry_id = subtree.descendant_id \
               WHERE subtree.org_id = briefcase.current_org_id() \
-                AND subtree.ancestor_id = $1 AND subtree.depth > 0 \
+                AND subtree.ancestor_id = folder.entry_id AND subtree.depth > 0 \
                 AND child.deleted_at IS NULL \
                 AND ( \
                     (child.system_kind IS NULL AND child.owner_id = ANY($4)) \
@@ -317,12 +357,13 @@ async fn has_visible_descendant(
                 ) \
          )",
     )
-    .bind(entry_id)
+    .bind(folder_ids)
     .bind(actor_kind(actor.kind()))
     .bind(actor.id().as_str())
     .bind(authorization.creator_ids())
-    .fetch_one(&mut **transaction)
+    .fetch_all(&mut **transaction)
     .await
+    .map(HashSet::from_iter)
     .map_err(map_sql)
 }
 

@@ -270,6 +270,33 @@ pub enum DispositionDto {
 pub struct PathContentQuery {
     /// Omission returns entry metadata instead of content.
     pub disposition: Option<DispositionDto>,
+    /// Follow a redirect to storage for files of 1 MiB and more.
+    #[serde(default)]
+    pub direct: bool,
+}
+
+/// A file its sender stores straight in Briefcase's bucket.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectUploadDto {
+    /// Destination folder identifier.
+    pub parent_id: Option<Uuid>,
+    /// Destination folder path, instead of `parent_id`.
+    pub path: Option<String>,
+    /// Owner of the drive `path` is in; the caller's own without it.
+    pub drive: Option<String>,
+    /// File name.
+    pub name: String,
+    /// Media type.
+    pub content_type: Option<String>,
+    /// Exact bytes in the file.
+    pub size: u64,
+    /// SHA-256 of the whole file, in lowercase hexadecimal.
+    pub sha256: String,
+    /// SHA-256 of every part, in order.
+    pub part_sha256: Vec<String>,
+    /// Makes a new file self-destruct this long after the upload finishes.
+    pub self_destruct_minutes: Option<u32>,
 }
 
 /// One right conveyed by an invitation or requested through the workflow.

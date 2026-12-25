@@ -1,10 +1,11 @@
 # Deploying Silicon Briefcase
 
-Use the [Organizations release procedure](../deploy/RELEASE-organizations.md) and
-[current base-tier runbook](../deploy/base-tier/README.md) for the 5.0 release.
-It uses the existing Accounts database and object prefix, applies migration 0053,
-and removes public IAM routing while retaining historical storage. The shared
-Organizations app-session API is already deployed.
+Briefcase runs on one ARM64 server as three systemd services behind Nginx: the API,
+the worker and the website. They run on the server itself, without containers. The
+`service-images` workflow builds one file with everything in it, and
+`deploy/base-tier/install-native.sh` puts it live, checks it, and goes back to the
+version before it when something fails. The
+[base-tier runbook](../deploy/base-tier/README.md#releases) has the commands.
 
 The older deployment and migration material below is historical.
 

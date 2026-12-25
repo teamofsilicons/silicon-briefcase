@@ -8,7 +8,8 @@
  * - Sends `/` to the workspace (appConfig.home) when signed in, and a workspace address to the hosted sign-in when not.
  * - A fresh CSP nonce per request and the security headers: script-src 'self' 'nonce-…' 'strict-dynamic' (Next adds the
  *   nonce to its own scripts, the root layout to the theme boot script), img-src for Silicon Accounts and Iris profile
- *   photos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only), frame-ancestors 'none'.
+ *   photos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only, except for large files:
+ *   TRANSFER_ORIGINS, also in img-src and media-src), frame-ancestors 'none'.
  *   X-Frame-Options DENY, nosniff, a strict referrer policy, HSTS in production over https.
  */
 import { NextResponse, type NextRequest } from "next/server";
@@ -21,15 +22,16 @@ const isDev = process.env.NODE_ENV === "development";
 const IRIS = "https://iris.teamofsilicons.com";
 
 function contentSecurityPolicy(nonce: string, env: ServerEnv): string {
-  const images = [...new Set([env.accountsUrl, IRIS, ...env.extraImgOrigins])].join(" ");
+  const images = [...new Set([env.accountsUrl, IRIS, ...env.extraImgOrigins, ...env.transferOrigins])].join(" ");
+  const transfers = env.transferOrigins.map(origin => ` ${origin}`).join("");
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${images}`,
     "font-src 'self' data:",
-    "connect-src 'self'",
-    "media-src 'self' blob:",
+    `connect-src 'self'${transfers}`,
+    `media-src 'self' blob:${transfers}`,
     "object-src 'none'",
     "frame-ancestors 'none'",
     "frame-src 'self' blob:",

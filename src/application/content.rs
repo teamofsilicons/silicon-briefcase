@@ -16,10 +16,10 @@ use crate::{
         context::ExecutionContext,
         idempotency::IdempotencyKey,
         ports::{
-            ByteRange, CopyObjectRequest, DownloadRangeRequest, ObjectChecksum,
-            ObjectChecksumAlgorithm, ObjectChecksumType, ObjectKey, ObjectMetadata, ObjectStore,
-            ObjectStoreError, OpenObjectRequest, RangeRequest, StorageTarget, StoredObject,
-            StoredPart, UploadPartRequest,
+            ByteRange, CopyObjectRequest, DirectPart, DirectPartsRequest, DirectReadRequest,
+            DownloadRangeRequest, ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType,
+            ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, OpenObjectRequest,
+            RangeRequest, StorageTarget, StoredObject, StoredPart, UploadPartRequest,
         },
     },
     domain::{
@@ -112,6 +112,8 @@ pub struct InitiateMultipartCommand {
     /// Makes a new file self-destruct this long after the upload finishes.
     /// Refused when the upload would add a version to an existing file.
     pub self_destruct: Option<crate::domain::lifetime::LifetimeMinutes>,
+    /// Refuse, with the key still unused, when the drive keeps its files in a customer's bucket.
+    pub direct_only: bool,
 }
 
 /// Multipart completion command.
@@ -127,6 +129,79 @@ pub struct CompleteMultipartCommand {
     pub idempotency_key: IdempotencyKey,
     /// Canonical request digest.
     pub request_hash: [u8; 32],
+}
+
+/// A file its sender stores straight in Briefcase's bucket, part by part.
+#[derive(Clone, Debug)]
+pub struct DirectUploadCommand {
+    /// Destination, name, size and idempotency of the upload.
+    pub session: InitiateMultipartCommand,
+    /// SHA-256 of the whole file, as its sender gives it. Storage checks every
+    /// part, but nobody reads a file of several parts as a whole.
+    pub sha256: [u8; 32],
+    /// SHA-256 of every part, in order.
+    pub part_sha256: Vec<[u8; 32]>,
+    /// Whether the sender is close enough to the bucket to skip acceleration.
+    pub near: bool,
+}
+
+/// What a direct upload still needs.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct DirectUploadLinks {
+    /// Upload session identifier.
+    pub upload_id: uuid::Uuid,
+    /// Bytes in every part but the last.
+    pub part_size: u64,
+    /// Exact part count.
+    pub part_count: u32,
+    /// When the session ends; its links end sooner, and asking again renews them.
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    /// The parts storage does not hold yet.
+    pub parts: Vec<DirectPart>,
+}
+
+/// Where a direct upload stands after one call.
+#[derive(Clone, Debug)]
+pub enum DirectUpload<T> {
+    /// Every part was there and the file is stored.
+    Stored(T),
+    /// These parts are still to be sent.
+    Missing(DirectUploadLinks),
+}
+
+/// The parts of `plan` that storage does not hold with the promised bytes.
+pub(crate) fn missing_parts(
+    plan: MultipartPlan,
+    promised: &[[u8; 32]],
+    stored: &[CompletedPart],
+) -> Vec<(u32, [u8; 32])> {
+    (1..=plan.part_count())
+        .zip(promised)
+        .filter(|(number, sha256)| {
+            !stored.iter().any(|part| {
+                part.part_number() == *number
+                    && part.checksum_sha256() == *sha256
+                    && plan.expected_part_size(*number) == Ok(part.byte_size())
+            })
+        })
+        .map(|(number, sha256)| (number, *sha256))
+        .collect()
+}
+
+/// Checks that a sender described exactly the parts `size` bytes are cut into.
+pub(crate) fn direct_plan(
+    size: u64,
+    sha256: &[u8; 32],
+    part_sha256: &[[u8; 32]],
+) -> Result<MultipartPlan, AppError> {
+    let plan = MultipartPlan::for_file_size(size).map_err(|error| map_plan_error(&error))?;
+    if part_sha256.len() != plan.part_count() as usize
+        || (plan.part_count() == 1 && part_sha256.first() != Some(sha256))
+    {
+        return Err(AppError::validation("invalid_part_checksums"));
+    }
+    Ok(plan)
 }
 
 /// Client-reported part completion tuple.
@@ -423,14 +498,12 @@ pub trait ContentRepository: Send + Sync {
         part_number: u32,
     ) -> Result<MultipartPartTarget, AppError>;
 
-    /// Records a provider-confirmed part, replacing the same number.
-    async fn record_multipart_part(
+    /// Records provider-confirmed parts, replacing the same numbers.
+    async fn record_multipart_parts(
         &self,
         context: &ExecutionContext,
         upload_id: MultipartUploadId,
-        part_number: u32,
-        etag: &str,
-        content: &StagedContent<'_>,
+        parts: &[CompletedPart],
     ) -> Result<(), AppError>;
 
     /// Claims completion and verifies client `ETags` against stored parts.
@@ -804,6 +877,7 @@ where
                     idempotency_key: command.idempotency_key.clone(),
                     request_hash: command.request_hash,
                     self_destruct: command.self_destruct,
+                    direct_only: false,
                 },
             )
             .await?;
@@ -980,10 +1054,95 @@ where
             .map_err(|error| map_object_error(&error))?;
         // A failure leaves the provider session alone: other parts, or a retry with the
         // same key, may still be using it. Expiry cleanup aborts sessions nobody finishes.
+        let part = CompletedPart::new(part_number, etag.as_str(), staged.size, staged.sha256)
+            .map_err(|_| AppError::validation("invalid_part_etag"))?;
         self.repository
-            .record_multipart_part(execution, upload_id, part_number, &etag, &staged)
+            .record_multipart_parts(execution, upload_id, &[part])
             .await?;
         Ok(etag)
+    }
+
+    /// Moves a direct upload on: links for the parts storage does not hold yet,
+    /// or the finished file once it holds them all.
+    ///
+    /// The sender repeats one call with one idempotency key, so a lost answer,
+    /// an expired link and an interrupted upload are all handled by asking again.
+    ///
+    /// # Errors
+    ///
+    /// Returns a classified application error when the parts do not fit the
+    /// file, the storage is a customer's own, or authorization, persistence or
+    /// object storage fails.
+    pub async fn direct_upload(
+        &self,
+        context: &ExecutionContext,
+        command: &DirectUploadCommand,
+    ) -> Result<DirectUpload<EntryId>, AppError> {
+        let session = &command.session;
+        let plan = direct_plan(session.size, &command.sha256, &command.part_sha256)?;
+        let receipt = self.initiate_multipart(context, session).await?;
+        let parts = match self
+            .repository
+            .authorize_multipart_part(context, receipt.upload_id, 1)
+            .await
+        {
+            Ok(open) => {
+                let stored = self
+                    .objects
+                    .list_parts(&open.target, &open.key, &open.provider_upload_id)
+                    .await
+                    .map_err(|error| map_object_error(&error))?;
+                let missing = missing_parts(plan, &command.part_sha256, &stored);
+                if !missing.is_empty() {
+                    let links = self
+                        .objects
+                        .direct_parts(DirectPartsRequest {
+                            target: &open.target,
+                            key: &open.key,
+                            provider_upload_id: &open.provider_upload_id,
+                            plan,
+                            parts: &missing,
+                            near: command.near,
+                        })
+                        .await
+                        .map_err(|error| map_object_error(&error))?;
+                    let parts =
+                        links.ok_or_else(|| AppError::conflict("direct_upload_unavailable"))?;
+                    return Ok(DirectUpload::Missing(DirectUploadLinks {
+                        upload_id: receipt.upload_id.as_uuid(),
+                        part_size: plan.part_size(),
+                        part_count: plan.part_count(),
+                        expires_at: receipt.expires_at,
+                        parts,
+                    }));
+                }
+                self.repository
+                    .record_multipart_parts(context, receipt.upload_id, &stored)
+                    .await?;
+                stored
+                    .iter()
+                    .map(|part| ClientCompletedPart {
+                        part_number: part.part_number(),
+                        etag: part.etag().to_owned(),
+                    })
+                    .collect()
+            }
+            // An earlier call began finishing it: completion resumes that, or replays its entry.
+            Err(AppError::Conflict { code }) if code == "multipart_not_uploadable" => Vec::new(),
+            Err(error) => return Err(error),
+        };
+        self.complete_multipart(
+            context,
+            &CompleteMultipartCommand {
+                content_sha256: command.sha256,
+                upload_id: receipt.upload_id,
+                parts,
+                idempotency_key: session.idempotency_key.clone(),
+                request_hash: session.request_hash,
+            },
+        )
+        .await
+        .map(DirectUpload::Stored)
     }
 
     /// Verifies and assembles the exact multipart part set once.
@@ -1095,10 +1254,6 @@ where
 
     /// Authorizes a read and opens the current file bytes for direct relay.
     ///
-    /// Briefcase proxies the bytes itself instead of handing out a signed
-    /// provider URL, so a permanent URL never becomes a bearer capability and
-    /// every read stays bound to a currently verified account.
-    ///
     /// # Errors
     ///
     /// Returns a classified application error when authorization, the
@@ -1114,6 +1269,24 @@ where
             .repository
             .authorize_download(context, entry_id)
             .await?;
+        let delivery = self.open_target(target, range).await?;
+        self.repository
+            .record_content_access(context, entry_id, intent)
+            .await?;
+        Ok(delivery)
+    }
+
+    /// Opens an already authorized file for relay.
+    ///
+    /// # Errors
+    ///
+    /// Returns a classified application error when the requested range or
+    /// provider access fails.
+    pub async fn open_target(
+        &self,
+        target: DownloadTarget,
+        range: Option<RangeRequest>,
+    ) -> Result<ContentDelivery, AppError> {
         let range = range
             .map(|request| resolve_range(request, target.size))
             .transpose()?;
@@ -1127,9 +1300,6 @@ where
             })
             .await
             .map_err(|error| map_object_error(&error))?;
-        self.repository
-            .record_content_access(context, entry_id, intent)
-            .await?;
         Ok(ContentDelivery {
             filename: target.filename,
             content_type: target.content_type,
@@ -1138,6 +1308,30 @@ where
             etag: object.etag,
             body: object.body,
         })
+    }
+
+    /// Signs a link that reads an already authorized file straight from storage
+    /// for up to two hours, or `None` when its storage is a customer's own.
+    ///
+    /// # Errors
+    ///
+    /// Returns a classified application error when the link cannot be signed.
+    pub async fn direct_link(
+        &self,
+        target: &DownloadTarget,
+        content_type: &str,
+        disposition: &str,
+    ) -> Result<Option<url::Url>, AppError> {
+        self.objects
+            .direct_read(DirectReadRequest {
+                target: &target.target,
+                key: &target.key,
+                provider_version_id: target.provider_version_id.as_deref(),
+                content_type,
+                disposition,
+            })
+            .await
+            .map_err(|error| map_object_error(&error))
     }
 
     /// Restores historical bytes into a new immutable current version.
@@ -1960,7 +2154,7 @@ pub(crate) fn resolve_range(request: RangeRequest, total_size: u64) -> Result<By
 fn map_plan_error(error: &MultipartPlanError) -> AppError {
     match error {
         MultipartPlanError::FileTooLarge { .. } => AppError::PayloadTooLarge,
-        MultipartPlanError::MultipartNotRequired { .. }
+        MultipartPlanError::EmptyFile
         | MultipartPlanError::ArithmeticOverflow
         | MultipartPlanError::TooManyParts { .. } => AppError::validation("invalid_multipart_size"),
     }
@@ -2003,7 +2197,7 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
-    use crate::{application::ports::OpenObject, domain::multipart::MULTIPART_MIN_FILE_BYTES};
+    use crate::application::ports::OpenObject;
 
     struct FailingRangeStore {
         source_size: u64,
@@ -2204,7 +2398,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_large_range_download_aborts_and_deletes_destination() -> anyhow::Result<()> {
-        let size = MULTIPART_MIN_FILE_BYTES;
+        let size = SINGLE_UPLOAD_MAX_BYTES + 1;
         let plan = MultipartPlan::for_file_size(size)?;
         let source_checksum = ObjectChecksum::new(
             ObjectChecksumAlgorithm::Sha256,
@@ -2249,7 +2443,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancelled_large_restore_aborts_and_deletes_destination() -> anyhow::Result<()> {
-        let size = MULTIPART_MIN_FILE_BYTES;
+        let size = SINGLE_UPLOAD_MAX_BYTES + 1;
         let plan = MultipartPlan::for_file_size(size)?;
         let source_checksum = ObjectChecksum::new(
             ObjectChecksumAlgorithm::Sha256,

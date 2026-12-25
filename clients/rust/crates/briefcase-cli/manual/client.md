@@ -1,10 +1,10 @@
 # Briefcase Rust client
 
-`briefcase-client` 5.3.0 is the official client for the Briefcase 5.3 contract, including incoming share settings. The caller owns persistence, session refresh and UI.
+`briefcase-client` 5.5.0 is the official client for the Briefcase 5.5 contract, including incoming share settings. The caller owns persistence, session refresh and UI.
 
 ```toml
 [dependencies]
-briefcase-client = { version = "5.3.0", features = ["accounts"] }
+briefcase-client = { version = "5.5.0", features = ["accounts"] }
 ```
 
 ```rust,no_run
@@ -22,7 +22,7 @@ println!("{}", file.id);
 # }
 ```
 
-`Client::connect` checks the service name, API major and all 65 operation identifiers, methods, paths and revisions it calls. `new_unchecked` is available when the caller already validated the pairing. API request execution does not install or update dependencies.
+`Client::connect` checks the service name, API major and all 75 operation identifiers, methods, paths and revisions it calls. `new_unchecked` is available when the caller already validated the pairing. API request execution does not install or update dependencies.
 
 ## Sign-in
 
@@ -37,6 +37,14 @@ The result carries the account, access token and rotating refresh token. Store t
 `Destination::path` names a path in the caller's drive. `Destination::in_drive("c:ada", "plans")` names another drive the caller can access. `entry_at` resolves a permanent owner address. Requests never claim another identity: a custodian always acts as itself.
 
 The client supports entry listing and search, folder creation, streamed uploads and downloads, byte ranges, rename/move, permissions, invitations, expiring shares, public links, self-destruct cancellation, bin restore, versions, activity, archive listings, notifications, usage and verified S3 configuration. Paginated methods expose the service cursor. Hidden entries return the same not-found response as missing entries.
+
+### How bytes travel
+
+Briefcase authorizes every transfer. Large files then move straight to and from storage over short-lived links that carry no credential of yours; keep a link as private as the file. Nothing changes for the caller, and a drive or network that does not allow it goes through Briefcase instead.
+
+- Reads (`read_content`, `download`, `read_content_at`, `download_at`, public links): from 1 MiB, the client follows the one link to storage itself. `download_at(owner, path)` needs a single request to Briefcase and also returns a folder as `tar.zst`. `write_to_file` and `download_to_file` fetch 32 MiB and more in four ranges and replace the destination only once complete. If the file changes meanwhile, they fail with `file_changed` and leave the destination alone. A process killed half-way can leave a `.briefcase-download-*` file beside the destination; it is safe to delete.
+- `upload`: more than 8 MiB is hashed, then sent as parts, six at a time across all files of one client. Set `idempotency_key` and repeat the call after any failure: only the missing parts are sent. `upload_hashed` takes `FileHashes` you already have, so the file is read once less.
+- Bytes always arrive as stored: a `.gz` file is never unpacked. Only JSON answers are compressed on the way.
 
 ## People and Contacts
 
@@ -53,6 +61,8 @@ Apps sign accounts in to themselves. To act at Briefcase, issue a Silicon Accoun
 Scopes include `briefcase.entries.list`, `briefcase.files.read`, `briefcase.files.write`, `briefcase.folders.create`, and the remaining operation catalogue in the API documentation. Each route requires its exact scope. Normal issuers stay inside `apps/<issuing-app>/` of the account's drive. Explicit first-party issuers can reach all entries the represented account can access. An app may trash only entries it created.
 
 Delegated uploads reserve, stream bytes using the upload capability, then commit. The service resolves the drive from the reservation. Keep a stable operation id across safe retries and use the status/cancel operations after uncertainty.
+
+`transfer_delegated_upload_directly` takes the same arguments as `transfer_delegated_upload` and sends more than 8 MiB straight to storage in parts. If its final answer is lost, it ends in a not-found error because the capability is spent: ask `delegated_upload_status`.
 
 ## Errors
 

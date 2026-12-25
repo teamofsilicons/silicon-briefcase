@@ -31,6 +31,10 @@ const CONFIG_FILE: &str = "config.json";
 const CREDENTIALS_FILE: &str = "credentials.json";
 /// Cross-process lock protecting state read/modify/write transactions.
 const CREDENTIALS_LOCK_FILE: &str = "credentials.lock";
+/// When the contract of each deployment was last found compatible.
+const CONTRACT_FILE: &str = "contract.json";
+/// How long, in seconds, a compatible contract is not asked for again.
+const CONTRACT_KEPT: i64 = 24 * 60 * 60;
 /// The credentials file format written by this release.
 const CREDENTIALS_FORMAT: u32 = 2;
 /// Refresh when less than this is left of the access token.
@@ -432,6 +436,10 @@ fn default_home() -> Result<PathBuf, StateError> {
     Ok(home)
 }
 
+fn contract_key(api_url: &str) -> String {
+    format!("{api_url} {}", env!("CARGO_PKG_VERSION"))
+}
+
 impl StateDirectory {
     /// Locates the state directory, honoring `BRIEFCASE_HOME` when set.
     ///
@@ -606,6 +614,41 @@ impl StateDirectory {
         let mut current = credentials.clone();
         current.format = CREDENTIALS_FORMAT;
         self.write_json(CREDENTIALS_FILE, &current)
+    }
+
+    /// When this CLI version last found each deployment compatible, without the
+    /// checks that are too old to count.
+    fn contract_checks(&self) -> BTreeMap<String, i64> {
+        let bytes = self.read(CONTRACT_FILE).ok().flatten().unwrap_or_default();
+        let mut checks: BTreeMap<String, i64> = serde_json::from_slice(&bytes).unwrap_or_default();
+        let now = OffsetDateTime::now_utc().unix_timestamp();
+        checks.retain(|_, checked| (0..CONTRACT_KEPT).contains(&(now - *checked)));
+        checks
+    }
+
+    /// Whether this CLI version found `api_url` compatible within the last day.
+    #[must_use]
+    pub fn contract_is_checked(&self, api_url: &str) -> bool {
+        self.contract_checks().contains_key(&contract_key(api_url))
+    }
+
+    /// Remembers that this CLI version found `api_url` compatible just now.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the directory or file cannot be written.
+    pub fn keep_contract_check(&self, api_url: &str) -> Result<(), StateError> {
+        let _lock = self.lock_credentials()?;
+        let mut checks = self.contract_checks();
+        let now = OffsetDateTime::now_utc().unix_timestamp();
+        checks.insert(contract_key(api_url), now);
+        self.write_json(CONTRACT_FILE, &checks)
+    }
+
+    /// Makes the next command check the contract again.
+    pub fn forget_contract_checks(&self) {
+        // Nothing is kept when there is no such file.
+        let _ = std::fs::remove_file(self.root.join(CONTRACT_FILE));
     }
 
     /// Moves an unreadable state file aside (`<name>.unreadable-<unix time>`)

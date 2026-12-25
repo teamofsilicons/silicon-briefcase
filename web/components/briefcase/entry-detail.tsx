@@ -23,8 +23,9 @@ import { DescriptionItem, DescriptionList } from "@/components/foundation/layout
 import { ActionItem, Row, Section, SectionSkeleton, Tile } from "@/components/foundation/page/rows";
 import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
 import { api } from "@/lib/client/api";
+import { useDirectTransfers } from "@/lib/client/upload";
 import { notify } from "@/lib/notify";
-import { accessLabel, contentUrl, date, entryUrl, message, size, type Activity, type Entry, type EntryPage, type Grant, type LinkAccess, type Version } from "@/lib/briefcase/types";
+import { accessLabel, contentUrl, date, directUrl, entryUrl, message, size, type Activity, type Entry, type EntryPage, type Grant, type LinkAccess, type Version } from "@/lib/briefcase/types";
 import { Preview } from "./preview";
 import { PersonAvatar, usePerson } from "./person-label";
 import { ShareAccess } from "./share-access";
@@ -57,6 +58,7 @@ function GrantRow({ grant, endpoint, busy, minutes, act }: { grant: Grant; endpo
 
 export function EntryDetail({ entry: initial, onClose, onChanged }: { entry: Entry; onClose: () => void; onChanged: () => void }) {
   const cache = useQueryClient();
+  const direct = useDirectTransfers();
   const [tab, setTab] = useState("preview");
   const [name, setName] = useState(initial.name);
   const [destination, setDestination] = useState<string | null>(null);
@@ -111,7 +113,7 @@ export function EntryDetail({ entry: initial, onClose, onChanged }: { entry: Ent
             <Preview entry={entry} fill />
             <div className={styles.actions}>
               <ButtonLink href={new URL(entry.permanent_url).pathname} variant="ghost" size="sm"><ExternalLink size={16} strokeWidth={2} aria-hidden="true" />Open Permanent Address</ButtonLink>
-              <ButtonLink href={contentUrl(entry.id, true)} variant="secondary" size="sm"><Download size={16} strokeWidth={2} aria-hidden="true" />Download {entry.type === "folder" ? "Folder" : "File"}</ButtonLink>
+              <ButtonLink href={directUrl(contentUrl(entry.id, true), direct)} variant="secondary" size="sm"><Download size={16} strokeWidth={2} aria-hidden="true" />Download {entry.type === "folder" ? "Folder" : "File"}</ButtonLink>
             </div>
           </TabsContent>
 

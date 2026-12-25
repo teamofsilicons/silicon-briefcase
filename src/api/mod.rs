@@ -5,13 +5,14 @@ use std::{future::IntoFuture as _, sync::Arc, time::Duration};
 use axum::{
     Router,
     extract::DefaultBodyLimit,
-    http::{HeaderName, HeaderValue, header},
+    http::{HeaderName, HeaderValue, Method, header},
     middleware as axum_middleware,
     routing::{delete, get, post, put},
 };
 use tower::limit::ConcurrencyLimitLayer;
 use tower_http::{
     catch_panic::CatchPanicLayer,
+    cors::{Any, CorsLayer},
     sensitive_headers::{SetSensitiveRequestHeadersLayer, SetSensitiveResponseHeadersLayer},
     set_header::SetResponseHeaderLayer,
 };
@@ -124,7 +125,6 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         metadata: MetadataService::new(metadata_repository),
         content,
         content_adapter: concrete_content,
-        objects: object_store,
         delegated_uploads,
         database: database.clone(),
         contract_database: Some(database.clone()),
@@ -229,9 +229,13 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
         Router::new()
             .route("/api/v1/uploads", post(content::upload))
             .route(obo::CREATE_FILE_PATH, post(obo::create_file))
-            .route(
-                delegated_upload::TRANSFER_PATH,
-                put(delegated_upload::transfer),
+            .merge(
+                Router::new()
+                    .route(
+                        delegated_upload::TRANSFER_PATH,
+                        put(delegated_upload::transfer),
+                    )
+                    .layer(any_page()),
             )
             .layer(DefaultBodyLimit::disable()),
         server.upload_timeout,
@@ -294,7 +298,21 @@ fn sharing_routes() -> Router<AppState> {
             get(sharing::link_access).put(sharing::set_link_access),
         )
         .route("/api/v1/entries/{entry_id}/logs", get(sharing::logs))
-        .route("/api/v1/public/{owner}/{*path}", get(locations::public))
+        .route(
+            "/api/v1/public/{owner}/{*path}",
+            // What anyone with the link may read, no account's credentials ever change, so any
+            // page may read it; the sibling apps' pages (one site) may show it in place too.
+            get(locations::public).layer((
+                SetResponseHeaderLayer::overriding(
+                    header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                    HeaderValue::from_static("*"),
+                ),
+                SetResponseHeaderLayer::overriding(
+                    delivery::CROSS_ORIGIN_RESOURCE_POLICY,
+                    HeaderValue::from_static("same-site"),
+                ),
+            )),
+        )
 }
 
 /// Permanent addresses: an entry by its drive owner's id and path, and the
@@ -461,10 +479,30 @@ fn ordinary_routes() -> Router<AppState> {
 }
 
 fn upload_control_routes() -> Router<AppState> {
-    Router::new().route(
-        "/api/v1/storage/configuration",
-        put(content::configure_storage),
-    )
+    Router::new()
+        .route(
+            "/api/v1/storage/configuration",
+            put(content::configure_storage),
+        )
+        .route("/api/v1/uploads/direct", post(content::direct_upload))
+        .merge(
+            Router::new()
+                .route(delegated_upload::PARTS_PATH, post(delegated_upload::parts))
+                .layer(any_page()),
+        )
+}
+
+/// Lets a sibling app's page send bytes here itself. Its capability is the only
+/// authority: no cookie or account credential is read on these routes.
+fn any_page() -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods([Method::POST, Method::PUT])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            HeaderName::from_static(delegated_upload::CAPABILITY_HEADER),
+        ])
+        .max_age(Duration::from_hours(24))
 }
 
 fn with_deadline(routes: Router<AppState>, timeout: Duration) -> Router<AppState> {
@@ -494,6 +532,8 @@ mod archive_tests;
 #[cfg(test)]
 mod delegation_tests;
 #[cfg(test)]
+mod direct_tests;
+#[cfg(test)]
 mod drive_access_tests;
 #[cfg(test)]
 mod drives_tests;
@@ -503,6 +543,8 @@ mod locations_tests;
 mod memory_store;
 #[cfg(test)]
 mod organizations_tests;
+#[cfg(test)]
+mod render_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 

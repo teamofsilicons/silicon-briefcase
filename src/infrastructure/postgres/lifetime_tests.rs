@@ -88,6 +88,8 @@ fn storage_settings() -> S3Settings {
         encryption: S3Encryption::SseS3,
         temporary_directory: PathBuf::from("/tmp"),
         operation_timeout: Duration::from_secs(10),
+        files_url: None,
+        accelerate: false,
     }
 }
 

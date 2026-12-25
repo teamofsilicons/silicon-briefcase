@@ -357,6 +357,10 @@ impl ContentRepository for PostgresContentRepository {
         .await?;
         let (target, _, _) =
             resolve_write_target(&mut request.transaction, self.platform_target(context)).await?;
+        if command.direct_only && target.role_arn.is_some() {
+            // Nothing is committed, so the ordinary route can use the same key.
+            return Err(conflict("direct_upload_unavailable"));
+        }
         let key = object_key(format!("multipart/{upload_id}/object"))?;
         request.transaction.commit().await.map_err(database_error)?;
         Ok(Prepared::Acquired(MultipartPreparation {
@@ -528,17 +532,12 @@ impl ContentRepository for PostgresContentRepository {
         Ok(result)
     }
 
-    async fn record_multipart_part(
+    async fn record_multipart_parts(
         &self,
         context: &ExecutionContext,
         upload_id: MultipartUploadId,
-        part_number: u32,
-        etag: &str,
-        staged: &StagedContent<'_>,
+        parts: &[CompletedPart],
     ) -> std::result::Result<(), AppError> {
-        if etag.trim().is_empty() {
-            return Err(AppError::validation("invalid_part_etag"));
-        }
         let mut request = content_begin(&self.repository, context).await?;
         let row = find_multipart(&mut request.transaction, upload_id.as_uuid(), true)
             .await?
@@ -550,12 +549,14 @@ impl ContentRepository for PostgresContentRepository {
             return Err(conflict("multipart_not_uploadable"));
         }
         let plan = multipart_plan(&row)?;
-        if plan
-            .expected_part_size(part_number)
-            .map_err(|_| AppError::validation("invalid_part_number"))?
-            != staged.size
-        {
-            return Err(AppError::validation("invalid_part_size"));
+        for part in parts {
+            if plan
+                .expected_part_size(part.part_number())
+                .map_err(|_| AppError::validation("invalid_part_number"))?
+                != part.byte_size()
+            {
+                return Err(AppError::validation("invalid_part_size"));
+            }
         }
         require_upload_parent(
             &mut request.transaction,
@@ -564,16 +565,18 @@ impl ContentRepository for PostgresContentRepository {
             &row.name,
         )
         .await?;
-        PostgresRepository::upsert_multipart_part(
-            &mut request.transaction,
-            upload_id.as_uuid(),
-            part_number,
-            etag,
-            staged.size,
-            &staged.sha256,
-        )
-        .await
-        .map_err(database_error)?;
+        for part in parts {
+            PostgresRepository::upsert_multipart_part(
+                &mut request.transaction,
+                upload_id.as_uuid(),
+                part.part_number(),
+                part.etag(),
+                part.byte_size(),
+                part.checksum_sha256(),
+            )
+            .await
+            .map_err(database_error)?;
+        }
         sqlx::query(
             "UPDATE briefcase.multipart_uploads SET status = 'uploading' \
               WHERE org_id = briefcase.current_org_id() AND upload_id = $1 \
@@ -2072,7 +2075,7 @@ async fn publish_next_version(
                 extraction_error_code = NULL, indexed_at = NULL, \
                 embedding = NULL, embedding_model = NULL, embedding_version_id = NULL, \
                 embedding_status = 'pending', embedding_error_code = NULL, \
-                embedding_updated_at = NULL \
+                embedding_updated_at = NULL, embedding_attempts = 0 \
           WHERE org_id = briefcase.current_org_id() AND entry_id = $1",
     )
     .bind(entry_id.as_uuid())

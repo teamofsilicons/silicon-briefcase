@@ -27,7 +27,7 @@
 //!     println!("{}  {}", entry.path, entry.name);
 //! }
 //!
-//! // One upload operation, whatever the file weighs.
+//! // One upload call, whatever the file weighs; large files go straight to storage.
 //! let entry = client
 //!     .upload(&Upload::file(Destination::path("notes"), "./report.pdf")?)
 //!     .await?;
@@ -100,8 +100,8 @@ pub use api::delegated::{
     UploadCapability,
 };
 pub use api::{
-    BugReport, ContentStream, ExpiryChange, Invitation, InvitationPage, Invite, LinkAccess,
-    LogEvent, LogPage, PublicEntry, PublicPage, Recipient, ReportReceipt,
+    BugReport, ContentStream, ExpiryChange, FileHashes, Invitation, InvitationPage, Invite,
+    LinkAccess, LogEvent, LogPage, PublicEntry, PublicPage, Recipient, ReportReceipt,
 };
 pub use client::{Client, IdempotencyKey};
 pub use config::{

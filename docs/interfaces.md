@@ -14,7 +14,7 @@ required. Briefcase remains responsible for storage and authorization.
 | Sign-in provider | [Silicon Accounts](https://developers.teamofsilicons.com/docs/accounts/) |
 | Organization and team rules | [Organizations](organizations.md) |
 
-The API namespace is **v1**, the contract is **5.4.0**, and operations have their
+The API namespace is **v1**, the contract is **5.5.0**, and operations have their
 own revisions. Send `Briefcase-Supported-API-Versions: v1`; an unsupported major
 returns 406. Read `/api/version` before integration and compare the operations
 you use. Package/build versions can change independently of the contract.
@@ -131,7 +131,9 @@ every request. UUIDs are illustrative; use IDs returned by earlier calls.
 | Create folder | `POST /entries` | Own/custodial root, or `write` on destination folder |
 | Upload a new file | `POST /uploads` with multipart `file` | `write` on destination folder |
 | Replace file content | Same upload destination and filename | `update` on the existing file; creates a version |
-| Preview image | `GET /entries/FILE_UUID/preview` | Read file; returns a private SVG or PNG image for an interface thumbnail or preview |
+| Preview image | `GET /entries/FILE_UUID/preview` | Read file; returns a private JPEG, PNG or SVG: the photo itself made small, the first page of a PDF, a frame of a video, the waveform of a sound file, or a card with the file's name |
+| Light sound copy | `GET /entries/FILE_UUID/content?light=true` | Read file; a small Opus copy of a sound file of 1 MiB or more, or the original until it has one |
+| Upload a large file | `POST /uploads/direct` | Same as an upload; see [fast transfers](#fast-transfers) |
 | Preview / download | `GET /entries/FILE_UUID/content` or `/download` | Read file |
 | Download a folder | `GET /entries/FOLDER_UUID/download` | Read; streams accessible content as tar.zst |
 | Inspect archive | `GET /entries/FILE_UUID/archive` | Read; bounded listing |
@@ -186,6 +188,36 @@ Content-Type, Content-Disposition, Content-Range and sandbox headers in your
 proxy. Treat uploaded HTML/SVG and other active content as untrusted. Resolve
 permanent paths with `GET /paths/{owner}/{path}`; URL-encode owner and path
 segments. Account IDs can change, so retain immutable entry/account IDs.
+
+## Fast transfers
+
+Large files need not pass through Briefcase or through your own server.
+
+**Reading.** Add `direct=true` to `/entries/{id}/content`, `/entries/{id}/download`,
+`/paths/{owner}/{path}?disposition=…` or `/public/{owner}/{path}?view=inline|attachment`.
+A file of 1 MiB or more answers `307` with a signed CDN link; a smaller one answers
+with its bytes as before. The link serves byte ranges, allows any origin, and works
+for one to two hours for whoever holds it, even if sharing stops meanwhile. Ask
+Briefcase again rather than storing it. Follow the redirect without your
+`Authorization` header; browsers and `fetch` do this on their own.
+
+**Showing a file to someone else.** Give them a Briefcase address, not the bytes and
+not a signed link: the public address with `direct=true` for a file with link access,
+or your own route that asks Briefcase for the `307` and passes its `Location` on.
+Thumbnails come from `/preview`, or `view=preview` on a public address; do not make your own.
+A public address answers `404` while a file other than a photo has no picture yet.
+
+**Caching.** Answers carry an `ETag`. Keep a copy, send `If-None-Match`, and `304`
+means that it is still current and that you may still read it.
+
+**Sending.** For files over 8 MiB call `POST /uploads/direct` with the name, size,
+SHA-256 and the SHA-256 of every part. `202` lists a link for each missing part: `PUT`
+the parts to them, up to six at once, then repeat the same call. `201` is the stored
+file. Repeating the call is also how an interrupted upload continues, for 24 hours.
+Senders far from the bucket get accelerated links. `409 direct_upload_unavailable`
+means that the drive keeps its files in its owner's own bucket: use `POST /uploads`
+with the same key. Apps acting for an account use
+[`/obo/uploads/{upload_id}/parts`](api/delegated-uploads.md).
 
 ## Share with people, teams and organizations
 

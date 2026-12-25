@@ -4,6 +4,10 @@ set -Eeuo pipefail
 image=${1:?Pass the digest-pinned Briefcase backend image}
 secret_id=${2:-silicon-briefcase/accounts-production}
 [[ "$image" =~ ^234951665042\.dkr\.ecr\.us-east-1\.amazonaws\.com/silicon-briefcase-production@sha256:[0-9a-f]{64}$ ]] || exit 2
+if [ -e /opt/silicon-briefcase/current-backend ]; then
+  echo 'This host runs without containers. Release with install-native.sh, or go back first: install-native.sh rollback backend' >&2
+  exit 2
+fi
 aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 234951665042.dkr.ecr.us-east-1.amazonaws.com >/dev/null
 docker pull "$image"
 umask 077

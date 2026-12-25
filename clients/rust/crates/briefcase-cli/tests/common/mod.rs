@@ -121,6 +121,7 @@ async fn run(
     let mut command = Command::new(env!("CARGO_BIN_EXE_briefcase"));
     command
         .env_clear()
+        .current_dir(home.home())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", home.home())
         .env("BRIEFCASE_HOME", home.state())
@@ -191,7 +192,7 @@ pub fn version_document() -> Value {
         "service": "silicon-briefcase",
         "selected_api_version": "v1",
         "supported_api_versions": ["v1"],
-        "contract_version": "5.3.0",
+        "contract_version": "5.5.0",
         "build": "5.0.0",
         "operations": operations,
     })

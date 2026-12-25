@@ -16,12 +16,14 @@ import { LinkItem, Section } from "@/components/foundation/page/rows";
 import { PublicFrame } from "@/components/foundation/shell/public-frame";
 import { Preview } from "./preview";
 import { FileTile, kindOf } from "./file-kind";
-import { size, type Entry } from "@/lib/briefcase/types";
+import { useDirectTransfers } from "@/lib/client/upload";
+import { directUrl, size, type Entry } from "@/lib/briefcase/types";
 import styles from "./inbox.module.css";
 
 export type PublicEntry = { id: string; name: string; path: string; entry_type: "file" | "folder"; size: number | null; content_type: string | null };
 
 export function PublicViewer({ entry, owner }: { entry: PublicEntry; owner: string }) {
+  const direct = useDirectTransfers();
   const route = (path: string) => `/public-api/${encodeURIComponent(owner)}/${path.split("/").map(encodeURIComponent).join("/")}`;
   const contents = useInfiniteQuery({ queryKey: ["public-contents", owner, entry.path], initialPageParam: null as string | null, enabled: entry.entry_type === "folder", queryFn: async ({ pageParam }) => { const response = await fetch(`${route(entry.path)}?view=contents${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`); if (!response.ok) throw new Error("The shared folder could not be loaded."); return await response.json() as { items: PublicEntry[]; next_cursor: string | null }; }, getNextPageParam: last => last.next_cursor ?? undefined });
   const extension = entry.name.split(".").pop()?.toLowerCase() || "";
@@ -31,7 +33,7 @@ export function PublicViewer({ entry, owner }: { entry: PublicEntry; owner: stri
   const asEntry = (item: PublicEntry) => ({ type: item.entry_type, name: item.name, content_type: item.content_type });
   return (
     <PublicFrame end={<ButtonLink href={`/auth/sign-in?return_to=${encodeURIComponent(`/${owner}/${entry.path}`)}`} variant="secondary" size="sm">Sign In</ButtonLink>}>
-      <PageBar title={entry.name} actions={<ButtonLink href={`${route(entry.path)}?view=attachment`} size="sm" variant={entry.entry_type === "folder" ? "secondary" : "primary"}><Download size={16} strokeWidth={2} aria-hidden="true" />Download {entry.entry_type === "folder" ? "Folder" : "File"}</ButtonLink>} />
+      <PageBar title={entry.name} actions={<ButtonLink href={directUrl(`${route(entry.path)}?view=attachment`, direct)} size="sm" variant={entry.entry_type === "folder" ? "secondary" : "primary"}><Download size={16} strokeWidth={2} aria-hidden="true" />Download {entry.entry_type === "folder" ? "Folder" : "File"}</ButtonLink>} />
       <Page>
         <p className={styles.lead}>Shared from <strong>{owner}</strong>{entry.entry_type === "file" ? ` · ${kindOf(asEntry(entry)).label} · ${size(entry.size)}` : ""}. Anyone with this link can view and download it.</p>
         {entry.entry_type === "folder" ? <>

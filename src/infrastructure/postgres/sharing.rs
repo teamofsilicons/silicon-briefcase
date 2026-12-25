@@ -271,6 +271,34 @@ impl PostgresRepository {
         Ok(entry)
     }
 
+    /// The small copy of a file's current version, once a photo has one. The caller has
+    /// established that the file is public.
+    pub(crate) async fn public_thumbnail(
+        &self,
+        tenant: &TenantContext,
+        entry_id: EntryId,
+    ) -> Result<Option<(String, Vec<u8>)>, AppError> {
+        let mut tx = self.begin(tenant).await.map_err(db)?;
+        let small = sqlx::query_as("SELECT p.content_type,p.image_bytes FROM briefcase.entry_previews p JOIN briefcase.entries e ON e.org_id=p.org_id AND e.entry_id=p.entry_id AND e.current_version_id=p.version_id WHERE p.org_id=briefcase.current_org_id() AND p.entry_id=$1 AND p.status='ready' AND p.content_type<>'image/svg+xml'")
+            .bind(entry_id.as_uuid()).fetch_optional(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(small)
+    }
+
+    /// The size of the light copy of a sound file's current version, once it has one. The
+    /// caller has established that the file may be read.
+    pub(crate) async fn light_copy_size(
+        &self,
+        tenant: &TenantContext,
+        entry_id: EntryId,
+    ) -> Result<Option<u64>, AppError> {
+        let mut tx = self.begin(tenant).await.map_err(db)?;
+        let size: Option<i64> = sqlx::query_scalar("SELECT p.audio_bytes FROM briefcase.entry_previews p JOIN briefcase.entries e ON e.org_id=p.org_id AND e.entry_id=p.entry_id AND e.current_version_id=p.version_id WHERE p.org_id=briefcase.current_org_id() AND p.entry_id=$1 AND p.audio_bytes IS NOT NULL")
+            .bind(entry_id.as_uuid()).fetch_optional(&mut *tx).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(size.and_then(|size| u64::try_from(size).ok()))
+    }
+
     pub(crate) async fn public_children(
         &self,
         tenant: &TenantContext,

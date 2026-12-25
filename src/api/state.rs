@@ -30,7 +30,6 @@ pub(crate) struct AppState {
     pub(crate) metadata: MetadataService,
     pub(crate) content: Arc<ContentUseCases>,
     pub(crate) content_adapter: Arc<crate::infrastructure::postgres::PostgresContentRepository>,
-    pub(crate) objects: Arc<dyn ObjectStore>,
     pub(crate) delegated_uploads: Arc<DelegatedUploadUseCases>,
     pub(crate) database: PgPool,
     pub(crate) contract_database: Option<PgPool>,

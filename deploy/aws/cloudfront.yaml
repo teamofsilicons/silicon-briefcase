@@ -46,8 +46,9 @@ Resources:
           AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
           # Managed-CachingDisabled. Private files: never swap this for a policy that caches.
           CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-          # Managed-AllViewer: Authorization, cookies, Range and Host all reach the host.
-          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+          # Managed-AllViewerAndCloudFrontHeaders-2022-06: Authorization, cookies, Range and Host
+          # all reach the host, and so does the visitor's country, which picks the upload route.
+          OriginRequestPolicyId: 33f36d7e-f396-46d9-90e0-52428a34d9dc
         CacheBehaviors:
           # Certbot renews the host's own certificate over plain HTTP.
           - PathPattern: /.well-known/acme-challenge/*

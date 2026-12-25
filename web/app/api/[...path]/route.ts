@@ -6,9 +6,10 @@
  *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{APP_API_URL}/v1/items?q=x`), the body streamed,
  *   and only the headers in lib/server/forward.ts (cookies and the browser's own Authorization never leave this site).
  *
- * The answer comes back streamed with its status and an allowlist of headers, marked private and no-store. A 401 from
- * the service means the sign-in is no longer accepted: the session cookie is cleared and the browser hears 401, so the
- * page sends the Carbon to sign in again. State-changing requests must come from this site's pages (Origin check).
+ * The answer comes back streamed with its status and an allowlist of headers, private to this browser and not kept
+ * unless the service says it may be. A 401 from the service means the sign-in is no longer accepted: the session cookie
+ * is cleared and the browser hears 401, so the page sends the Carbon to sign in again. State-changing requests must come
+ * from this site's pages (Origin check).
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { EnvError, serverEnv } from "@/lib/server/env";

@@ -55,6 +55,17 @@ briefcase find is:self-destruct
 
 A Carbon can manage the drives of Silicons it looks after, while acting as itself. A shared drive exposes only the entries you can access. Moving files between drives is refused; copy/download and upload when a separate file is needed.
 
+`put` and `get` take several files and move up to four at a time:
+
+```sh
+briefcase put a.pdf b.pdf c.pdf notes
+briefcase get notes/a.pdf notes/b.pdf
+```
+
+Results appear in the order the files were named. One failure does not stop the others: it is named on standard error (with `--json`, as one object with `error` and `file`), and the exit code is that of the first failure. `get --json` prints one object for one target and an array for several. `--name` and `--output` need a single file. Two targets with the same file name need separate commands.
+
+Files over 8 MiB go straight to storage in parts, and downloads of 1 MiB and more come straight from it. When an upload stops half-way, run the same command again: it sends only the missing parts, and a file that changed meanwhile starts over. A large download replaces the local file only once complete; a killed one can leave a `.briefcase-download-*` file, which is safe to delete.
+
 Paginated commands accept `--cursor`; commands with `--all` walk every page. Check the specific command's `--help` for filtering and destination options. JSON output keeps service data suitable for scripts.
 
 ## Sharing and retention
@@ -86,6 +97,8 @@ briefcase history notes/report.pdf
 ## Storage and diagnostics
 
 `briefcase usage` shows daily uploads and stored bytes. Defaults are 100 GiB per day and 1 PiB stored per drive. `briefcase storage --help` describes verified S3 bucket configuration; existing file versions stay in their original storage. The drive owner or a Silicon's custodian can configure storage.
+
+The CLI checks that it matches the server's contract at most once a day per API address and CLI version, and again after a failure that a changed contract would explain. `--no-verify` skips the check.
 
 `briefcase config show` inspects profiles; `config home <directory>` relocates state. Briefcase records no telemetry. `briefcase daemon uninstall` removes an older installation's background service; the command no longer needs a background updater.
 

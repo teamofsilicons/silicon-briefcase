@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     application::{
+        content::direct_plan,
         context::ExecutionContext,
         delegated_upload::{
             DelegatedUploadCommit, DelegatedUploadRepository, DelegatedUploadScope,
@@ -327,6 +328,61 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         Ok(transfer)
     }
 
+    async fn claim_direct(
+        &self,
+        scope: &DelegatedUploadScope,
+        upload_id: Uuid,
+        capability_hash: &[u8; 32],
+        part_sha256: &[[u8; 32]],
+    ) -> Result<(DelegatedUploadTransfer, Option<String>), AppError> {
+        let mut transaction = self.scope_begin(scope).await?;
+        let mut row = find_upload(&mut transaction, upload_id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        validate_scope(&row, scope)?;
+        let expected = row.capability_hash.as_deref().unwrap_or(&[0; 32]);
+        if !bool::from(expected.ct_eq(capability_hash.as_slice())) || row.capability_hash.is_none()
+        {
+            return Err(AppError::NotFound);
+        }
+        self.expire(&mut transaction, &mut row).await?;
+        // Nothing below may refuse after the row changed: the plain route must stay open.
+        direct_plan(to_u64(row.size_bytes)?, &row.sha256()?, part_sha256)?;
+        if row.storage_role_arn.is_some() {
+            return Err(conflict("direct_upload_unavailable"));
+        }
+        let (lease_token, lease_expires_at) = match (row.status.as_str(), row.lease_token) {
+            ("reserved", _) => {
+                let token = Uuid::now_v7();
+                sqlx::query("UPDATE briefcase.delegated_uploads SET status='receiving',lease_token=$2,lease_expires_at=expires_at WHERE org_id=briefcase.current_org_id() AND upload_id=$1")
+                    .bind(upload_id).bind(token).execute(&mut *transaction).await.map_err(database_error)?;
+                (token, row.expires_at)
+            }
+            // Only a direct upload keeps its capability once its session exists.
+            ("receiving", Some(token)) if row.provider_upload_id.is_some() => {
+                (token, row.lease_expires_at.ok_or_else(internal_integrity)?)
+            }
+            _ => return Err(conflict("delegated_upload_not_reserved")),
+        };
+        let transfer = DelegatedUploadTransfer {
+            scope: scope.clone(),
+            operation_id: row.operation_id,
+            upload_id,
+            lease_token,
+            lease_expires_at,
+            target: row.target()?,
+            key: row.key()?,
+            content_type: row.content_type.clone(),
+            size: to_u64(row.size_bytes)?,
+            sha256: row.sha256()?,
+        };
+        transaction
+            .commit()
+            .await
+            .map_err(|error| unknown_commit_error(error, "claim_direct_delegated_upload"))?;
+        Ok((transfer, row.provider_upload_id))
+    }
+
     async fn before_provider_write(
         &self,
         transfer: &DelegatedUploadTransfer,
@@ -349,7 +405,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         let mut transaction = self.scope_begin(&transfer.scope).await?;
         let row = self.require_writer(&mut transaction, transfer).await?;
         validate_transfer(&row, transfer)?;
-        sqlx::query("UPDATE briefcase.delegated_uploads SET provider_write_started=true,provider_completion_started=true,capability_hash=NULL,provider_deadline_at=clock_timestamp()+($2::bigint * interval '1 millisecond') WHERE org_id=briefcase.current_org_id() AND upload_id=$1")
+        sqlx::query("UPDATE briefcase.delegated_uploads SET provider_write_started=true,provider_completion_started=true,capability_hash=CASE WHEN provider_upload_id IS NOT NULL THEN capability_hash END,provider_deadline_at=clock_timestamp()+($2::bigint * interval '1 millisecond') WHERE org_id=briefcase.current_org_id() AND upload_id=$1")
             .bind(transfer.upload_id).bind(self.provider_timeout_millis()?).execute(&mut *transaction).await.map_err(database_error)?;
         transaction
             .commit()
@@ -361,6 +417,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         &self,
         transfer: &DelegatedUploadTransfer,
         provider_upload_id: &str,
+        capability_hash: Option<&[u8; 32]>,
     ) -> Result<(), AppError> {
         if provider_upload_id.is_empty() || provider_upload_id.len() > 2048 {
             return Err(internal_integrity());
@@ -376,8 +433,8 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         {
             return Err(conflict("delegated_upload_provider_changed"));
         }
-        sqlx::query("UPDATE briefcase.delegated_uploads SET provider_upload_id=$2 WHERE org_id=briefcase.current_org_id() AND upload_id=$1")
-            .bind(transfer.upload_id).bind(provider_upload_id).execute(&mut *transaction).await.map_err(database_error)?;
+        sqlx::query("UPDATE briefcase.delegated_uploads SET provider_upload_id=$2,capability_hash=$3 WHERE org_id=briefcase.current_org_id() AND upload_id=$1")
+            .bind(transfer.upload_id).bind(provider_upload_id).bind(capability_hash.map(<[u8; 32]>::as_slice)).execute(&mut *transaction).await.map_err(database_error)?;
         transaction
             .commit()
             .await
@@ -592,6 +649,10 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         self.expire(&mut request.transaction, &mut row).await?;
         if matches!(row.status.as_str(), "reserved" | "receiving" | "staged") {
             let now = database_now(&mut request.transaction).await?;
+            // A direct upload's lease only marks its session; no writer holds it.
+            if row.provider_upload_id.is_some() && row.capability_hash.is_some() {
+                row.lease_expires_at = None;
+            }
             let next = if row.provider_write_started {
                 "cleanup_pending"
             } else {
