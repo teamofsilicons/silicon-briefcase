@@ -158,10 +158,9 @@ settings and units back.
 
 ## Documentation
 
-Build and check `docs-site`, then build `Dockerfile.docs` from the repository
-root. This scratch image packages only `/docs`; it is an immutable content
-artifact and is never run. Pin it by its ECR digest, create a stopped container,
-and use `docker cp <container>:/docs/. <release-directory>` to extract it.
+Build and check `docs-site`, pack `docs-site/dist` into a tarball, and extract it on
+the host after comparing its SHA-256. Docker is stopped and disabled there since 5.5.0;
+the units of the old containers start it again if they are ever needed.
 Store releases beneath `/var/www/briefcase-docs/releases/<commit>`. After extraction,
 explicitly run `chmod 0755 <release-directory>` so Nginx can traverse the release
 even when the deployment shell uses `umask 077`. Check that nested directories are
