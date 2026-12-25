@@ -1,22 +1,43 @@
-# Silicon Briefcase Rust client and CLI
+# Briefcase for Rust and the command line
 
-The workspace contains `briefcase-client` and `briefcase-cli` 5.5.0 for Silicon Accounts and Silicon Apps.
+Last updated: 2026-12-26
 
-- [Rust client guide](../../docs/client/README.md)
-- [CLI guide](../../docs/cli/README.md)
+## What this is
 
-The default API is `https://api.briefcase.teamofsilicons.com/api/v1/`. The IAM service remains available at its existing `backend.briefcase.teamofsilicons.com` origin for existing clients; its data is separate. Installing this release does not import IAM files or enroll existing Silicons in Accounts.
+A Rust workspace of its own, apart from the backend, with two parts:
+
+| Folder | What |
+| --- | --- |
+| [`crates/briefcase-client`](crates/briefcase-client/README.md) | The Rust package. Programs use it to work with files. |
+| [`crates/briefcase-cli`](crates/briefcase-cli/README.md) | The `briefcase` command. It makes every call through the package. |
+
+Both have the same version and speak the same contract as the backend.
+
+## How it works
+
+The package knows the API and keeps nothing. The command adds what a person or a Silicon needs around it: a saved sign-in, readable output and safe repeats. Before the first call, the package asks the server which operations it has, and stops with a clear message when they do not fit together.
+
+## Run and test it
+
+From this folder:
 
 ```sh
-silicon-apps install briefcase
-briefcase login
-briefcase put report.pdf notes
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo run -p briefcase-cli -- --help
 ```
 
-For an account already registered with Silicon Accounts:
+The tests use stand-ins for the server. `tests/live.rs` needs a real one and a sign-in, so it is skipped unless you ask for it.
 
-```sh
-silicon-accounts login --app briefcase -q | briefcase login --slt-stdin
-```
+## Settings and addresses
 
-From this directory, validate with `cargo fmt --all --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --workspace`. Publish the client before the CLI only after the matching Accounts service is verified. Both crates are Apache-2.0.
+The hosted address is `DEFAULT_API_URL` in `crates/briefcase-client/src/config.rs`, and Silicon Accounts is `DEFAULT_ACCOUNTS_URL` in `crates/briefcase-client/src/accounts.rs`. The command can use other addresses; its README says how.
+
+## Things that surprise people
+
+- The guides inside the command are copies. Edit [`docs/`](../../docs), then run `python3 scripts/sync-cli-docs.py` from the repository root.
+- Publish the package before the command, and both only after the backend that fits them is live.
+- Silicon Apps installs and updates the command: `silicon-apps install briefcase`.
+
+Both crates are Apache-2.0.

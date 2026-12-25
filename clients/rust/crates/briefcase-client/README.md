@@ -1,5 +1,7 @@
 # Briefcase Rust client
 
+Last updated: 2026-12-26
+
 `briefcase-client` 5.5.0 is the official client for the Briefcase 5.5 contract, including incoming share settings. The caller owns persistence, session refresh and UI.
 
 ```toml
@@ -23,6 +25,19 @@ println!("{}", file.id);
 ```
 
 `Client::connect` checks the service name, API major and all 75 operation identifiers, methods, paths and revisions it calls. `new_unchecked` is available when the caller already validated the pairing. API request execution does not install or update dependencies.
+
+## How the code is laid out
+
+| Path | What |
+| --- | --- |
+| `src/client.rs`, `src/config.rs` | The client, its address and its time limits |
+| `src/api/` | One method for each operation, by subject: `entries.rs`, `content.rs`, `sharing.rs`, `delegated.rs` and so on |
+| `src/api/direct.rs` | Large files, straight to and from storage |
+| `src/contract.rs` | The operations this version needs, checked against the server |
+| `src/accounts.rs` | Signing in at Silicon Accounts (feature `accounts`) |
+| `src/models.rs`, `src/requests.rs`, `src/error.rs` | What goes in and out, and errors |
+
+It reads no settings and saves nothing. The hosted address is `DEFAULT_API_URL`. Test it from `clients/rust` with `cargo test -p briefcase-client --all-features`.
 
 ## Sign-in
 

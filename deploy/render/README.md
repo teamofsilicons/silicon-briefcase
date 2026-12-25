@@ -1,5 +1,7 @@
 # Render function
 
+Last updated: 2026-12-26
+
 An AWS Lambda function that reads one untrusted file and returns a preview picture, its text, and
 for audio a light copy (Ogg Opus, mono, 32 kbit/s), which it uploads itself. The Briefcase worker
 calls it with short-lived addresses. The function has no secrets and may only write its own log.
