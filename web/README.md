@@ -31,7 +31,7 @@ Settings are read and validated at runtime. Non-loopback public production origi
 
 Hosted PKCE sign-in exchanges the code on the server. Tokens live in an authenticated, encrypted httpOnly cookie; secure deployments use a `__Host-` prefix. Refresh uses shared durable state; see Durable browser sessions below.
 
-`/api/*` checks same-origin mutations and forwards only allowlisted headers to APP_API_URL with the sealed session's bearer. Bodies and responses stream; uploads keep an idempotency key across retries. The proxy timeout is 15 minutes. Public `/public-api/*` reaches only the anonymous file route and forwards no credentials. Range and Content-Disposition survive both routes. Uploaded document responses have a restrictive sandbox CSP.
+`/api/*` checks same-origin mutations and forwards only allowlisted headers to APP_API_URL with the sealed session's bearer. Bodies and responses stream; uploads keep an idempotency key across retries. The proxy timeout is 15 minutes. Public `/public-api/*` reaches only the anonymous file route and forwards no credentials. Range, Content-Length and Content-Disposition survive both routes. Uploaded document responses have a restrictive sandbox CSP.
 
 File pages cover own/custodial drives, explicit shares, folder navigation, search, filters, list/grid views, uploads, folder creation, download, sharing, public links, activity, versions, rename/move, self-destruction, bin restore, notifications, usage and S3 setup. Preview readers are bounded: 256 KiB text, 10 MiB Office input and 12 MiB expanded XML. Office rendering is a text/table preview; originals preserve the complete formatting and media.
 

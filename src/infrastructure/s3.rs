@@ -51,6 +51,8 @@ use crate::{
 };
 
 const MAXIMUM_CACHED_CLIENTS: usize = 128;
+/// Bytes handed to the HTTP writer at a time; the 4 KiB default costs sixteen times the writes.
+const RELAY_CHUNK_BYTES: usize = 64 * 1024;
 const MULTIPART_DISCOVERY_PAGE_SIZE: i32 = 100;
 const MAXIMUM_MULTIPART_DISCOVERY_PAGES: usize = 10;
 const MAXIMUM_MULTIPART_DISCOVERY_UPLOADS: usize = 1000;
@@ -819,7 +821,8 @@ impl ObjectStore for S3ObjectStore {
             }
         };
         let etag = output.e_tag().map(str::to_owned);
-        let body = ReaderStream::new(output.body.into_async_read()).boxed();
+        let body =
+            ReaderStream::with_capacity(output.body.into_async_read(), RELAY_CHUNK_BYTES).boxed();
         Ok(OpenObject {
             total_size,
             range,

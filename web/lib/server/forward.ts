@@ -21,8 +21,9 @@ export const FORWARD_REQUEST_HEADERS = [
 ] as const;
 
 /**
- * Response headers passed back to the browser (plus appConfig.api.exposeHeaders). Content-Length and Content-Encoding
- * are not: the body is streamed through after fetch has decoded it, so Next frames it again.
+ * Response headers passed back to the browser (plus appConfig.api.exposeHeaders). Content-Encoding is not: fetch has
+ * already decoded the body. Content-Length is, when the body was not encoded (relayResponseHeaders): downloads show
+ * their progress, a cut-off one is noticed, and a CDN answers byte ranges only when it knows the length.
  */
 export const RELAY_RESPONSE_HEADERS = [
   "content-type",
@@ -64,8 +65,11 @@ export function relayResponseHeaders(upstream: Headers, extra: readonly string[]
     const value = upstream.get(name);
     if (value !== null) out.set(name, value);
   }
+  const length = upstream.get("content-length");
+  if (length !== null && !upstream.has("content-encoding")) out.set("content-length", length);
   // Answers carry one account's data: no shared cache (a CDN in front of this site) may keep them.
-  out.set("cache-control", "private, no-store");
+  // Part of a file is never compressed on the way out: its byte positions would no longer match Content-Range.
+  out.set("cache-control", upstream.has("content-range") ? "private, no-store, no-transform" : "private, no-store");
   out.set("x-content-type-options", "nosniff");
   return out;
 }

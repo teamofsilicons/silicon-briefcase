@@ -503,7 +503,22 @@ impl ContentRepository for PostgresContentRepository {
         )
         .await?;
         let target = target_for_multipart(&mut request.transaction, &row, &self.platform).await?;
+        let recorded = sqlx::query_as::<_, (String, i64, Vec<u8>)>(
+            "SELECT etag, size_bytes, checksum_sha256 FROM briefcase.multipart_parts \
+              WHERE org_id = briefcase.current_org_id() AND upload_id = $1 AND part_number = $2",
+        )
+        .bind(upload_id.as_uuid())
+        .bind(to_i32(part_number)?)
+        .fetch_optional(&mut *request.transaction)
+        .await
+        .map_err(database_error)?
+        .map(|(etag, size, checksum)| {
+            CompletedPart::new(part_number, etag, to_u64(size)?, checksum_array(&checksum)?)
+                .map_err(internal_error)
+        })
+        .transpose()?;
         let result = MultipartPartTarget {
+            recorded,
             plan,
             target,
             key: object_key(row.object_key)?,
@@ -629,7 +644,10 @@ impl ContentRepository for PostgresContentRepository {
         )
         .await
         .map_err(database_error)?;
-        let parts = completion_parts(plan, &stored_parts, &command.parts)?;
+        // An interrupted completion accepted these parts and froze them, so its retry names none.
+        let resumed = row.status == "completing" && command.parts.is_empty();
+        let supplied = (!resumed).then_some(command.parts.as_slice());
+        let parts = completion_parts(plan, &stored_parts, supplied)?;
         if row.status != "completing" {
             let updated = sqlx::query(
                 "UPDATE briefcase.multipart_uploads SET status = 'completing' \
@@ -740,7 +758,11 @@ impl ContentRepository for PostgresContentRepository {
         )
         .await
         .map_err(map_metadata)?;
-        request.transaction.commit().await.map_err(database_error)?;
+        request
+            .transaction
+            .commit()
+            .await
+            .map_err(|error| unknown_commit_error(error, MULTIPART_COMPLETE_OPERATION))?;
         Ok(published)
     }
 
@@ -2209,17 +2231,19 @@ fn authorize_multipart_owner(
 fn completion_parts(
     plan: MultipartPlan,
     stored: &[MultipartPartRow],
-    client: &[ClientCompletedPart],
+    client: Option<&[ClientCompletedPart]>,
 ) -> std::result::Result<Vec<CompletedPart>, AppError> {
     if stored.len() != usize::try_from(plan.part_count()).map_err(internal_error)?
-        || client.len() != stored.len()
+        || client.is_some_and(|client| client.len() != stored.len())
     {
         return Err(AppError::validation("invalid_multipart_completion"));
     }
     let mut completed = Vec::with_capacity(stored.len());
-    for (stored, supplied) in stored.iter().zip(client) {
+    for (index, stored) in stored.iter().enumerate() {
         let part_number = u32::try_from(stored.part_number).map_err(internal_error)?;
-        if supplied.part_number != part_number || supplied.etag != stored.etag {
+        if client.is_some_and(|client| {
+            client[index].part_number != part_number || client[index].etag != stored.etag
+        }) {
             return Err(AppError::validation("invalid_multipart_completion"));
         }
         let expected = plan
@@ -2449,9 +2473,9 @@ mod tests {
     use time::{Duration, OffsetDateTime};
 
     use super::{
-        MULTIPART_INIT_OPERATION, MultipartAbortDisposition, SMALL_UPLOAD_OPERATION,
-        VERSION_RESTORE_OPERATION, multipart_abort_disposition, multipart_completion_expired,
-        unknown_commit_error,
+        MULTIPART_COMPLETE_OPERATION, MULTIPART_INIT_OPERATION, MultipartAbortDisposition,
+        SMALL_UPLOAD_OPERATION, VERSION_RESTORE_OPERATION, multipart_abort_disposition,
+        multipart_completion_expired, unknown_commit_error,
     };
     use crate::error::AppError;
 
@@ -2460,6 +2484,7 @@ mod tests {
         for operation in [
             SMALL_UPLOAD_OPERATION,
             MULTIPART_INIT_OPERATION,
+            MULTIPART_COMPLETE_OPERATION,
             VERSION_RESTORE_OPERATION,
         ] {
             assert!(matches!(

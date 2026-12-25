@@ -149,12 +149,8 @@ impl StagingFile {
     }
 
     async fn finish(mut self) -> Result<StagedUpload, StageUploadError> {
+        // No fsync: the staged file is deleted after this request either way.
         self.writer.flush().await.map_err(StageUploadError::Io)?;
-        self.writer
-            .get_ref()
-            .sync_all()
-            .await
-            .map_err(StageUploadError::Io)?;
         let digest = self.digest.finalize();
         let mut sha256 = [0_u8; 32];
         sha256.copy_from_slice(&digest);

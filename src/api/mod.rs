@@ -5,7 +5,7 @@ use std::{future::IntoFuture as _, sync::Arc, time::Duration};
 use axum::{
     Router,
     extract::DefaultBodyLimit,
-    http::{HeaderName, header},
+    http::{HeaderName, HeaderValue, header},
     middleware as axum_middleware,
     routing::{delete, get, post, put},
 };
@@ -13,6 +13,7 @@ use tower::limit::ConcurrencyLimitLayer;
 use tower_http::{
     catch_panic::CatchPanicLayer,
     sensitive_headers::{SetSensitiveRequestHeadersLayer, SetSensitiveResponseHeadersLayer},
+    set_header::SetResponseHeaderLayer,
 };
 
 use crate::{
@@ -261,6 +262,11 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
             middleware::contract,
         ))
         .layer(CatchPanicLayer::custom(middleware::handle_panic))
+        // Answers belong to one account; a CDN in front must be told so, errors included.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        ))
         .layer(axum_middleware::from_fn(middleware::request_scope))
         .with_state(state)
 }

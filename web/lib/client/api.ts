@@ -27,6 +27,8 @@ export interface RequestOptions {
   /** Sends `Idempotency-Key`: `true` makes a fresh key; pass your own to make retries of one action safe. */
   idempotencyKey?: string | true;
   signal?: AbortSignal;
+  /** Called with the share of the body sent so far, 0 to 1. */
+  onUploadProgress?: (sent: number) => void;
 }
 
 /** A fresh Idempotency-Key. Keep it for the retries of one logical action. */
@@ -63,6 +65,32 @@ async function readBody(response: Response): Promise<unknown> {
   return text;
 }
 
+/** fetch() cannot say how much of a body has been sent; XMLHttpRequest can. Answers and fails as fetch() does. */
+function sendWithProgress(url: string, method: string, headers: Record<string, string>, body: BodyInit | undefined, signal: AbortSignal | undefined, onProgress: (sent: number) => void): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    const aborted = () => reject(new DOMException("The request was cancelled.", "AbortError"));
+    if (signal?.aborted) return aborted();
+    xhr.open(method, url);
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = event => { if (event.lengthComputable && event.total) onProgress(event.loaded / event.total); };
+    xhr.onload = () => {
+      const answer = new Headers();
+      for (const line of xhr.getAllResponseHeaders().trim().split(/\r?\n/)) {
+        const colon = line.indexOf(":");
+        if (colon > 0) answer.append(line.slice(0, colon), line.slice(colon + 1).trim());
+      }
+      resolve(new Response([204, 205, 304].includes(xhr.status) ? null : xhr.responseText, { status: xhr.status, headers: answer }));
+    };
+    xhr.onerror = () => reject(new TypeError("the connection was lost"));
+    xhr.onabort = aborted;
+    xhr.onloadend = () => signal?.removeEventListener("abort", abort);
+    signal?.addEventListener("abort", abort, { once: true });
+    xhr.send(body as XMLHttpRequestBodyInit | undefined);
+  });
+}
+
 /** Performs one call. Resolves with the parsed body (null for 204); rejects with ApiError. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (!path.startsWith("/") || path.startsWith("//")) throw new ApiError({ status: 0, code: "client_error", message: `The page asked for "${path}", which is not a path of the service.`, hint: "Pass the service's own path, starting with /." });
@@ -81,7 +109,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   await ensureFreshSession();
   let response: Response;
   try {
-    response = await fetch(`/api${path}${queryString(options.query)}`, { method, headers, body, credentials: "same-origin", cache: "no-store", signal: options.signal });
+    const url = `/api${path}${queryString(options.query)}`;
+    response = options.onUploadProgress
+      ? await sendWithProgress(url, method, headers, body, options.signal, options.onUploadProgress)
+      : await fetch(url, { method, headers, body, credentials: "same-origin", cache: "no-store", signal: options.signal });
   } catch (error) {
     throw networkError(error, method, path, "this site");
   }
