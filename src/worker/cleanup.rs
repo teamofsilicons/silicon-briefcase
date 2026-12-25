@@ -414,7 +414,13 @@ where
         }
         CleanupKind::VersionDelete => {
             // Its light copy first: once the file is gone nothing remembers there was one.
-            match objects.delete(&target, &key.light_copy(), None).await {
+            // A customer's own bucket never gets one, and may not let us delete it.
+            let light = if target.role_arn.is_some() {
+                Ok(())
+            } else {
+                objects.delete(&target, &key.light_copy(), None).await
+            };
+            match light {
                 Ok(()) | Err(ObjectStoreError::NotFound) => {
                     objects
                         .delete(&target, &key, job.object_version_id.as_deref())

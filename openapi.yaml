@@ -1275,7 +1275,12 @@ paths:
         `202` lists a link for every part storage does not hold yet: `PUT` each to its `url` with exactly the `headers` listed
         for it, then repeat this call. `200` with state `staged` means every byte arrived, and the app commits as usual; the
         capability is spent then, so a repeat after a lost answer is `404` and the status operation tells what happened.
-        `409 direct_upload_unavailable` means the drive keeps its files in its owner''s own bucket: use `PUT …/content`.'
+        `409 direct_upload_unavailable` means the drive keeps its files in its owner''s own bucket: use `PUT …/content`.
+
+
+        Storage checks every part against `part_sha256`, which the sender names. Nobody checks the whole file against the
+        SHA-256 it was reserved with, which is recorded as reserved: an app that must be sure of the bytes a page sent uses
+        `PUT …/content`.'
       security:
       - uploadCapability: []
       parameters:

@@ -1100,6 +1100,7 @@ where
                             target: &open.target,
                             key: &open.key,
                             provider_upload_id: &open.provider_upload_id,
+                            plan,
                             parts: &missing,
                             near: command.near,
                         })

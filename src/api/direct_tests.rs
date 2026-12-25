@@ -104,6 +104,26 @@ async fn one_repeated_call_sends_resumes_and_finishes_an_upload() -> anyhow::Res
     };
     assert!(link(&body, 0).starts_with("https://fast.test/"), "{body}");
 
+    // What this upload may still bring leaves no room for another one like it.
+    let limit = async |bytes: Option<usize>| {
+        sqlx::query(
+            "INSERT INTO briefcase.organization_usage \
+                    (org_id, daily_window, daily_upload_bytes, daily_upload_limit_bytes) \
+             VALUES ($1, CURRENT_DATE, 0, $2) ON CONFLICT (org_id) \
+             DO UPDATE SET daily_upload_limit_bytes = EXCLUDED.daily_upload_limit_bytes",
+        )
+        .bind(&w.ada.uuid)
+        .bind(bytes.map(i64::try_from).transpose()?)
+        .execute(&w.f.admin)
+        .await?;
+        anyhow::Ok(())
+    };
+    limit(Some(bytes.len() * 3 / 2)).await?;
+    let mut second = manifest.clone();
+    second["name"] = json!("sequel.mp4");
+    let (_, body_2) = step(&second, &Uuid::now_v7().to_string(), "IN").await?;
+    assert_eq!(code(&body_2), "daily_upload_limit_exhausted", "{body_2}");
+
     // One part arrives, the sender is interrupted, and asks again: only the other is missing.
     store.put_part(&link(&body, 0), bytes[..PART].to_vec())?;
     let (status, body) = step(&manifest, &key, "US").await?;
@@ -124,6 +144,7 @@ async fn one_repeated_call_sends_resumes_and_finishes_an_upload() -> anyhow::Res
     let (status, again) = step(&manifest, &key, "US").await?;
     assert_eq!(status, StatusCode::CREATED, "{again}");
     assert_eq!(again["id"], stored["id"]);
+    limit(None).await?;
 
     let id = stored["id"].as_str().unwrap_or_default();
     let auth = [("authorization", bearer.as_str())];

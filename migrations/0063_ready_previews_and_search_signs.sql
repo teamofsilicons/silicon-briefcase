@@ -1,5 +1,9 @@
 -- Previews made by the render function, and a quick first look at embeddings.
 
+-- In the order an upload takes them, so the two cannot end up waiting for each other.
+SET LOCAL lock_timeout = '10s';
+LOCK TABLE briefcase.entries, briefcase.search_documents, briefcase.entry_previews IN ACCESS EXCLUSIVE MODE;
+
 ALTER TABLE briefcase.entry_previews
     -- Tries by the render function: a file it cannot finish gets a card in the end.
     ADD COLUMN attempts smallint NOT NULL DEFAULT 0,

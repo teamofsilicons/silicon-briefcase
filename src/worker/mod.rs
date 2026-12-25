@@ -112,39 +112,42 @@ impl WorkerRuntime {
 
         let shutdown = shutdown_signal();
         tokio::pin!(shutdown);
-        // Beside the fast work, not before it: reading a long recording must not hold up an
-        // email or a file's deletion. Stopping part-way is safe, as after a crash.
-        let maintenance = self.maintain(pool, objects, gemini, reader);
-        tokio::pin!(maintenance);
+        let urgent = async {
+            loop {
+                poll_timer.tick().await;
+                // Lifetimes run on the fast tick: a self-destructing file
+                // should be gone within a poll interval of its deadline.
+                Self::sweep_lifetimes(pool, self.batch_size).await;
+                if let Err(error) = outbox::process_batch(
+                    pool,
+                    &email,
+                    &self.settings,
+                    self.batch_size,
+                    self.lease_duration_millis,
+                )
+                .await
+                {
+                    error!(
+                        event = "outbox_batch_failed",
+                        error_code = error.code(),
+                        "outbox batch failed"
+                    );
+                }
+            }
+        };
 
         info!(event = "worker_started", "background worker started");
-        loop {
-            tokio::select! {
-                signal_result = &mut shutdown => {
-                    signal_result.context("worker shutdown signal failed")?;
-                    info!(event = "worker_shutdown", "background worker shutting down");
-                    break;
-                }
-                _ = poll_timer.tick() => {
-                    // Lifetimes run on the fast tick: a self-destructing file
-                    // should be gone within a poll interval of its deadline.
-                    Self::sweep_lifetimes(pool, self.batch_size).await;
-                    if let Err(error) = outbox::process_batch(
-                        pool,
-                        &email,
-                        &self.settings,
-                        self.batch_size,
-                        self.lease_duration_millis,
-                    ).await {
-                        error!(
-                            event = "outbox_batch_failed",
-                            error_code = error.code(),
-                            "outbox batch failed"
-                        );
-                    }
-                }
-                () = &mut maintenance => {}
+        // Beside the fast work, not before it: reading a long recording must not hold up an
+        // email or a file's deletion. Neither may run inside the other's branch, where it would
+        // keep the other from finishing while that one holds the connections it waits for.
+        // Stopping part-way is safe, as after a crash.
+        tokio::select! {
+            signal_result = &mut shutdown => {
+                signal_result.context("worker shutdown signal failed")?;
+                info!(event = "worker_shutdown", "background worker shutting down");
             }
+            () = urgent => {}
+            () = self.maintain(pool, objects, gemini, reader) => {}
         }
         Ok(())
     }

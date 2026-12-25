@@ -357,8 +357,10 @@ pub(crate) async fn direct_upload(
     };
     let parent_id = destination_folder(&state, &context, &destination).await?;
     let request_hash = with_self_destruct(
+        // The same as an ordinary upload's, which then goes on with this one's session when its
+        // sender turns out not to reach storage.
         upload_fingerprint(
-            "direct_upload",
+            "upload_file",
             &parent_id.to_string(),
             name.as_str(),
             &content_type,

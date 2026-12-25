@@ -1454,6 +1454,15 @@ impl ObjectStore for S3ObjectStore {
                         .map_err(|error| ObjectStoreError::Internal(error.into()))?,
                 )
                 .checksum_sha256(STANDARD.encode(checksum))
+                // Signed too, or one link would take 5 GiB of anything until the checksum fails.
+                .content_length(
+                    request
+                        .plan
+                        .expected_part_size(*part_number)
+                        .ok()
+                        .and_then(|size| i64::try_from(size).ok())
+                        .ok_or(ObjectStoreError::Conflict)?,
+                )
                 .presigned(lifetime.clone())
                 .await
                 .map_err(|_| ObjectStoreError::Unavailable)?;
@@ -1463,6 +1472,8 @@ impl ObjectStore for S3ObjectStore {
                     .map_err(|error| ObjectStoreError::Internal(error.into()))?,
                 headers: signed
                     .headers()
+                    // Every sender sets it from the bytes, and a browser lets nobody else.
+                    .filter(|(name, _)| !name.eq_ignore_ascii_case("content-length"))
                     .map(|(name, value)| (name.to_owned(), value.to_owned()))
                     .collect(),
             });

@@ -99,8 +99,8 @@ impl ContentStream {
 
     /// Writes the whole body to a local file, returning the bytes written.
     ///
-    /// A large file that comes straight from storage arrives in several ranges
-    /// at once and replaces `path` only when complete.
+    /// The file replaces `path` only when complete. A large one that comes
+    /// straight from storage arrives in several ranges at once.
     ///
     /// # Errors
     ///
@@ -117,7 +117,10 @@ impl ContentStream {
             return stored.write(self.response, file, size).await;
         }
         let display = path.display().to_string();
-        let mut file = tokio::fs::File::create(path)
+        // What was there stays until all of the new file is.
+        let replacement = Replacement::beside(path, 0).await;
+        let target = replacement.as_ref().map_or(path, Replacement::temporary);
+        let mut file = tokio::fs::File::create(target)
             .await
             .map_err(|error| io(display.clone(), error))?;
         let mut written = 0_u64;
@@ -130,6 +133,9 @@ impl ContentStream {
         file.flush()
             .await
             .map_err(|error| io(display.clone(), error))?;
+        if let Some(replacement) = replacement {
+            replacement.finish().await?;
+        }
         Ok(written)
     }
 }
@@ -196,8 +202,20 @@ impl Client {
                     .timeout(self.transfer_timeout())
             };
             let source = Arc::new(upload.source.clone());
-            if let Some(entry) = self.send_directly(&source, hashes, ask).await? {
-                return Ok(entry);
+            match self.send_directly(&source, hashes, ask).await {
+                Ok(Some(entry)) => return Ok(entry),
+                Ok(None) => {}
+                // The key names an attempt that ended without a file, so it needs another name.
+                Err(error)
+                    if matches!(
+                        error.code(),
+                        Some("multipart_expired" | "multipart_not_completable")
+                    ) =>
+                {
+                    let again = IdempotencyKey::new(format!("{}-again", key.as_str()))?;
+                    return self.upload_relayed(upload, &again).await;
+                }
+                Err(error) => return Err(error),
             }
         }
         self.upload_relayed(upload, &key).await

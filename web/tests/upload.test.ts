@@ -158,13 +158,35 @@ test("only what storage does not hold is sent: after a failed part, a lost conne
 test("an upload that gets nowhere gives up, and an error of the service itself ends it at once", async () => {
   let calls = service();
   answer = () => "lost";
-  const send = () => uploadFile(film(2).file, {}, { direct: true, signal: new AbortController().signal, idempotencyKey: "key-3", onUploadProgress: () => undefined });
+  const { bytes, file } = film(2);
+  held.set(1, hash(bytes.subarray(0, PART)));
+  const send = () => uploadFile(file, {}, { direct: true, signal: new AbortController().signal, idempotencyKey: "key-3", onUploadProgress: () => undefined });
   await assert.rejects(send(), (error: ApiError) => error.code === "network_error" && /Only what is missing is sent/.test(error.hint!));
   assert.equal(calls.length, 5);
   restore();
   calls = service(() => json(507, { error: { code: "storage_full", message: "This drive is full." } }));
   await assert.rejects(send(), (error: ApiError) => error.code === "storage_full");
   assert.equal(calls.length, 1);
+});
+
+test("where storage cannot be reached at all, the file goes through this site", async () => {
+  const calls = service();
+  answer = () => "lost";
+  const { file } = film(2);
+  const send = () => uploadFile(file, {}, { direct: true, signal: new AbortController().signal, idempotencyKey: "key-7", onUploadProgress: () => undefined });
+  await send();
+  assert.deepEqual(ordinary, [{ key: "key-7", fields: {} }]);
+  const asked = calls.length;
+  await send();
+  assert.equal(calls.length, asked, "a retry does not try storage again");
+});
+
+test("a call whose answer was lost is waited for", async () => {
+  const lostAnswer = () => json(504, { error: { code: "timeout", message: "Too slow." } });
+  const busy = () => json(409, { error: { code: "metadata_conflict", message: "Still storing." } });
+  const calls = service(call => call === 2 ? lostAnswer() : call === 3 ? busy() : null);
+  await uploadFile(film(2).file, {}, { direct: true, signal: new AbortController().signal, idempotencyKey: "key-8", onUploadProgress: () => undefined });
+  assert.equal(calls.length, 4);
 });
 
 test("a drive in its owner's own bucket takes the ordinary route, under another key, and so does its retry", async () => {

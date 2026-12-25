@@ -48,7 +48,8 @@ where
     let pending = sqlx::query_as::<_, PendingEmbedding>(
         "SELECT document.org_id, \
                 document.entry_id, version.version_id, document.filename, entry.content_type, \
-                document.extracted_content, version.size_bytes, version.storage_backend, \
+                left(document.extracted_content, 24000) AS extracted_content, \
+                version.size_bytes, version.storage_backend, \
                 version.storage_config_id, version.bucket_name, version.storage_region, \
                 version.storage_prefix, version.storage_encryption_mode, \
                 version.storage_kms_key_arn, storage_config.role_arn AS storage_role_arn, \

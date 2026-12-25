@@ -1,5 +1,7 @@
 -- Photos get a small copy of themselves instead of a card: their previews are made again.
 -- The schema's owner is subject to forced row security, and would see no rows of either table.
+SET LOCAL lock_timeout = '10s';
+LOCK TABLE briefcase.entries, briefcase.entry_previews IN ACCESS EXCLUSIVE MODE;
 ALTER TABLE briefcase.entry_previews NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE briefcase.entries NO FORCE ROW LEVEL SECURITY;
 UPDATE briefcase.entry_previews AS preview

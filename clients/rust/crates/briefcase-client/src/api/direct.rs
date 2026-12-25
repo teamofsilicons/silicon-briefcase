@@ -184,9 +184,7 @@ impl Stored {
                 return Err(error);
             }
         }
-        tokio::fs::rename(&file.temporary, &file.destination)
-            .await
-            .map_err(|error| file.failed(error))?;
+        file.finish().await?;
         Ok(size)
     }
 
@@ -359,6 +357,16 @@ impl Replacement {
         Some(replacement)
     }
 
+    pub(super) fn temporary(&self) -> &Path {
+        &self.temporary
+    }
+
+    pub(super) async fn finish(&self) -> Result<()> {
+        tokio::fs::rename(&self.temporary, &self.destination)
+            .await
+            .map_err(|error| self.failed(error))
+    }
+
     fn failed(&self, error: std::io::Error) -> Error {
         io(self.destination.display().to_string(), error)
     }
@@ -478,8 +486,8 @@ impl Client {
     /// refused part and an expired link are all just parts still missing.
     ///
     /// Returns `None` when the bytes have to go through Briefcase instead:
-    /// this drive takes no direct uploads, storage cannot be reached from
-    /// here, or an earlier attempt under this key ended without a file.
+    /// this drive takes no direct uploads, or storage cannot be reached from
+    /// here.
     pub(super) async fn send_directly<T: DeserializeOwned>(
         &self,
         source: &Arc<UploadSource>,
@@ -514,14 +522,7 @@ impl Client {
                 Ok(response) => {
                     let error = Self::refusal(response).await;
                     match (error.status(), error.code()) {
-                        (
-                            _,
-                            Some(
-                                "direct_upload_unavailable"
-                                | "multipart_expired"
-                                | "multipart_not_completable",
-                            ),
-                        ) => return Ok(None),
+                        (_, Some("direct_upload_unavailable")) => return Ok(None),
                         (Some(502..=504), _) => lost = Some(error),
                         // The call whose answer was lost is still storing the file.
                         (_, Some("metadata_conflict")) if lost.is_some() => {}

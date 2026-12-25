@@ -492,6 +492,7 @@ where
                             target: &transfer.target,
                             key: &transfer.key,
                             provider_upload_id: &provider_id,
+                            plan,
                             parts: &missing,
                             near,
                         })

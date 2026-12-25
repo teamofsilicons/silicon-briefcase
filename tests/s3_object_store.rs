@@ -22,7 +22,7 @@ use silicon_briefcase::{
         ObjectStore, OpenObjectRequest, StorageTarget, StoredPart, UploadPartRequest,
     },
     config::{S3Encryption, S3Settings},
-    domain::storage::EncryptionMode,
+    domain::{multipart::MultipartPlan, storage::EncryptionMode},
     infrastructure::s3::S3ObjectStore,
 };
 use tokio::io::AsyncWriteExt as _;
@@ -249,6 +249,7 @@ async fn direct_links_store_and_read_without_credentials() -> anyhow::Result<()>
                 target: &target,
                 key: &key,
                 provider_upload_id: &session,
+                plan: MultipartPlan::for_file_size(bytes.len().try_into()?)?,
                 parts: &parts,
                 near,
             })
@@ -268,6 +269,7 @@ async fn direct_links_store_and_read_without_credentials() -> anyhow::Result<()>
             // The link takes the promised bytes and no others.
             if chunk.len() < part_size {
                 assert_eq!(send(vec![1; chunk.len()]).await?.status(), 400);
+                assert_eq!(send(vec![1; chunk.len() + 1]).await?.status(), 403);
             }
             let response = send(chunk.to_vec()).await?;
             assert_eq!(response.status(), 200, "{}", response.text().await?);

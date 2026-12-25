@@ -180,6 +180,32 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
     Ok(())
 }
 
+/// A list of numbers can hold more distinct words than one row of the index takes.
+#[tokio::test]
+async fn a_file_with_too_many_words_is_found_by_its_first_ones() -> anyhow::Result<()> {
+    let store = MemoryStore::default();
+    let Some(w) = World::with_store(Arc::new(store.clone())).await? else {
+        return Ok(());
+    };
+    let folder = w.folder(&w.ada, "lists", None, None).await?;
+    let own = in_drive(&w, &w.ada, &w.ada).await?;
+    let name = format!("{}.pdf", Uuid::now_v7().simple());
+    let id = publish(&w, &store, &own, &folder, &name, "application/pdf", b"%PDF").await?;
+    let numbers: Vec<String> = (1_000_000..1_130_000).map(|n| n.to_string()).collect();
+    let made = json!({"image": null, "text": numbers.join(" "), "audio": null, "error": null});
+    let function = MockServer::start().await;
+    let made = ResponseTemplate::new(200).set_body_json(made);
+    answers(&function, &name, made).await;
+    maintenance::run(&w.f.admin).await?;
+    let reader = RenderFunction::at(&function.uri());
+    previews::run(&w.f.admin, &store, Some(&reader), 1_000).await?;
+    let (_, found) = w
+        .call(&w.ada, Method::GET, "/api/v1/search?q=1000007", None)
+        .await?;
+    assert_eq!(found["items"][0]["entry"]["id"], id.as_str(), "{found}");
+    Ok(())
+}
+
 /// Closeness of meaning orders files that share no word with the question, and only
 /// files the asker may read are ranked.
 #[tokio::test]

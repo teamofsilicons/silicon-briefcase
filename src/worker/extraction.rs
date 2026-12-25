@@ -11,7 +11,7 @@
 //! that never drains. Extraction never blocks an upload and never fails one.
 
 use futures::StreamExt as _;
-use sqlx::PgPool;
+use sqlx::{Connection as _, PgConnection, PgPool};
 use tracing::warn;
 
 use crate::{
@@ -128,7 +128,7 @@ where
         .await
         {
             Ok(Some(text)) => {
-                settle_indexed(pool, &document, &text).await?;
+                settle_indexed(&mut *pool.acquire().await?, &document, &text).await?;
                 stats.indexed += 1;
             }
             Ok(None) => {
@@ -257,7 +257,7 @@ pub(super) fn storage_location(document: &PendingDocument) -> Option<(StorageTar
 
 /// Records the text the render function found in a document, or that there is none.
 pub(super) async fn settle_rendered(
-    executor: impl sqlx::PgExecutor<'_>,
+    connection: &mut PgConnection,
     document: &PendingDocument,
     text: Option<&str>,
 ) -> Result<(), sqlx::Error> {
@@ -265,29 +265,46 @@ pub(super) async fn settle_rendered(
         Some(text) => {
             let end = text.floor_char_boundary(MAX_EXTRACTED_BYTES);
             // PostgreSQL text holds no NUL.
-            settle_indexed(executor, document, &text[..end].replace('\0', "")).await
+            settle_indexed(connection, document, &text[..end].replace('\0', "")).await
         }
-        None => settle_unsupported(executor, document).await,
+        None => settle_unsupported(connection, document).await,
     }
 }
 
 async fn settle_indexed(
-    pool: impl sqlx::PgExecutor<'_>,
+    connection: &mut PgConnection,
     document: &PendingDocument,
-    text: &str,
+    mut text: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE briefcase.search_documents \
-            SET extracted_content = $3, extraction_status = 'indexed', \
-                extraction_error_code = NULL, indexed_at = clock_timestamp() \
-          WHERE org_id = $1 AND entry_id = $2 AND extraction_status = 'pending'",
-    )
-    .bind(&document.org_id)
-    .bind(document.entry_id)
-    .bind(text)
-    .execute(pool)
-    .await
-    .map(drop)
+    loop {
+        // Its own transaction, or a savepoint in the caller's, which a refusal then leaves intact.
+        let mut attempt = connection.begin().await?;
+        let settled = sqlx::query(
+            "UPDATE briefcase.search_documents \
+                SET extracted_content = $3, extraction_status = 'indexed', \
+                    extraction_error_code = NULL, indexed_at = clock_timestamp() \
+              WHERE org_id = $1 AND entry_id = $2 AND extraction_status = 'pending'",
+        )
+        .bind(&document.org_id)
+        .bind(document.entry_id)
+        .bind(text)
+        .execute(&mut *attempt)
+        .await;
+        match settled {
+            // PostgreSQL's word index takes 1 MiB a file, which a long list of numbers exceeds
+            // (program_limit_exceeded). The beginning then has to do.
+            Err(sqlx::Error::Database(error))
+                if error.code().as_deref() == Some("54000") && !text.is_empty() =>
+            {
+                attempt.rollback().await?;
+                text = &text[..text.floor_char_boundary(text.len() / 2)];
+            }
+            settled => {
+                settled?;
+                return attempt.commit().await;
+            }
+        }
+    }
 }
 
 async fn settle_failed(

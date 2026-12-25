@@ -428,6 +428,49 @@ async fn a_drive_without_direct_uploads_gets_the_same_upload_through_briefcase()
 }
 
 #[tokio::test]
+async fn an_attempt_that_expired_is_sent_again_under_another_key() {
+    let api = MockServer::start().await;
+    Mock::given(path("/api/v1/uploads/direct"))
+        .respond_with(refusal(409, "multipart_expired"))
+        .expect(1)
+        .mount(&api)
+        .await;
+    Mock::given(path("/api/v1/uploads"))
+        .and(header("idempotency-key", "one-upload-again"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(entry()))
+        .expect(1)
+        .mount(&api)
+        .await;
+    let mut upload = Upload::bytes(Destination::Id(ID), "big.bin", content(9 * MIB));
+    upload.idempotency_key = Some(IdempotencyKey::new("one-upload").unwrap());
+    assert_eq!(client(&api).upload(&upload).await.unwrap().id, ID);
+}
+
+#[tokio::test]
+async fn a_download_that_breaks_leaves_the_local_file_alone() {
+    // Promises more bytes than it sends.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let _ = socket.readable().await;
+        let head = b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nnew";
+        tokio::io::AsyncWriteExt::write_all(&mut socket, head)
+            .await
+            .unwrap();
+    });
+    let folder = tempfile::tempdir().unwrap();
+    let local = folder.path().join("notes.txt");
+    std::fs::write(&local, "old").unwrap();
+    let config = Config::new(&format!("http://{address}/api/v1/")).unwrap();
+    let client = Client::new_unchecked(config.with_token("test-token")).unwrap();
+    let stream = client.download(ID).await.unwrap();
+    stream.write_to_file(&local).await.unwrap_err();
+    assert_eq!(std::fs::read(&local).unwrap(), b"old");
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
 async fn a_reservations_bytes_go_to_storage_with_only_the_capability_to_ask() {
     let (api, storage) = (MockServer::start().await, MockServer::start().await);
     let bytes = content(9 * MIB);

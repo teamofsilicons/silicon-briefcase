@@ -43,7 +43,7 @@ interface Part {
   headers: Record<string, string>;
 }
 
-/** Files whose drive keeps them in its owner's own bucket, so a retry does not ask again. */
+/** Files that cannot go straight to storage (their drive has its owner's own bucket, or this network blocks storage), so a retry does not ask again. */
 const ordinaryOnly = new WeakSet<File>();
 
 export async function uploadFile(file: File, destination: Destination, { direct, ...options }: UploadOptions & { direct: boolean }): Promise<void> {
@@ -52,7 +52,7 @@ export async function uploadFile(file: File, destination: Destination, { direct,
       // Its own key: the service refuses one key for both routes.
       return await uploadDirectly(file, destination, { ...options, idempotencyKey: `direct-${options.idempotencyKey}` });
     } catch (error) {
-      if (!ApiError.is(error, "direct_upload_unavailable")) throw error;
+      if (!ApiError.is(error, "direct_upload_unavailable") && !ApiError.is(error, "storage_unreachable")) throw error;
       ordinaryOnly.add(file);
     }
   }
@@ -68,13 +68,17 @@ async function uploadDirectly(file: File, destination: Destination, { signal, id
   const body = { ...destination, name: file.name, content_type: file.type || undefined, size: file.size, ...(await checksums(file, partSize, signal)) };
   let missing = Infinity;
   let idle = 0;
+  let lost = false;
   for (;;) {
     let parts: Part[] | undefined;
     try {
       ({ parts } = await api.post<{ parts?: Part[] }>("/v1/uploads/direct", body, { signal, idempotencyKey }));
       if (!parts) return;
+      lost = false;
     } catch (error) {
-      const mayPass = ApiError.is(error) && [0, 502, 503, 504].includes(error.status) && !signal.aborted;
+      // The call whose answer was lost may still be storing the file, and then holds the key.
+      const mayPass = ApiError.is(error) && ([0, 502, 503, 504].includes(error.status) || (lost && error.code === "metadata_conflict")) && !signal.aborted;
+      lost = true;
       if (!mayPass || idle + 1 === IDLE_ROUNDS) throw error;
     }
     if (parts && parts.length < missing) {
@@ -82,7 +86,7 @@ async function uploadDirectly(file: File, destination: Destination, { signal, id
       idle = 0;
     } else {
       idle += 1;
-      if (idle === IDLE_ROUNDS) throw new ApiError({ status: 0, code: "network_error", message: "Some of this file could not be sent.", hint: "Check your connection, then try again. Only what is missing is sent." });
+      if (idle === IDLE_ROUNDS) throw new ApiError({ status: 0, code: parts?.length === body.part_sha256.length ? "storage_unreachable" : "network_error", message: "Some of this file could not be sent.", hint: "Check your connection, then try again. Only what is missing is sent." });
       await pause(1000 * 2 ** idle, signal);
     }
     if (parts) await sendParts(file, partSize, parts, signal, onUploadProgress);

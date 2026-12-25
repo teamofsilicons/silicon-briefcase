@@ -181,7 +181,10 @@ add_user() {
 # the kernel then kills one of them; with it, memory nobody uses goes to disk first. Swappiness 10 keeps it for that.
 add_swap() {
   if [ -n "$(swapon --show --noheadings)" ]; then return 0; fi
-  dd if=/dev/zero of="$swap_file" bs=1M count=1024 oflag=direct status=none
+  if ! dd if=/dev/zero of="$swap_file" bs=1M count=1024 oflag=direct status=none; then
+    rm -f "$swap_file"
+    refuse 'There is no room for the swap file'
+  fi
   chmod 0600 "$swap_file"
   mkswap "$swap_file" >/dev/null
   if ! grep -q "^$swap_file " /etc/fstab; then echo "$swap_file none swap nofail 0 0" >> /etc/fstab; fi
@@ -250,7 +253,8 @@ back_to() {
 finish() {
   local status=$? part name
   trap - EXIT
-  trap '' HUP INT TERM
+  # A lost terminal must not stop this halfway: neither its signal nor a message it no longer takes.
+  trap '' HUP INT TERM PIPE
   set +e
   if [ "$status" != 0 ]; then
     for part in $switched; do
@@ -262,9 +266,10 @@ finish() {
       name=before_$part
       back_to "$part" "${!name}"
     done
+    if [ -n "$worker" ]; then systemctl start "$worker"; fi
     echo 'The release failed' >&2
   fi
-  rm -rf "$temporary"
+  rm -rf "$temporary" "$release.partial"
   exit "$status"
 }
 
@@ -303,7 +308,7 @@ tarball=${1:-} sha256=${2:-} revision=${3:-}
 echo "$sha256  $tarball" | sha256sum --quiet --check || refuse 'The tarball is not the one that was built'
 release=$base/releases/$revision
 
-switched='' before_backend=$(target current-backend) before_web=$(target current-web)
+switched='' worker='' before_backend=$(target current-backend) before_web=$(target current-web)
 temporary=$(mktemp -d /run/briefcase-release.XXXXXX)
 trap finish EXIT
 trap 'exit 1' HUP INT TERM
@@ -326,7 +331,13 @@ add_user briefcase 10001
 add_user briefcase-web 10002
 install -d -m 0700 -o 10001 -g 10001 /var/lib/silicon-briefcase/accounts-staging
 add_swap
-if [[ $parts == *backend* ]]; then migrate; fi
+if [[ $parts == *backend* ]]; then
+  # A migration may hand files to the new worker, which the old one would settle its own way.
+  for name in briefcase-worker silicon-briefcase-accounts-worker; do
+    if systemctl is-active --quiet "$name"; then worker=$name; systemctl stop "$name"; fi
+  done
+  migrate
+fi
 
 for part in $parts; do
   switched="$switched $part"

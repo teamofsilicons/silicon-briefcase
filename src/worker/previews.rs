@@ -78,7 +78,8 @@ where
 {
     let pending = sqlx::query_as::<_, PendingPreview>(
         "SELECT preview.org_id, preview.entry_id, preview.version_id, entry.name, \
-                entry.content_type, entry.size_bytes, document.extracted_content, \
+                entry.content_type, entry.size_bytes, \
+                left(document.extracted_content, 24000) AS extracted_content, \
                 preview.attempts, entry.self_destruct_at IS NOT NULL AS self_destructs, \
                 version.storage_backend, version.storage_config_id, version.bucket_name, \
                 version.storage_region, version.storage_prefix, \
@@ -156,7 +157,8 @@ where
         let card = card(&preview, size, preview.extracted_content.as_deref());
         if rendered_parts(content_type).is_some_and(|parts| parts.text) {
             // Nothing reads it here, or it was tried often enough.
-            extraction::settle_rendered(pool, &preview.document, None).await?;
+            let mut connection = pool.acquire().await?;
+            extraction::settle_rendered(&mut connection, &preview.document, None).await?;
         }
         if settle(pool, &preview, card).await? {
             stats.generated += 1;
@@ -247,7 +249,7 @@ where
         return Ok(false);
     }
     if rendered_parts(preview.document.content_type.as_deref()).is_some_and(|parts| parts.text) {
-        extraction::settle_rendered(&mut *transaction, &preview.document, text).await?;
+        extraction::settle_rendered(&mut transaction, &preview.document, text).await?;
     }
     if let Some(copy) = rendered.audio
         && let Ok(bytes) = i64::try_from(copy.size)

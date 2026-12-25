@@ -9,7 +9,10 @@ use futures::stream::BoxStream;
 use thiserror::Error;
 use url::Url;
 
-use crate::domain::{multipart::CompletedPart, storage::EncryptionMode};
+use crate::domain::{
+    multipart::{CompletedPart, MultipartPlan},
+    storage::EncryptionMode,
+};
 
 /// Algorithm attached to a provider-verified object checksum.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -347,6 +350,8 @@ pub struct DirectPartsRequest<'a> {
     pub key: &'a ObjectKey,
     /// Provider multipart session identifier.
     pub provider_upload_id: &'a str,
+    /// How the file is cut, which fixes the length of every part.
+    pub plan: MultipartPlan,
     /// Part numbers with the SHA-256 their bytes must have.
     pub parts: &'a [(u32, [u8; 32])],
     /// Whether the sender is close enough to the bucket to skip acceleration.

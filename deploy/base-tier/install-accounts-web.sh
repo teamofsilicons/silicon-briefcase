@@ -8,6 +8,10 @@ if [[ ! "$image" =~ ^234951665042\.dkr\.ecr\.us-east-1\.amazonaws\.com/silicon-b
   echo 'Expected a digest-pinned Briefcase ECR image' >&2
   exit 2
 fi
+if [ -e /opt/silicon-briefcase/current-web ]; then
+  echo 'This host runs without containers. Release with install-native.sh, or go back first: install-native.sh rollback web' >&2
+  exit 2
+fi
 aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 234951665042.dkr.ecr.us-east-1.amazonaws.com >/dev/null
 docker pull "$image"
 # Persist encrypted refresh operations across container replacements.
