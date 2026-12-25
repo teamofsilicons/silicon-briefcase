@@ -48,7 +48,7 @@ Parameters:
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
   InstanceType:
     Type: String
-    Default: t4g.small
+    Default: t4g.micro
     AllowedValues: [t4g.micro, t4g.small, t4g.medium, t4g.large]
   # A whole file is staged on local disk before it reaches S3, so this volume
   # is sized for the largest upload the deployment expects rather than for the
@@ -730,10 +730,9 @@ Resources:
       LaunchTemplate:
         LaunchTemplateId: !Ref LaunchTemplate
         Version: !GetAtt LaunchTemplate.LatestVersionNumber
-      TargetGroupARNs:
-        - !If [SharedLoadBalancer, !Ref ApiTargetGroup, !Ref "AWS::NoValue"]
-        - !If [DedicatedLoadBalancer, !Ref DedicatedTargetGroupArn, !Ref "AWS::NoValue"]
-      HealthCheckType: ELB
+      # The production host uses direct ingress; the former target group was retired.
+      TargetGroupARNs: []
+      HealthCheckType: EC2
       HealthCheckGracePeriod: 1200
       NewInstancesProtectedFromScaleIn: false
       Tags:

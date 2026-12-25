@@ -26,6 +26,21 @@ pub fn body_sha256(body: &[u8]) -> String {
 pub struct Obo<'a>(pub(super) &'a Client);
 
 impl Obo<'_> {
+    /// Verifies a reusable graph token at the authenticated recipient's endpoint.
+    ///
+    /// # Errors
+    /// Rejects expired, revoked, mismatched, or unavailable authority.
+    pub async fn verify_token(&self, request: &serde_json::Value) -> Result<serde_json::Value> {
+        let built = self
+            .0
+            .route(
+                reqwest::Method::POST,
+                &["obo-access", "token-verifications"],
+            )?
+            .json(request);
+        self.0.send_json(built).await
+    }
+
     /// The endpoints an application publishes for delegated access.
     ///
     /// # Errors

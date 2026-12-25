@@ -457,7 +457,7 @@ fn sensitive_request_headers() -> [HeaderName; 7] {
     [
         header::AUTHORIZATION,
         header::COOKIE,
-        HeaderName::from_static("x-iam-obo-access-proof"),
+        HeaderName::from_static("x-iam-obo-access-token"),
         HeaderName::from_static("x-silicon-iam-signature"),
         HeaderName::from_static("idempotency-key"),
         HeaderName::from_static("x-briefcase-app-secret"),
