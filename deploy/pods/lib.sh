@@ -40,7 +40,7 @@ setup() {
   # Only here do Postmark and Gemini have other addresses. Every container below shares these names.
   docker run -d --name "$P" --network "$P" --label "$label" --add-host api.postmarkapp.com:127.0.0.1 --add-host generativelanguage.googleapis.com:127.0.0.1 -v "$P-certificates:/certificates" -e BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET="$WEBHOOK_SECRET" -e REGIONS=strict -e BRIEFCASE_S3_KEY_PREFIX="$KEY_PREFIX" \
     "$NODE" sh -c 'until [ -f /test/ready ]; do sleep 0.1; done; node /test/s3-guard.mjs & exec node /test/neighbours.mjs' >/dev/null || stop_here "no $NODE"
-  docker cp -q "$here/test/." "$P:/test" && docker cp -q "$scratch/outside.key" "$P:/test/" && docker cp -q "$scratch/outside.crt" "$P:/test/" && docker cp -q "$scratch/rds.pem" "$P:/certificates/" && docker cp -q "$scratch/pod-identity" "$P:/certificates/" || stop_here "files could not be copied"
+  docker cp -q "$here/test/." "$P:/test" && docker cp -q "$here/../pod.yaml" "$P:/pod.yaml" && docker cp -q "$scratch/outside.key" "$P:/test/" && docker cp -q "$scratch/outside.crt" "$P:/test/" && docker cp -q "$scratch/rds.pem" "$P:/certificates/" && docker cp -q "$scratch/pod-identity" "$P:/certificates/" || stop_here "files could not be copied"
   inside touch /test/ready
   wait_for "the storage guard" inside wget -qO- http://127.0.0.1:9000/__calls
   # the database, made like the real one: the owner of the tables is no superuser, everybody comes in over TLS

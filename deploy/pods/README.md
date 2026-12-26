@@ -20,7 +20,7 @@ docker build -t briefcase:pod .
 deploy/pods/test.sh briefcase:pod
 ```
 
-This needs Docker and `openssl` and nothing else. It starts Postgres 18, a storage that keeps versions ([S3Mock](https://github.com/adobe/S3Mock)) and stand-ins for Accounts, Contacts and Organizations, in a network without a way out. It runs the image as in production: read-only disk, 512 MB of memory, the database users of production, a verified database certificate. It ends with 0 only if every test passed, and removes everything it started. GitHub runs it for every push to `next/pods` ([pod.yml](../../.github/workflows/pod.yml)).
+This needs Docker and `openssl` and nothing else. It starts Postgres 18, a storage that keeps versions ([S3Mock](https://github.com/adobe/S3Mock)) and stand-ins for Accounts, Contacts and Organizations, in a network without a way out. It runs the image as in production: read-only disk, 512 MB of memory, the database users of production, a verified database certificate, and at the storage only the rights that [pod.yaml](../pod.yaml) gives. It ends with 0 only if every test passed, and removes everything it started. GitHub runs it for every push to `next/pods` ([pod.yml](../../.github/workflows/pod.yml)).
 
 | Test | What it shows |
 |---|---|

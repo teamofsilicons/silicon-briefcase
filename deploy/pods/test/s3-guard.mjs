@@ -1,10 +1,12 @@
 // Stands between the pods and the storage of the tests (S3Mock), which accepts everybody. It checks the signature of
 // every call like S3 does, refuses what that access key may not do, writes down every call, and can fail one on request.
+// The pods may do only what pod.yaml gives them, so a right that is missing there fails here and not first in production.
 //
 //   GET  /__calls        [{key, op, bucket, name, query, status}]
 //   POST /__fail         {op, times, when: "before" | "after", name}   answer 500, without or with doing the work
 //                        {op, times, when: "slow", milliseconds, name}  do the work, but only after this time
 import { createHash, createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer, request as ask } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -13,6 +15,9 @@ const STORAGE = { host: '127.0.0.1', port: 9090 };
 const FORMER = 'briefcase-former', PRESENT = 'briefcase-present', PLAIN = 'briefcase-plain', CUSTOMER = 'customer-files';
 // Who may use which bucket. The pods get nothing in the former one, not even reading.
 const RIGHTS = { host: [FORMER], pods: [PRESENT, PLAIN], customer: [CUSTOMER] };
+// What the pods may do there: what every app gets for its own bucket, and what pod.yaml names besides, under `aws`.
+const PODS_MAY = new Set(['s3:ListBucket', 's3:ListBucketMultipartUploads', 's3:GetObject', 's3:PutObject', 's3:DeleteObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts',
+  ...[...readFileSync(new URL('../../pod.yaml', import.meta.url), 'utf8').matchAll(/^\s+- "(s3:\w+)"/gm)].map(([, right]) => right)]);
 // A signature for another region than the bucket's is refused, as S3 does. The service's own tests use several.
 const REGIONS = process.env.REGIONS === 'strict' ? { [FORMER]: ['us-east-1'], [PRESENT]: ['ap-south-1', 'eu-west-1'], [PLAIN]: ['ap-south-1'] } : {};
 const SECRETS = { host: 'host-secret', pods: 'pods-secret', customer: 'customer-secret' };
@@ -38,6 +43,17 @@ function operation(method, query, headers) {
   if (has('uploadId')) return 'ListParts';
   if (has('versions')) return 'ListObjectVersions';
   return has('list-type') ? 'ListObjects' : 'GetObject';
+}
+
+/** The rights S3 asks for. To read an exact version is a right of its own, also as the source of a copy. */
+function rights(op, query, source) {
+  const read = (exact) => (exact ? 's3:GetObjectVersion' : 's3:GetObject');
+  if (op === 'GetObject' || op === 'HeadObject') return [read(query.has('versionId'))];
+  if (op === 'CopyObject' || op === 'UploadPartCopy') return ['s3:PutObject', read(source.includes('?versionId='))];
+  return [{
+    DeleteObject: 's3:DeleteObject', DeleteObjects: 's3:DeleteObject', DeleteObjectVersion: 's3:DeleteObjectVersion', AbortMultipartUpload: 's3:AbortMultipartUpload',
+    ListParts: 's3:ListMultipartUploadParts', ListMultipartUploads: 's3:ListBucketMultipartUploads', ListObjectVersions: 's3:ListBucketVersions', ListObjects: 's3:ListBucket',
+  }[op] ?? 's3:PutObject'];
 }
 
 const hmac = (key, text) => createHmac('sha256', key).update(text).digest();
@@ -89,6 +105,7 @@ createServer(async (request, response) => {
   if (key === 'nobody') return refuse(403, 'SignatureDoesNotMatch');
   if (REGIONS[bucket] && !REGIONS[bucket].includes(region)) return refuse(400, 'AuthorizationHeaderMalformed');
   if (!RIGHTS[key]?.includes(bucket) || (from && !RIGHTS[key].includes(from))) return refuse(403, 'AccessDenied');
+  if (key === 'pods' && !rights(op, url.searchParams, request.headers['x-amz-copy-source'] ?? '').every((right) => PODS_MAY.has(right))) return refuse(403, 'AccessDenied');
 
   const failure = failures.find((f) => f.times > 0 && f.op === op && (!f.name || name.includes(f.name)));
   if (failure) failure.times -= 1;
