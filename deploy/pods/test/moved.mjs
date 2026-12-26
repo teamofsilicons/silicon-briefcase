@@ -113,11 +113,11 @@ await part('the check of all files sees what is right and what is not', async ()
   const other = (bytes) => { const changed = Buffer.from(bytes); changed[changed.length >> 1] ^= 1; return changed; };
   for (const name of ['picture.png', 'big.bin', 'restored.txt', 'older.txt']) {
     const key = saved[name].objects.at(-1).name;
-    await broken(`${name} is deleted`, 'files in the database, missing', key, () => s3('DELETE', PRESENT, key));
+    await broken(`${name} is deleted`, 'files in the database, missing', key, () => deleteCurrentVersion(PRESENT, key));
     await broken(`${name} has other bytes`, 'files in the database, different content', key, (bytes) => s3('PUT', PRESENT, key, '', {}, other(bytes)));
   }
   const song = light(saved['song.mp3'].objects[0].name);
-  await broken('a light copy is deleted', 'light copies of sound files, missing', song, () => s3('DELETE', PRESENT, song));
+  await broken('a light copy is deleted', 'light copies of sound files, missing', song, () => deleteCurrentVersion(PRESENT, song));
   const unknown = saved['twin.txt'].objects[0].name.replace(/.{4}$/, 'zzzz');
   await broken('an object nobody knows', "objects in the bucket, left over in Briefcase's folder", unknown, () => s3('PUT', PRESENT, unknown, '', {}, 'who am I'));
   await broken('one outside our folder', 'objects in the bucket, left over outside it', 'elsewhere/file', () => s3('PUT', PRESENT, 'elsewhere/file', '', {}, 'who am I'));
@@ -200,6 +200,10 @@ async function gone(id, bin = true) {
   await until('the file is gone for good', 90, async () => await one(`SELECT count(*) FROM briefcase.entries WHERE entry_id = '${id}'`) === '0');
 }
 const left = async (bucket, name) => (await versions(bucket, name)).filter(([held]) => held === name).length;
+const deleteCurrentVersion = async (bucket, name) => {
+  const current = (await versions(bucket, name)).find(([, , marker]) => !marker);
+  return current ? s3('DELETE', bucket, name, `versionId=${encodeURIComponent(current[1])}`) : s3('DELETE', bucket, name);
+};
 
 await part('deleted for good means every version is gone, and only of that name', async () => {
   await start('worker1');
