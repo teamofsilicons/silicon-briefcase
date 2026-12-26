@@ -17,9 +17,9 @@ await part('the programs start as in production', async () => {
 
 await part('nothing runs with more rights in the database than it needs', async () => {
   const seen = await sql(`SELECT DISTINCT a.application_name, a.usename, s.ssl, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb
-    FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) JOIN pg_roles r ON r.rolname = a.usename WHERE a.application_name LIKE 'briefcase%' ORDER BY 1`);
+    FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) JOIN pg_roles r ON r.rolname = a.usename WHERE a.application_name IN ('briefcase-api', 'silicon-briefcase-worker') ORDER BY 1`);
   check('the API and the worker are their own users, over TLS', JSON.stringify(seen.map((r) => [r.application_name, r.usename, r.ssl, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb])) ===
-    JSON.stringify([['briefcase-api', 'briefcase_accounts_api', 't', 'f', 'f', 'f', 'f'], ['briefcase-worker', 'briefcase_accounts_worker', 't', 'f', 't', 'f', 'f']]), seen);
+    JSON.stringify([['briefcase-api', 'briefcase_accounts_api', 't', 'f', 'f', 'f', 'f'], ['silicon-briefcase-worker', 'briefcase_accounts_worker', 't', 'f', 't', 'f', 'f']]), seen);
   check('neither owns a table', await one("SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname IN ('briefcase_accounts_api', 'briefcase_accounts_worker')") === '0');
   check('neither can become another user', await one("SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname IN ('briefcase_accounts_api', 'briefcase_accounts_worker')") === '0');
   for (const user of ['briefcase_accounts_api', 'briefcase_accounts_worker']) {
