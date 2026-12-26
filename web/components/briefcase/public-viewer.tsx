@@ -33,7 +33,7 @@ export function PublicViewer({ entry, owner }: { entry: PublicEntry; owner: stri
   const asEntry = (item: PublicEntry) => ({ type: item.entry_type, name: item.name, content_type: item.content_type });
   return (
     <PublicFrame end={<ButtonLink href={`/auth/sign-in?return_to=${encodeURIComponent(`/${owner}/${entry.path}`)}`} variant="secondary" size="sm">Sign In</ButtonLink>}>
-      <PageBar title={entry.name} actions={<ButtonLink href={directUrl(`${route(entry.path)}?view=attachment`, direct)} size="sm" variant={entry.entry_type === "folder" ? "secondary" : "primary"}><Download size={16} strokeWidth={2} aria-hidden="true" />Download {entry.entry_type === "folder" ? "Folder" : "File"}</ButtonLink>} />
+      <PageBar title={entry.name} actions={<ButtonLink href={directUrl(`${route(entry.path)}?view=attachment`, direct)} size="sm" variant={entry.entry_type === "folder" ? "secondary" : "primary"}><Download size={16} strokeWidth={2} aria-hidden="true" />{entry.entry_type === "folder" ? "Download Folder" : "Download File"}</ButtonLink>} />
       <Page>
         <p className={styles.lead}>Shared from <strong>{owner}</strong>{entry.entry_type === "file" ? ` · ${kindOf(asEntry(entry)).label} · ${size(entry.size)}` : ""}. Anyone with this link can view and download it.</p>
         {entry.entry_type === "folder" ? <>
