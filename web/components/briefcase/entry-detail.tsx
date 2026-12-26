@@ -113,7 +113,7 @@ export function EntryDetail({ entry: initial, onClose, onChanged }: { entry: Ent
             <Preview entry={entry} fill />
             <div className={styles.actions}>
               <ButtonLink href={new URL(entry.permanent_url).pathname} variant="ghost" size="sm"><ExternalLink size={16} strokeWidth={2} aria-hidden="true" />Open Permanent Address</ButtonLink>
-              <ButtonLink href={directUrl(contentUrl(entry.id, true), direct)} variant="secondary" size="sm"><Download size={16} strokeWidth={2} aria-hidden="true" />Download {entry.type === "folder" ? "Folder" : "File"}</ButtonLink>
+              <ButtonLink href={directUrl(contentUrl(entry.id, true), direct)} variant="secondary" size="sm"><Download size={16} strokeWidth={2} aria-hidden="true" />{entry.type === "folder" ? "Download Folder" : "Download File"}</ButtonLink>
             </div>
           </TabsContent>
 
