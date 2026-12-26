@@ -366,7 +366,6 @@ async fn a_large_upload_sends_parts_together_and_its_retries_resume_then_replay(
     let service = ContentService::new(
         Arc::new(PostgresContentRepository::new(metadata, storage_settings())),
         Arc::clone(&store),
-        std::env::temp_dir(),
     );
     let size = SINGLE_UPLOAD_MAX_BYTES + 1;
     let staged = tempfile::NamedTempFile::new()?;
