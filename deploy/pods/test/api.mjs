@@ -267,7 +267,16 @@ await part('files of all sizes go in and come out', async () => {
 await part('after a restart with nothing kept everything is still there', async () => {
   const look = async () => JSON.stringify(await Promise.all(['/me', '/drives', `/entries?parent_id=${top.id}&limit=200`, `/entries/${doc.id}/versions`, `/entries/${doc.id}/permissions`, '/bin', '/usage', '/notifications', '/contacts',
     `/accounts/${people.ada}/incoming-shares`, `/accounts/${people.ada}/share-review`].map(async (path) => { const a = await call('GET', path, { as: 'ada' }); return [path, a.status, a.json]; })));
-  await until('the worker is done', 60, async () => { const a = await look(); await sleep(1500); return a === await look(); });
+  let last;
+  await until('the worker is done', 60, async () => {
+    const a = await look(); await sleep(1500); const b = await look(); last = [a, b]; return a === b;
+  }).catch((error) => {
+    if (last) {
+      const [a, b] = last.map((value) => JSON.parse(value));
+      error.message += `: changing ${a.flatMap((row, i) => JSON.stringify(row) === JSON.stringify(b[i]) ? [] : [row[0]]).join(', ')}`;
+    }
+    throw error;
+  });
   const before = await look();
   for (const name of ['api1', 'worker1']) { await host('term', name); check(`${name} ends well`, (await host('wait', name)).startsWith('0 ')); await host('remove', name); }
   for (const name of ['api1', 'worker1']) await start(name);
