@@ -5,6 +5,9 @@ create, preview, download, organize, share and recover files, and manage the
 signed-in account's organizations. No Briefcase website session or CLI is
 required. Briefcase remains responsible for storage and authorization.
 
+Versions up to 5.5.0 use `https://api.briefcase.teamofsilicons.com`; the addresses here
+belong to the next version.
+
 | Resource | Address |
 | --- | --- |
 | API base | `https://backend.briefcase.teamofsilicons.com/api/v1` |

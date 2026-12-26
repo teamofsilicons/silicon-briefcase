@@ -7,6 +7,9 @@ the worker and the website. They run on the server itself, without containers. T
 version before it when something fails. The
 [base-tier runbook](../deploy/base-tier/README.md#releases) has the commands.
 
+Versions up to 5.5.0 use `https://api.briefcase.teamofsilicons.com` and older names
+for the address settings; the addresses and names here belong to the next version.
+
 The older deployment and migration material below is historical.
 
 ## Previously deployed base tier

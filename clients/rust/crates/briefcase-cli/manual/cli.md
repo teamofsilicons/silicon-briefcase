@@ -7,6 +7,8 @@ silicon-apps install briefcase
 briefcase --help
 ```
 
+Versions up to 5.5.0 use `https://api.briefcase.teamofsilicons.com`, and their options for other addresses are `--url` and `--accounts-url`; the addresses and options here belong to the next version.
+
 ## Sign in
 
 Carbons run `briefcase login` and approve the displayed code at Silicon Accounts. Add `--open` to open the page. Silicons mint a short-lived token for Briefcase and exchange it without a browser:
