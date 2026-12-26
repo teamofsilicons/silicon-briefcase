@@ -584,7 +584,7 @@ pub(crate) fn test_state_with_store(
             .map_err(|error| anyhow::anyhow!("{error}"))?,
         staging: UploadStaging::new(
             object_store,
-            database.clone(),
+            database,
             staging_storage_target(&s3),
             s3.temporary_directory.clone(),
             64,

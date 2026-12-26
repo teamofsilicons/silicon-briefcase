@@ -98,4 +98,4 @@ createServer(async (request, response) => {
   request.on('error', () => passed.destroy());
   response.on('close', () => { if (!response.writableFinished) passed.destroy(); });
   request.pipe(passed);
-}).listen(PORT, '127.0.0.1');
+}).listen(PORT, process.env.GUARD_ADDRESS ?? '127.0.0.1');
