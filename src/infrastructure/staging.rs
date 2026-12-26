@@ -223,7 +223,10 @@ impl StagingWriter {
             .ok_or(StagingError::TooLarge)?;
         self.digest.update(chunk);
         while !chunk.is_empty() {
-            let scratch = self.scratch.as_mut().ok_or(StagingError::Busy)?;
+            let scratch = self.scratch.as_mut().ok_or_else(|| {
+                tracing::error!("staging writer lost its scratch part");
+                StagingError::Busy
+            })?;
             let free = scratch.capacity - scratch.size;
             if free == 0 {
                 self.next_part().await?;
@@ -251,7 +254,10 @@ impl StagingWriter {
     ///
     /// Returns a [`StagingError`] when its last bytes cannot be kept.
     pub async fn finish(mut self) -> Result<StagedUpload, StagingError> {
-        let mut last = self.scratch.take().ok_or(StagingError::Busy)?;
+        let mut last = self.scratch.take().ok_or_else(|| {
+            tracing::error!("staging writer finished without a scratch part");
+            StagingError::Busy
+        })?;
         let sha256 = std::mem::take(&mut self.digest).finalize().into();
         let size = self.size;
         let Some(mut object) = self.object.take() else {
@@ -281,7 +287,10 @@ impl StagingWriter {
 
     /// Hands the full scratch file to storage and starts the next one.
     async fn next_part(&mut self) -> Result<(), StagingError> {
-        let full = self.scratch.take().ok_or(StagingError::Busy)?;
+        let full = self.scratch.take().ok_or_else(|| {
+            tracing::error!("staging writer advanced without a scratch part");
+            StagingError::Busy
+        })?;
         // Only a body longer than its sender announced fills a smaller first part.
         if full.capacity < MULTIPART_MIN_PART_BYTES {
             return Err(StagingError::TooLarge);
