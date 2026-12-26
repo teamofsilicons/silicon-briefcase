@@ -297,6 +297,13 @@ impl StagingWriter {
         Ok(())
     }
 
+    /// Cancels provider writes before the request body is discarded.
+    pub(crate) async fn abort(&mut self) {
+        drop(self.scratch.take());
+        self.sending.abort_all();
+        while self.sending.join_next().await.is_some() {}
+    }
+
     /// Waits for one part on its way to storage.
     async fn reap(&mut self) -> Result<(), StagingError> {
         match self.sending.join_next().await {

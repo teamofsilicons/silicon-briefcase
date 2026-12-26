@@ -45,11 +45,20 @@ pub async fn stage_body(
         let mut writer = staging.begin(length, Some(length)).await?;
         let mut stream = body.into_data_stream();
         while let Some(chunk) = stream.next().await {
-            writer
-                .write(&chunk.map_err(StageUploadError::Body)?)
-                .await?;
+            let chunk = match chunk {
+                Ok(chunk) => chunk,
+                Err(error) => {
+                    writer.abort().await;
+                    return Err(StageUploadError::Body(error));
+                }
+            };
+            if let Err(error) = writer.write(&chunk).await {
+                writer.abort().await;
+                return Err(error.into());
+            }
         }
         if writer.size() != length {
+            writer.abort().await;
             return Err(StageUploadError::Incomplete);
         }
         Ok(writer.finish().await?)
@@ -72,8 +81,19 @@ pub async fn stage_multipart_field(
 ) -> Result<StagedUpload, StageUploadError> {
     unless_stopping(staging, async {
         let mut writer = staging.begin(maximum_bytes, expected).await?;
-        while let Some(chunk) = field.chunk().await.map_err(StageUploadError::Multipart)? {
-            writer.write(&chunk).await?;
+        loop {
+            let chunk = match field.chunk().await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(error) => {
+                    writer.abort().await;
+                    return Err(StageUploadError::Multipart(error));
+                }
+            };
+            if let Err(error) = writer.write(&chunk).await {
+                writer.abort().await;
+                return Err(error.into());
+            }
         }
         Ok(writer.finish().await?)
     })
