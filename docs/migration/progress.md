@@ -1,5 +1,9 @@
 # Briefcase migration to Silicon Accounts and Silicon Apps: progress log
 
+> **This is a record of a finished move, not a guide.** Briefcase answers at
+> `https://backend.briefcase.teamofsilicons.com`. Do not use
+> `api.briefcase.teamofsilicons.com` for anything new.
+
 Branch `migrate/accounts-apps-20261010` (from `origin/main` 5b05155). Every stage appends a dated section:
 what it did, commits, test commands and results, what is left, gotchas. Decisions are in
 [decisions.md](decisions.md); the cutover runbook is [cutover.md](cutover.md).

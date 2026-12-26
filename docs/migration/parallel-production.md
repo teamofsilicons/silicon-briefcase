@@ -1,5 +1,9 @@
 # Parallel Accounts production release
 
+> **This is a record of a finished move, not a guide.** Briefcase answers at
+> `https://backend.briefcase.teamofsilicons.com`. Do not use
+> `api.briefcase.teamofsilicons.com` for anything new.
+
 The user requested that the apps move to Accounts and Apps while existing IAM
 Silicons remain unchanged. This plan supersedes the full-data adoption and
 replacement instructions in `cutover.md`. No IAM identity, custody, file owner,
