@@ -327,8 +327,13 @@ await part('every email goes out once, whichever worker sends it', async () => {
   check("Ben's address is known", await one(`SELECT email FROM briefcase.accounts WHERE account_uuid = '${people.ben}'`) === 'ben@people.example');
   await emailsTake(400);
   const ids = await invite('mail', 24);
+  const others = Number(await one("SELECT count(*) FROM briefcase.outbox_events WHERE status = 'pending' AND topic <> 'briefcase.invitation-email.v1'"));
   await Promise.all([worker('worker1'), worker('worker2')]);
+  const started = Date.now();
   await until('all emails are sent', 90, async () => await waiting(ids) === 0);
+  const seconds = (Date.now() - started) / 1000;
+  console.log(`      24 emails took ${seconds.toFixed(1)} s, with ${others} other events before them`);
+  check('they do not wait behind other events', others > 500 && seconds < 20, [others, seconds]);
   const went = await sent(ids);
   check('24 emails, each once', went.length === 24 && twice(went.map((e) => e.id)).length === 0, went.length);
   check('to him', went.every((e) => e.to === 'ben@people.example'));

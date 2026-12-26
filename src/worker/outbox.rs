@@ -9,6 +9,9 @@ use crate::config::WorkerSettings;
 
 use super::policy::{classify_topic, retry_delay, should_dead_letter};
 
+/// The one topic that leaves Briefcase, and that a person waits for.
+const INVITATION_EMAIL_TOPIC: &str = "briefcase.invitation-email.v1";
+
 #[derive(Debug, sqlx::FromRow)]
 struct ClaimedEvent {
     org_id: String,
@@ -75,13 +78,15 @@ async fn claim(
     lease_duration_millis: i64,
 ) -> Result<Vec<ClaimedEvent>, sqlx::Error> {
     let mut transaction = pool.begin().await?;
+    // Emails first. Every change of a file also leaves an event that nobody takes yet and that is
+    // tried many times; after a thousand uploads an email would wait minutes behind those.
     let events = sqlx::query_as::<_, ClaimedEvent>(
         "WITH candidates AS ( \
              SELECT org_id, event_id \
                FROM briefcase.outbox_events \
               WHERE (status = 'pending' AND available_at <= clock_timestamp()) \
                  OR (status = 'processing' AND lease_expires_at <= clock_timestamp()) \
-              ORDER BY available_at, created_at, org_id, event_id \
+              ORDER BY (topic = $4) DESC, available_at, created_at, org_id, event_id \
               FOR UPDATE SKIP LOCKED \
               LIMIT $1 \
          ) \
@@ -99,6 +104,7 @@ async fn claim(
     .bind(batch_size)
     .bind(lease_token)
     .bind(lease_duration_millis)
+    .bind(INVITATION_EMAIL_TOPIC)
     .fetch_all(&mut *transaction)
     .await?;
     transaction.commit().await?;
@@ -112,7 +118,7 @@ async fn process_event(
     lease_token: Uuid,
     event: &ClaimedEvent,
 ) -> Result<(), BatchError> {
-    let failure = if event.topic == "briefcase.invitation-email.v1" {
+    let failure = if event.topic == INVITATION_EMAIL_TOPIC {
         match email
             .send(pool, &event.org_id, event.event_id, &event.payload)
             .await
