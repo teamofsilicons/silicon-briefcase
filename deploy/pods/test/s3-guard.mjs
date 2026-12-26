@@ -91,11 +91,27 @@ createServer(async (request, response) => {
   const passed = ask({ ...STORAGE, method: request.method, path: request.url, headers: request.headers }, (answer) => {
     if (failure) { answer.resume(); return refuse(500, 'InternalError'); }
     call.status = answer.statusCode;
+    // S3 always says what a checksum is of. S3Mock leaves it out.
+    const sum = answer.headers['x-amz-checksum-sha256'];
+    if (sum) answer.headers['x-amz-checksum-type'] ??= sum.includes('-') ? 'COMPOSITE' : 'FULL_OBJECT';
     response.writeHead(answer.statusCode, answer.headers);
     answer.pipe(response);
   });
   passed.on('error', () => { if (!response.headersSent) refuse(502, 'InternalError'); else response.destroy(); });
   request.on('error', () => passed.destroy());
   response.on('close', () => { if (!response.writableFinished) passed.destroy(); });
-  request.pipe(passed);
+  // S3 refuses bytes that are not the announced ones. The last bytes wait until we know that.
+  const announced = request.method === 'PUT' && !from && request.headers['x-amz-checksum-sha256'];
+  if (!announced) return request.pipe(passed);
+  const digest = createHash('sha256');
+  let held;
+  try {
+    for await (const chunk of request) {
+      digest.update(chunk);
+      if (held && !passed.write(held)) await new Promise((go) => { passed.once('drain', go); passed.once('close', go); });
+      held = chunk;
+    }
+  } catch { passed.destroy(); return; }
+  if (digest.digest('base64') !== announced) { passed.removeAllListeners('error'); passed.on('error', () => {}); passed.destroy(); return refuse(400, 'BadDigest'); }
+  passed.end(held);
 }).listen(PORT, process.env.GUARD_ADDRESS ?? '127.0.0.1');

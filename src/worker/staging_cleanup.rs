@@ -117,8 +117,7 @@ mod tests {
             eprintln!("skipping: BRIEFCASE_TEST_DATABASE_URL is not set");
             return Ok(());
         };
-        let pool = sqlx::PgPool::connect(&url).await?;
-        postgres::migrate(&pool).await?;
+        let pool = postgres::test_pool(&url).await?;
         let store = MemoryStore::default();
         let bucket = format!("bucket-{}", Uuid::now_v7());
         let target = StorageTarget {

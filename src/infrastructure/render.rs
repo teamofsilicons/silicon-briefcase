@@ -99,6 +99,9 @@ pub(crate) enum RenderError {
     /// Nothing about the file: a right is missing, or the function cannot be reached.
     #[error("the render function was not asked: {0}")]
     NotAsked(String),
+    /// Nothing about the file either: storage does not let us open it.
+    #[error("the file could not be opened: {0}")]
+    NoAccess(String),
     #[error("the render function could not be called: {0}")]
     Call(String),
     #[error("the render function failed: {0}")]
@@ -172,11 +175,11 @@ impl RenderFunction {
             })?;
         let payload = answer.payload.map(Blob::into_inner).unwrap_or_default();
         if let Some(kind) = answer.function_error {
-            // Storage refused the links we signed: our right to the file is what is missing.
+            // Storage refused the links we signed.
             let failure = serde_json::from_slice::<Failure>(&payload).unwrap_or_default();
             return Err(
                 if matches!(failure.message.as_str(), "HTTP 401" | "HTTP 403") {
-                    RenderError::NotAsked(failure.message)
+                    RenderError::NoAccess(failure.message)
                 } else {
                     RenderError::Function(kind)
                 },

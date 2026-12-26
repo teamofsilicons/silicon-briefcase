@@ -147,8 +147,7 @@ mod tests {
             eprintln!("skipping: BRIEFCASE_TEST_DATABASE_URL is not set");
             return Ok(());
         };
-        let first = sqlx::PgPool::connect(&url).await?;
-        crate::infrastructure::postgres::migrate(&first).await?;
+        let first = crate::infrastructure::postgres::test_pool(&url).await?;
         let second = sqlx::PgPool::connect(&url).await?;
         let name: &'static str = Box::leak(format!("test-{}", uuid::Uuid::now_v7()).into());
         // One call in 12 seconds, so that no test run is slow enough to earn a sixth.

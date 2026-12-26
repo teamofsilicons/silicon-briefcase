@@ -65,7 +65,7 @@ jobs:
         run: |
           curl --retry 30 --retry-delay 1 --retry-all-errors -fsS http://127.0.0.1:9090/ >/dev/null
           curl -fsS -X PUT http://127.0.0.1:9090/briefcase-present
-          curl -fsS -X PUT 'http://127.0.0.1:9090/briefcase-present?versioning' --data \
+          curl -fsS -X PUT 'http://127.0.0.1:9090/briefcase-present?versioning' -H 'content-type: application/xml' --data \
             '<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>'
           nohup node deploy/pods/test/s3-guard.mjs > guard.log 2>&1 &
       # A test that skips itself for want of a database or a storage has tested nothing.

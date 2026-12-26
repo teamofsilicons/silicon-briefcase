@@ -35,6 +35,20 @@ async fn answers(server: &MockServer, name: &str, answer: ResponseTemplate) {
         .await;
 }
 
+/// A render function that fails for every file it has no answer for: the files other tests left.
+async fn render_function() -> MockServer {
+    let server = MockServer::start().await;
+    let failed = ResponseTemplate::new(200)
+        .insert_header("x-amz-function-error", "Unhandled")
+        .set_body_json(json!({"errorType": "NotOfThisTest"}));
+    Mock::given(method("POST"))
+        .respond_with(failed)
+        .with_priority(u8::MAX)
+        .mount(&server)
+        .await;
+    server
+}
+
 async fn read(w: &World, uri: String) -> anyhow::Result<(StatusCode, HeaderMap, Vec<u8>)> {
     let request = Request::get(uri).header("authorization", format!("Bearer {}", w.ada.token));
     let response =
@@ -84,7 +98,7 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
     let public = format!("/api/v1/public/{}/desk/{}?view=preview", w.ada.id, pdf.0);
     assert_eq!(read(&w, public.clone()).await?.0, StatusCode::NOT_FOUND);
 
-    let function = MockServer::start().await;
+    let function = render_function().await;
     let picture = json!({
         "content_type": "image/jpeg", "data": STANDARD.encode(JPEG), "width": 565, "height": 800,
     });
@@ -207,7 +221,7 @@ async fn a_missing_right_uses_up_no_tries() -> anyhow::Result<()> {
         .insert_header("x-amz-function-error", "Unhandled")
         .set_body_json(json!({"errorType": "Network", "errorMessage": "HTTP 403"}));
     for answer in [denied, unopened] {
-        let function = MockServer::start().await;
+        let function = render_function().await;
         answers(&function, &name, answer).await;
         let reader = RenderFunction::at(&function.uri());
         for _ in 0..6 {
@@ -231,7 +245,7 @@ async fn a_file_with_too_many_words_is_found_by_its_first_ones() -> anyhow::Resu
     let id = publish(&w, &store, &own, &folder, &name, "application/pdf", b"%PDF").await?;
     let numbers: Vec<String> = (1_000_000..1_130_000).map(|n| n.to_string()).collect();
     let made = json!({"image": null, "text": numbers.join(" "), "audio": null, "error": null});
-    let function = MockServer::start().await;
+    let function = render_function().await;
     let made = ResponseTemplate::new(200).set_body_json(made);
     answers(&function, &name, made).await;
     maintenance::run(&w.f.admin).await?;

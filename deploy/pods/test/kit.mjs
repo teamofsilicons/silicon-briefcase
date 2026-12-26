@@ -169,7 +169,8 @@ export const one = async (text, more) => Object.values((await sql(text, more))[0
 // ------------------------------------------------------------------ the storage, without the guard
 
 export const s3 = (method, bucket, name = '', query = '', headers = {}, body) =>
-  fetch(`${STORAGE}/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}${query && `?${query}`}`, { method, headers, body });
+  fetch(`${STORAGE}/${bucket}/${name.split('/').map(encodeURIComponent).join('/')}${query && `?${query}`}`, { method, body,
+    headers: { ...(typeof body === 'string' && { 'content-type': body.startsWith('<') ? 'application/xml' : 'text/plain' }), ...headers } });
 /** All versions and delete markers of the names that begin like this, as [name, version, marker]. */
 export async function versions(bucket, beginning = '') {
   const text = await (await s3('GET', bucket, '', `versions&prefix=${encodeURIComponent(beginning)}`)).text();

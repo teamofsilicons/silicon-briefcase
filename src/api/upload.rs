@@ -208,8 +208,7 @@ mod tests {
             eprintln!("skipping: BRIEFCASE_TEST_DATABASE_URL is not set");
             return Ok(());
         };
-        let ledger = sqlx::PgPool::connect(&url).await?;
-        postgres::migrate(&ledger).await?;
+        let ledger = postgres::test_pool(&url).await?;
         let directory = tempfile::tempdir()?;
         let store = MemoryStore::default();
         let staging = staging(&store, directory.path(), ledger.clone(), 32);

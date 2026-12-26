@@ -120,6 +120,16 @@ impl TenantContext {
     }
 }
 
+/// The tests' shared database with every migration applied. The user of the tests is called like
+/// our schema, so without a fixed path a second connection would look for the migrations elsewhere.
+#[cfg(test)]
+pub(crate) async fn test_pool(url: &str) -> anyhow::Result<PgPool> {
+    let options = PgConnectOptions::from_str(url)?.options([("search_path", "public")]);
+    let pool = PgPool::connect_with(options).await?;
+    migrate(&pool).await?;
+    Ok(pool)
+}
+
 /// Creates and verifies a bounded PostgreSQL pool.
 ///
 /// # Errors
@@ -322,7 +332,7 @@ async fn install_transaction_context(
 
 #[cfg(test)]
 mod tests {
-    use super::{migrate, verify_cross_tenant_role, verify_tenant_isolated_role};
+    use super::{verify_cross_tenant_role, verify_tenant_isolated_role};
 
     /// A pool whose statements run as `role`.
     async fn pool_as(admin: &sqlx::PgPool, role: &'static str) -> anyhow::Result<sqlx::PgPool> {
@@ -347,8 +357,7 @@ mod tests {
             eprintln!("skipping: BRIEFCASE_TEST_DATABASE_URL is not set");
             return Ok(());
         };
-        let admin = sqlx::PgPool::connect(&url).await?;
-        migrate(&admin).await?;
+        let admin = super::test_pool(&url).await?;
         let api = pool_as(&admin, "briefcase_api").await?;
         let worker = pool_as(&admin, "briefcase_worker").await?;
         verify_tenant_isolated_role(&api).await?;

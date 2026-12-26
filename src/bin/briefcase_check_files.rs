@@ -165,7 +165,7 @@ struct Digests {
     part_size: Option<u64>,
     part: Sha256,
     in_part: u64,
-    part_digests: Vec<u8>,
+    of_parts: Vec<u8>,
 }
 
 impl Digests {
@@ -176,7 +176,7 @@ impl Digests {
             part_size: part_size.filter(|size| *size > 0),
             part: Sha256::new(),
             in_part: 0,
-            part_digests: Vec::new(),
+            of_parts: Vec::new(),
         }
     }
 
@@ -199,7 +199,7 @@ impl Digests {
     }
 
     fn end_part(&mut self) {
-        self.part_digests
+        self.of_parts
             .extend_from_slice(&std::mem::take(&mut self.part).finalize());
         self.in_part = 0;
     }
@@ -219,8 +219,8 @@ impl Digests {
         if !checksum.composite {
             proofs.push(STANDARD.encode(whole) == checksum.value);
         } else if self.part_size.is_some() {
-            let parts = self.part_digests.len() / 32;
-            let combined = STANDARD.encode(Sha256::digest(&self.part_digests));
+            let parts = self.of_parts.len() / 32;
+            let combined = STANDARD.encode(Sha256::digest(&self.of_parts));
             proofs.push(format!("{combined}-{parts}") == checksum.value);
         }
         // One SHA-256 that fits is proof of the content.

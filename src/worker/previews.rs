@@ -223,9 +223,15 @@ where
     .execute(pool)
     .await?;
     let size = preview.size_bytes.and_then(|size| u64::try_from(size).ok());
+    // Only an account can repair the way into its own bucket, and its files must not hold up others.
+    let ours = preview.document.storage_role_arn.is_none();
     let rendered = match ask(objects, reader, &preview, size).await {
         Ok(rendered) => rendered,
-        Err(RenderError::NotAsked(reason)) => {
+        Err(error)
+            if matches!(error, RenderError::NotAsked(_))
+                || (ours && matches!(error, RenderError::NoAccess(_))) =>
+        {
+            let reason = error.to_string();
             // Our mistake, not the file's: it keeps all its tries, and waits.
             refused.store(true, Ordering::Relaxed);
             sqlx::query(
@@ -332,7 +338,7 @@ where
             disposition: "attachment",
         })
         .await
-        .map_err(|error| RenderError::NotAsked(error.to_string()))?;
+        .map_err(|error| RenderError::NoAccess(error.to_string()))?;
     let Some(url) = link else {
         return Ok(Rendered::default());
     };
@@ -341,7 +347,7 @@ where
         objects
             .direct_write(&target, &key.light_copy(), "audio/ogg")
             .await
-            .map_err(|error| RenderError::NotAsked(error.to_string()))?
+            .map_err(|error| RenderError::NoAccess(error.to_string()))?
     } else {
         None
     };
