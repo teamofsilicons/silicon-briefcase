@@ -1,7 +1,7 @@
 //! An object store in memory, for router tests that read file bytes.
 //!
-//! It serves `open_object` (whole objects and ranges) from bytes a test put
-//! in, and multipart sessions whose parts a test sends to the direct links;
+//! It takes whole files, serves `open_object` (whole objects and ranges), and
+//! keeps multipart sessions whose parts a test sends to the direct links;
 //! everything else reports the store unavailable.
 
 use std::{
@@ -48,6 +48,34 @@ impl MemoryStore {
         }
     }
 
+    /// Takes a whole object, checking what its sender says of it as storage does.
+    fn put_whole(
+        &self,
+        key: &ObjectKey,
+        bytes: Vec<u8>,
+        size: u64,
+        sha256: &[u8; 32],
+    ) -> Result<StoredObject, ObjectStoreError> {
+        let digest: [u8; 32] = Sha256::digest(&bytes).into();
+        if bytes.len() as u64 != size || digest != *sha256 {
+            return Err(ObjectStoreError::Conflict);
+        }
+        self.insert(key, bytes);
+        let checksum = ObjectChecksum::new(
+            ObjectChecksumAlgorithm::Sha256,
+            ObjectChecksumType::FullObject,
+            STANDARD.encode(digest),
+        )
+        .map_err(|error| ObjectStoreError::Internal(error.into()))?;
+        Ok(StoredObject {
+            key: key.clone(),
+            etag: None,
+            provider_version_id: None,
+            size,
+            checksum: Some(checksum),
+        })
+    }
+
     /// Sends a part to a direct link's address, as its sender would.
     pub(crate) fn put_part(&self, url: &str, bytes: Vec<u8>) -> anyhow::Result<()> {
         let url = Url::parse(url)?;
@@ -68,13 +96,16 @@ impl ObjectStore for MemoryStore {
     async fn put_file(
         &self,
         _target: &StorageTarget,
-        _key: &ObjectKey,
-        _path: &Path,
+        key: &ObjectKey,
+        path: &Path,
         _content_type: &str,
-        _size: u64,
-        _checksum_sha256: &[u8; 32],
+        size: u64,
+        checksum_sha256: &[u8; 32],
     ) -> Result<StoredObject, ObjectStoreError> {
-        Err(ObjectStoreError::Unavailable)
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|error| ObjectStoreError::Internal(error.into()))?;
+        self.put_whole(key, bytes, size, checksum_sha256)
     }
 
     async fn open_object(
