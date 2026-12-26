@@ -1,28 +1,51 @@
 # Deploying Silicon Briefcase
 
-Current production uses the [single-instance base-tier deployment](base-tier/README.md).
-Use that guide for live updates. The load-balancer/ASG procedure below is retained
-for historical infrastructure and is not the current production deployment path.
+Last updated: 2026-12-26
 
-The canonical [deployment runbook](../docs/deployment.md) now lives under the
-backend `docs/` directory alongside the [API/client/CLI guides](../docs/README.md).
+## What this is
 
-Deployment scripts, the CloudFormation template, and example configuration
-remain in this directory. Run the documented commands from the repository root.
+Everything that puts Briefcase on a server. One ARM64 host runs the backend, its worker and the website as systemd services behind Nginx. CloudFront stands in front of the public names. The commands for a release are in [`base-tier/README.md`](base-tier/README.md#releases); this page says what each file is for.
 
-## Replacement safety
+| Path | What it is | Used today |
+| --- | --- | --- |
+| [`base-tier/install-native.sh`](base-tier/install-native.sh) | Installs a release, or goes back to the one before | Yes |
+| `base-tier/accounts-api.nginx.conf`, `accounts-browser.nginx.conf`, `docs.nginx.conf`, `cloudfront-realip.conf` | What Nginx serves | Yes |
+| [`render/`](render/README.md) | The function that reads untrusted files and makes previews. It is released by itself. | Yes |
+| `aws/cloudfront.yaml`, `aws/files.yaml` | CloudFront in front of a public name, and in front of the files in storage | Yes |
+| `dns.sh` | Changes one DNS record at Namecheap. It only shows the change until you add `--apply`. | Yes |
+| `postgres/001_runtime_roles.sql` | The two database roles, for a local database | Local only |
+| `base-tier/install-accounts-*.sh` | Installs the older container releases | Only to go back |
+| `deploy.sh`, `aws/production.yaml`, `aws/EDGE.md`, `aws/edge*` | The earlier setup with a load balancer | No, a record. Do not run them. |
+| `RELEASE-*.md`, `base-tier/release-*.md` | What was done and checked at earlier releases | Records |
 
-The deploy script uses launch-before-terminate refreshes: a 100% minimum healthy
-capacity and an explicit 200% maximum allow the singleton group to temporarily
-run its replacement alongside the existing instance. The old instance stays
-available until the replacement passes its health checks and the 600-second
-warmup, avoiding a planned zero-capacity interval. See AWS's
-[instance refresh behavior](https://docs.aws.amazon.com/autoscaling/ec2/userguide/instance-refresh-overview.html)
-and [refresh preferences](https://docs.aws.amazon.com/autoscaling/ec2/APIReference/API_RefreshPreferences.html).
+## How a release goes
 
-The existing 900-second load-balancer deregistration delay remains unchanged so
-in-flight uploads can finish before the old instance terminates. Allow time for
-bootstrapping, warmup, and draining; do not shorten draining to speed up a deploy.
-Instances already matching the launch-template version are skipped. Each new
-immutable image must therefore produce a new launch-template version; rerunning
-`refresh` without a configuration change does not force a replacement.
+1. The workflow `service-images` builds one file with the three programs, the website, Node and the install script.
+2. A person copies it to the host and runs `install-native.sh` with the file's checksum and commit.
+3. The script checks the file and runs the migrations while the running version still serves.
+4. It switches the backend and the worker, then the website, and waits until each answers. If one does not, the version before it comes back.
+
+Nothing here runs by itself after a merge.
+
+## Test it
+
+```sh
+python3 deploy/base-tier/test-native.py
+python3 deploy/base-tier/test-accounts-runtime.py
+python3 deploy/base-tier/test-cohosting.py      # needs Nginx, so run it on Linux
+```
+
+## Settings and addresses
+
+The settings are in files on the host that only root reads; [`base-tier/README.md`](base-tier/README.md#releases) names them. Their secret values come from AWS Secrets Manager. The names of the settings are in [`.env.example`](../.env.example) for the backend and in [`web/README.md`](../web/README.md) for the website. Public names are in the Nginx files.
+
+## Where data is kept
+
+Names and rights are in PostgreSQL, and files in S3, both outside the host. Website sign-ins are in a file on the host, so keep it when the host is replaced, or everybody signs in again.
+
+## Things that surprise people
+
+- Going back does not undo migrations. Check first that the older programs can use the newer tables.
+- A change in the AWS secret does not reach the host by itself. Make the same change in the settings files, then run the same release again.
+- `/tmp` on the host is in memory. Copy a release to a folder on disk.
+- `backend.nginx.conf` is the old address of the backend. On the host it answers 410.

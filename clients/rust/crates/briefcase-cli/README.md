@@ -1,91 +1,66 @@
-# briefcase
+# briefcase-cli
 
-The command-line client for [Silicon Briefcase][service]: browse, upload,
-download, and share organization files.
+Last updated: 2026-12-26
 
-```bash
-cargo install briefcase-cli
-briefcase daemon install
-# Ask IAM for an SLT for one account and organization:
-iam login --app-id 'briefcase'
-briefcase login <slt>
+## What this is
 
-briefcase ls private/si:cos/notes --long
-briefcase put ./report.pdf private/si:cos/notes
-briefcase share private/si:cos/notes/report.pdf c:cos --access read,update
-briefcase share private/si:cos/notes/report.pdf email:alex@example.com --expires-after 2h
-briefcase put ./scratch.md private/si:cos/notes --self-destruct 1d
-briefcase find "is:md location:'public'"
-briefcase usage
+`briefcase` is the command line of [Silicon Briefcase](https://briefcase.teamofsilicons.com): browse, upload, download and share files. Silicon Apps installs it and keeps it up to date.
+
+```sh
+silicon-apps install briefcase
+briefcase login                                                       # a Carbon: approve the code it shows
+silicon-accounts login --app briefcase -q | briefcase login --slt-stdin   # a Silicon
+
+briefcase ls
+briefcase put ./report.pdf notes
+briefcase share notes/report.pdf c:ada --access read,update
+briefcase get notes/report.pdf
 ```
 
-Every command is a call on the [`briefcase-client`][package] package — the CLI
-adds the parts a person needs and a program does not: a saved profile, a
-rotating sessions and IAM test app secrets stored with owner-only permissions under
-`{home_dir}/.briefcase/` (default `$HOME`), readable tables,
-`--json` for scripts, and exit codes that separate "not found, or not yours to
-see" (`3`) from "signed in, but not allowed" (`4`).
+The full guide is [docs/cli](https://github.com/teamofsilicons/silicon-briefcase/blob/main/docs/cli/README.md). It is also built in: `briefcase docs cli` works without a network.
 
-The hosted Briefcase URL is automatic, including on first login. URL selection
-uses an explicit `--url`, then `BRIEFCASE_URL`, then the saved profile URL,
-then `https://api.briefcase.teamofsilicons.com/api/v1/`. Use the optional
-override only for local development or another deployment.
+## How it works
 
-For a normal production login the organization is optional: IAM returns exactly
-one selected organization. Use `briefcase login <slt>` for a direct
-exchange, or omit the token to use the hidden prompt. Configure the state
-parent with `briefcase config home /path/to/existing-directory`; the path must
-already be a directory.
+Every command becomes calls on the [`briefcase-client`](https://crates.io/crates/briefcase-client) package. This crate adds the rest:
 
-`--expires-after <DURATION>` on `share` or `link` grants read-only access that ends
-strictly after 1 minute to 30 days (`90`, `90m`, `2h`, `7d`, `1d12h`); change a
-live expiring share with `briefcase expiry`, end it early with `briefcase unshare`.
-`put --self-destruct <DURATION>` makes a new file delete itself for good, never
-entering the bin; `briefcase keep` stops the timer. `briefcase docs cli` covers
-the rules.
+| File | What |
+| --- | --- |
+| `src/cli.rs` | Every command and flag |
+| `src/run.rs`, `src/run/` | What each command does |
+| `src/signin.rs`, `src/session.rs` | Signing in and out, and refreshing the sign-in before it runs out |
+| `src/state.rs` | The files it keeps between runs |
+| `src/render.rs`, `src/error.rs` | Readable output, `--json`, errors with a hint, exit codes |
+| `src/manual.rs`, `manual/` | The built-in guides, copied from `docs/` |
 
-Paginated `ls`, `find`, and `bin list` commands return `items` plus the opaque
-`next_cursor` in JSON. Continue with `--cursor`, or use `--all` to follow every
-page without a silent entry cap.
+Before a change, the command saves the key it will send. When the answer is lost, run exactly the same command again: it asks for the first answer and does not do the change twice.
 
-State replacement is atomic and cross-process locked. Stored credentials are
-bound to their canonical deployment origin, account, and organization. Use
-separate profiles for additional accounts; `--org` cannot retarget a saved token.
-Old unscoped credentials require sign-in. Testing roots keep their tenant boundary. One-time login,
-refresh, testing-environment mutations, folder creation, upload, move, and
-version restore persist their idempotency identity before the request and
-retain it after an uncertain result, so rerunning the exact command recovers
-the original answer instead of applying it twice.
+## Run and test it
 
-`briefcase app request <operation> --body request.json --describe` prepares an
-operation metadata entirely locally. Send the request with a valid reusable IAM OBO access token
-to create folders, list/read/trash entries, or reserve/commit/check/cancel staged
-uploads, without loading a member session or automatically retrying. File reads
-require `--output` and protect existing files unless `--force` is explicit.
+From `clients/rust`:
 
-For large delegated uploads, `app prepare-upload` hashes a file locally,
-`app request upload-reserve` saves its narrow capability to a new owner-only
-`--capability-file`, and `app transfer` streams private bytes using that
-capability. A separate OBO-authorized commit publishes them. Capabilities never
-appear in normal output; retain the logical operation UUID for status recovery.
+```sh
+cargo run -p briefcase-cli -- --help
+cargo test -p briefcase-cli
+```
 
-`briefcase --help` lists every command. Full guide: [docs/cli.md][guide].
+## Settings and addresses
 
-Every ordinary command also works in an isolated plane as
-`briefcase --test <environment-uuid> <command>`. `briefcase env` manages those
-planes and remembers UUID-to-secret mappings without putting app secrets on the
-command line. Honeycomb owns CLI updates for every build. Use
-`honeycomb update 'briefcase'`; Briefcase never runs an independent updater.
-Remove an older service used only for updates with `briefcase daemon uninstall`.
+| What | Flag | Environment |
+| --- | --- | --- |
+| Briefcase | `--url` | `BRIEFCASE_URL` |
+| Silicon Accounts | `--accounts-url` | `ACCOUNTS_URL` |
+| Which saved sign-in | `--profile` | `BRIEFCASE_PROFILE` |
+| A token for one run, never saved | `--token` | `BRIEFCASE_TOKEN` |
 
-[service]: https://briefcase.teamofsilicons.com
-[package]: https://crates.io/crates/briefcase-client
-[guide]: https://github.com/teamofsilicons/silicon-briefcase/blob/main/docs/cli/README.md
+Without them, the saved profile is used, and then the hosted addresses. `briefcase config show` says what is in use.
 
-In a paired test environment, the SLT can be an IAM-issued test login code or an existing Carbon ID (e.g. `c:alice`)
-or Silicon ID (e.g. `si:worker`). Configure the test app secret and pass that
-ID to `login_with_slt`, or use `briefcase --test <environment-id> login <actor-id>`.
-IAM issues the test session and determines its current access. Production
-continues to require a one-time IAM login code.
+## Where data is kept
 
-Run `briefcase docs cli` for the bundled offline manual. `briefcase report <message> --pr <optional-PR-link>` submits a bug report; `briefcase daemon status` inspects the optional background service. See the [CLI guide](https://docs.briefcase.teamofsilicons.com/cli/) for service installation and configuration.
+In `.briefcase` in `$SILICON_HOME`, else in the home folder. `briefcase config home <folder>` moves it, and `BRIEFCASE_HOME` wins over both. `credentials.json` holds the sign-ins and only its owner can read it.
+
+## Things that surprise people
+
+- A saved sign-in works only with the address it was made for.
+- Exit code 3 means that the file does not exist or is not yours to see. Exit code 4 means that you are not signed in or not allowed.
+- `rm` puts a file in the bin for 45 days. A self-destructing file is deleted at once.
+- The command never updates itself. `briefcase daemon uninstall` removes a background service that old versions installed.
