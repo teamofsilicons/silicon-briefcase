@@ -246,7 +246,7 @@ impl ObjectStore for PartStore {
         self.sent.lock().await.push(request.part_number);
         let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_at_once.fetch_max(running, Ordering::SeqCst);
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
         self.running.fetch_sub(1, Ordering::SeqCst);
         if self.failing_part.compare_exchange(
             request.part_number,
