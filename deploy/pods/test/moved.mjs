@@ -20,7 +20,7 @@ const read = (id, query = '', more = {}) => call('GET', `/entries/${id}/content$
 await part('the host of today saves files in the former bucket', async () => {
   // Before Accounts, files went into another folder. Some of them are still there.
   await start('host', 'BRIEFCASE_S3_KEY_PREFIX=organizations');
-  top = await folder('ada', 'Moved');
+  top = await folder('ada', 'Moved', { at: 'host' });
   const at = { at: 'host', fields: under };
   await keep('older.txt', await file('ada', 'older.txt', Buffer.from('from before'), at), Buffer.from('from before'));
   await start('host');

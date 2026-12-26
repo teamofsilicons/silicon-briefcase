@@ -14,3 +14,7 @@ BEGIN
     END LOOP;
 END;
 $$;
+
+REVOKE ALL ON briefcase.identity_link_runs, briefcase.identity_links,
+    briefcase.identity_link_ledger, briefcase.legacy_path_aliases
+    FROM briefcase_accounts_api, briefcase_accounts_worker;

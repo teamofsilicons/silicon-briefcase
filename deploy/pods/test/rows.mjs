@@ -18,7 +18,8 @@ await part('two accounts with files, shares and history', async () => {
   }
   // Every table that names an account, and what is really in it.
   tables = await sql(`SELECT c.relname AS name, c.relrowsecurity AS rules, c.relforcerowsecurity AS forced FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'org_id' WHERE n.nspname = 'briefcase' AND c.relkind = 'r' ORDER BY 1`);
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'org_id' WHERE n.nspname = 'briefcase' AND c.relkind = 'r'
+    AND has_table_privilege('briefcase_accounts_api', c.oid, 'SELECT') ORDER BY 1`);
   for (const table of tables) table.count = Object.fromEntries((await sql(`SELECT org_id, count(*) AS n FROM briefcase.${table.name} GROUP BY 1`)).map((r) => [r.org_id, Number(r.n)]));
   check('every table that names an account has row rules', tables.every((t) => t.rules === 't'), tables.filter((t) => t.rules !== 't').map((t) => t.name));
 });
