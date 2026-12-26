@@ -7,7 +7,7 @@ P="briefcase-pods-$$"; label="briefcase-pods-test=$$"; scratch="$(mktemp -d)"
 POSTGRES=postgres:18-alpine; S3=adobe/s3mock:5.2.3; NODE=node:22-alpine
 # Live, new files go into the folder accounts. The one from before, organizations, still holds saved files.
 KEY_PREFIX=accounts
-export APP_SECRET=test-app-secret-of-no-use WEBHOOK_SECRET=test-webhook-secret-of-no-use
+export APP_SECRET=sa_app_test_of_no_use_0000 WEBHOOK_SECRET=test-webhook-secret-of-no-use
 
 clean() {
   local all; all=$(docker ps -aq --filter "label=$label")

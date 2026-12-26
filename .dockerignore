@@ -6,6 +6,7 @@ deploy/aws/production.env
 **/secrets
 deploy/pods
 deploy/pod.yaml
+tests
 target
 **/target
 **/node_modules

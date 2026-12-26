@@ -83,7 +83,7 @@ createServer(async (request, response) => {
     request.resume();
     response.writeHead(status, { 'content-type': 'application/xml', connection: 'close' }).end(request.method === 'HEAD' ? undefined : refusal(code));
   };
-  const from = (request.headers['x-amz-copy-source'] ?? '').replace(/^\//, '').split('/')[0];
+  const from = decodeURIComponent(request.headers['x-amz-copy-source'] ?? '').replace(/^\//, '').split('/')[0];
   if (key === 'nobody') return refuse(403, 'SignatureDoesNotMatch');
   if (REGIONS[bucket] && region !== REGIONS[bucket]) return refuse(400, 'AuthorizationHeaderMalformed');
   if (!RIGHTS[key]?.includes(bucket) || (from && !RIGHTS[key].includes(from))) return refuse(403, 'AccessDenied');
@@ -99,6 +99,13 @@ createServer(async (request, response) => {
     const version = answer.headers['x-amz-version-id'], here = `${bucket}/${name}@${version ?? ''}`;
     if (answer.statusCode === 200 && op === 'PutObject') {
       if (announced) { sums.set(here, announced); answer.headers[SUM] = announced; } else sums.delete(here);
+    }
+    if (answer.statusCode === 200 && op === 'ListObjectVersions') {
+      // S3 calls this list ListVersionsResult. S3Mock has the wrong name for it, and our client insists on the right one.
+      let text = ''; for await (const part of answer) text += part;
+      const body = Buffer.from(text.replaceAll('ListBucketResult', 'ListVersionsResult'));
+      delete answer.headers['transfer-encoding'];
+      return response.writeHead(200, { ...answer.headers, 'content-length': body.length }).end(body);
     }
     if (answer.statusCode === 200 && op === 'CopyObject') {
       sums.delete(here);

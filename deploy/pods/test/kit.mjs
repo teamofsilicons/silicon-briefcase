@@ -213,7 +213,10 @@ export async function checkFiles(user = 'worker') {
   return said;
 }
 export const ready = (name, seconds = 40) => until(`${name} is not ready`, seconds, async () => (await fetch(`http://127.0.0.1:${PORTS[name]}/readyz`)).ok);
-export async function start(name, ...settings) { await host('start', name, ...settings); await ready(name); }
+export async function start(name, ...settings) {
+  await host('start', name, ...settings);
+  await ready(name).catch(async () => { throw new Error(`${name} did not start. It said: ${(await host('logs', name, '6')).slice(-900)}`); });
+}
 
 // ------------------------------------------------------------------ made-up files
 
