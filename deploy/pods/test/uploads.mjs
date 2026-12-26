@@ -9,7 +9,11 @@ await start('api1'); await start('worker1');
 const top = await folder('ada', 'Broken');
 const fields = { parent_id: top.id };
 const usage = async () => (await call('GET', '/usage', { as: 'ada' })).json.storage.used_bytes;
-const names = async () => (await call('GET', `/entries?parent_id=${top.id}&limit=200`, { as: 'ada' })).json.items.map((e) => e.name);
+const names = async () => {
+  const answer = await call('GET', `/entries?parent_id=${top.id}&limit=200`, { as: 'ada' });
+  if (!answer.json?.items) throw new Error(`could not list upload entries: ${describe(answer)}`);
+  return answer.json.items.map((e) => e.name);
+};
 
 /** The body of an upload as a browser writes it. */
 function body(name, bytes) {

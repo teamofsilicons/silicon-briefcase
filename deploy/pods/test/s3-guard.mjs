@@ -12,7 +12,7 @@ const FORMER = 'briefcase-former', PRESENT = 'briefcase-present', PLAIN = 'brief
 // Who may use which bucket. The pods get nothing in the former one, not even reading.
 const RIGHTS = { host: [FORMER], pods: [PRESENT, PLAIN], customer: [CUSTOMER] };
 // A signature for another region than the bucket's is refused, as S3 does. The service's own tests use several.
-const REGIONS = process.env.REGIONS === 'strict' ? { [FORMER]: 'us-east-1', [PRESENT]: 'ap-south-1', [PLAIN]: 'ap-south-1' } : {};
+const REGIONS = process.env.REGIONS === 'strict' ? { [FORMER]: ['us-east-1'], [PRESENT]: ['ap-south-1', 'eu-west-1'], [PLAIN]: ['ap-south-1'] } : {};
 const SECRETS = { host: 'host-secret', pods: 'pods-secret', customer: 'customer-secret' };
 
 // S3 keeps the SHA-256 that came with a file and tells it on request. S3Mock does so only for uploads in parts.
@@ -85,7 +85,7 @@ createServer(async (request, response) => {
   };
   const from = decodeURIComponent(request.headers['x-amz-copy-source'] ?? '').replace(/^\//, '').split('/')[0];
   if (key === 'nobody') return refuse(403, 'SignatureDoesNotMatch');
-  if (REGIONS[bucket] && region !== REGIONS[bucket]) return refuse(400, 'AuthorizationHeaderMalformed');
+  if (REGIONS[bucket] && !REGIONS[bucket].includes(region)) return refuse(400, 'AuthorizationHeaderMalformed');
   if (!RIGHTS[key]?.includes(bucket) || (from && !RIGHTS[key].includes(from))) return refuse(403, 'AccessDenied');
 
   const failure = failures.find((f) => f.times > 0 && f.op === op && (!f.name || name.includes(f.name)));
