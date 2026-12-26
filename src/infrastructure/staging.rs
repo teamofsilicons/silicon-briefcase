@@ -125,7 +125,7 @@ impl UploadStaging {
             })
             .min(MULTIPART_MIN_PART_BYTES);
         let room = self.wait_for_room(first).await?;
-        Ok(StagingWriter {
+        let writer = StagingWriter {
             staging: self.clone(),
             maximum,
             size: 0,
@@ -134,7 +134,14 @@ impl UploadStaging {
             object: None,
             sending: JoinSet::new(),
             sent: Vec::new(),
-        })
+        };
+        if self.0.room.available_permits() < permits(MULTIPART_MIN_PART_BYTES) {
+            tracing::error!(
+                available = self.0.room.available_permits(),
+                "temporary staging room is low after a body began"
+            );
+        }
+        Ok(writer)
     }
 
     async fn wait_for_room(&self, bytes: u64) -> Result<OwnedSemaphorePermit, StagingError> {
@@ -319,6 +326,12 @@ impl StagingWriter {
             self.reap().await?;
         };
         self.scratch = Some(self.staging.scratch(capacity, room).await?);
+        if self.staging.0.room.available_permits() < permits(MULTIPART_MIN_PART_BYTES) {
+            tracing::error!(
+                available = self.staging.0.room.available_permits(),
+                "temporary staging room is low after a part began"
+            );
+        }
         Ok(())
     }
 
