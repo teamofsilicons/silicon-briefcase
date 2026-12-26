@@ -20,12 +20,12 @@ Everything that puts Briefcase on a server. One ARM64 host runs the backend, its
 
 ## How a release goes
 
-1. The workflow `service-images` builds one file with the three programs, the website, Node and the install script.
+1. After every merge to `main`, the workflow `service-images` builds one file with the three programs, the website, Node and the install script.
 2. A person copies it to the host and runs `install-native.sh` with the file's checksum and commit.
 3. The script checks the file and runs the migrations while the running version still serves.
 4. It switches the backend and the worker, then the website, and waits until each answers. If one does not, the version before it comes back.
 
-Nothing here runs by itself after a merge.
+GitHub only builds. Nothing is installed until a person does it.
 
 ## Test it
 
