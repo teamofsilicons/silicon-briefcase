@@ -79,6 +79,7 @@ jobs:
           status=0
           cargo test --locked --no-fail-fast --all-targets --all-features -- --test-threads=1 --show-output > tests.log 2>&1 || status=$?
           grep -E '^(test |test result|error|warning|failures|---- |thread |  (left|right):|     Running)|panicked|assert|^ +--> ' tests.log | grep -v ' \.\.\. ok$' || true
+          if [ "$status" != 0 ]; then cat guard.log 2>/dev/null || true; curl -fsS http://127.0.0.1:9000/__calls 2>/dev/null || true; fi
           if grep '^skipping' tests.log; then status=1; fi
           [ "$status" = 0 ] || grep -E -A2 '^(error|skipping)|panicked at|^Error:|^  (left|right):|^ +--> ' tests.log | grep -v '^--$' \
             | perl -0777 -ne 's/%/%25/g; for my $i (0..1) { my $p = substr($_, $i * 1400, 1400); $p =~ s/\n/%0A/g; print "::error::$p\n" if length $p }'

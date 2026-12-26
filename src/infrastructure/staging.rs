@@ -300,8 +300,17 @@ impl StagingWriter {
     /// Waits for one part on its way to storage.
     async fn reap(&mut self) -> Result<(), StagingError> {
         match self.sending.join_next().await {
-            Some(Ok(part)) => self.sent.push(part?),
-            Some(Err(_)) => return Err(StagingError::Storage(ObjectStoreError::Unavailable)),
+            Some(Ok(Ok(part))) => self.sent.push(part),
+            Some(Ok(Err(error))) => {
+                self.sending.abort_all();
+                while self.sending.join_next().await.is_some() {}
+                return Err(error);
+            }
+            Some(Err(_)) => {
+                self.sending.abort_all();
+                while self.sending.join_next().await.is_some() {}
+                return Err(StagingError::Storage(ObjectStoreError::Unavailable));
+            }
             None => {}
         }
         Ok(())
