@@ -7,7 +7,7 @@ P="briefcase-pods-$$"; label="briefcase-pods-test=$$"; scratch="$(mktemp -d)"
 POSTGRES=postgres:18-alpine; S3=adobe/s3mock:5.2.3; NODE=node:22-alpine
 # Live, new files go into the folder accounts. The one from before, organizations, still holds saved files.
 KEY_PREFIX=accounts
-export APP_SECRET=sa_app_test_of_no_use_0000 WEBHOOK_SECRET=test-webhook-secret-of-no-use
+export APP_SECRET=sa_app_test_of_no_use_0000 WEBHOOK_SECRET=whsec_test_webhook_secret_of_no_use
 
 clean() {
   local all; all=$(docker ps -aq --filter "label=$label")
@@ -38,6 +38,7 @@ setup() {
     "$NODE" sh -c 'until [ -f /test/ready ]; do sleep 0.1; done; node /test/s3-guard.mjs & exec node /test/neighbours.mjs' >/dev/null || stop_here "no $NODE"
   docker cp -q "$here/test/." "$P:/test" && docker cp -q "$scratch/rds.pem" "$P:/certificates/" && docker cp -q "$scratch/pod-identity" "$P:/certificates/" || stop_here "files could not be copied"
   inside touch /test/ready
+  wait_for "the storage guard" inside wget -qO- http://127.0.0.1:9000/__calls
   # the database, made like the real one: the owner of the tables is no superuser, everybody comes in over TLS
   docker create --name "$P-db" --label "$label" --network "container:$P" -e POSTGRES_PASSWORD=unused "$POSTGRES" >/dev/null || stop_here "no $POSTGRES"
   cat > "$scratch/first.sh" <<'IN'
