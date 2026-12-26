@@ -7,6 +7,9 @@ import { deflateSync, crc32 } from 'node:zlib';
 
 export { sleep, randomUUID, randomBytes };
 export const FORMER = 'briefcase-former', PRESENT = 'briefcase-present', PLAIN = 'briefcase-plain', CUSTOMER = 'customer-files';   // PLAIN keeps no versions
+/** The folder for new files, and the one inside it where large uploads wait until they are complete. */
+export const FOLDER = process.env.BRIEFCASE_S3_KEY_PREFIX, WAITING = `${FOLDER}/staging/`;
+if (!FOLDER) throw new Error('BRIEFCASE_S3_KEY_PREFIX is not set');
 export const NEIGHBOURS = 'http://127.0.0.1:9589';
 export const GUARD = 'http://127.0.0.1:9000';
 const STORAGE = 'http://127.0.0.1:9090';

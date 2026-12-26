@@ -1,7 +1,7 @@
 // The move to a bucket of our own in another region. The host of today saves files in the former bucket. All of them
 // are copied into the present one under the same names. Then the pods run with BRIEFCASE_S3_FORMER_BUCKET: everything
 // must work, no saved row may change, and the former bucket must not be asked for anything.
-import { FORMER, PRESENT, PLAIN, call, calls, check, checkFiles, describe, direct, end, file, folder, form, host, objects, one, part, people, picture, proof, randomBytes, randomUUID, s3, sha, sleep, sql, start, until, upload, versions } from './kit.mjs';
+import { FOLDER, FORMER, PRESENT, PLAIN, call, calls, check, checkFiles, describe, direct, end, file, folder, form, host, objects, one, part, people, picture, proof, randomBytes, randomUUID, s3, sha, sleep, sql, start, until, upload, versions } from './kit.mjs';
 
 const MB = 1 << 20;
 const big = randomBytes(20 * MB), huge = randomBytes(8 * MB + 5);
@@ -18,9 +18,12 @@ const keep = async (name, entry, bytes) => { saved[name] = { id: entry.id, bytes
 const read = (id, query = '', more = {}) => call('GET', `/entries/${id}/content${query}`, { as: 'ada', ...more });
 
 await part('the host of today saves files in the former bucket', async () => {
-  await start('host');
+  // Before Accounts, files went into another folder. Some of them are still there.
+  await start('host', 'BRIEFCASE_S3_KEY_PREFIX=organizations');
   top = await folder('ada', 'Moved');
   const at = { at: 'host', fields: under };
+  await keep('older.txt', await file('ada', 'older.txt', Buffer.from('from before'), at), Buffer.from('from before'));
+  await start('host');
   await keep('notes.txt', await file('ada', 'notes.txt', Buffer.from('first'), at), Buffer.from('second'));
   await again('notes.txt', Buffer.from('second'), { at: 'host' });
   saved['notes.txt'].objects = await objects(saved['notes.txt'].id);
@@ -55,6 +58,8 @@ await part('the host of today saves files in the former bucket', async () => {
   const opened = await call('POST', `/obo/uploads/${delegated.upload_id}/parts`, { at: 'host', json: { part_sha256: delegated.parts }, headers: { 'x-briefcase-upload-capability': delegated.capability } });
   check('and begun', opened.status === 202, describe(opened));
   check('everything is in the former bucket', Object.values(saved).every((f) => f.objects.every((o) => o.bucket_name === FORMER)) && saved['notes.txt'].objects.length === 2 && saved['restored.txt'].objects.length === 3);
+  const folders = Object.entries(saved).map(([name, f]) => [name, f.objects.map((o) => o.name.split('/')[0])]);
+  check('one is in the folder from before, the others in the present one', FOLDER !== 'organizations' && folders.every(([name, all]) => all.every((f) => f === (name === 'older.txt' ? 'organizations' : FOLDER))), folders);
   await host('term', 'host');
   check('the host stops', (await host('wait', 'host')).startsWith('0 '));
 });
@@ -104,7 +109,7 @@ await part('the check of all files sees what is right and what is not', async ()
     if (expected.includes('left over')) await s3('DELETE', PRESENT, name); else check('it is put back', (await s3('PUT', PRESENT, name, '', {}, before)).ok);
   };
   const other = (bytes) => { const changed = Buffer.from(bytes); changed[changed.length >> 1] ^= 1; return changed; };
-  for (const name of ['picture.png', 'big.bin', 'restored.txt']) {
+  for (const name of ['picture.png', 'big.bin', 'restored.txt', 'older.txt']) {
     const key = saved[name].objects.at(-1).name;
     await broken(`${name} is deleted`, 'files in the database, missing', key, () => s3('DELETE', PRESENT, key));
     await broken(`${name} has other bytes`, 'files in the database, different content', key, (bytes) => s3('PUT', PRESENT, key, '', {}, other(bytes)));
@@ -149,6 +154,13 @@ await part('old versions are listed and restored', async () => {
   const back = await call('POST', `/entries/${id}/versions/${list.json.items.at(-1).id}/restore`, { as: 'ada' });
   check('the first one is restored', back.status === 200, describe(back));
   check('and read', (await read(id)).bytes.toString() === 'first');
+  // one in the folder from before: its new version goes into the present folder, the first one is still read
+  const { id: before } = saved['older.txt'];
+  await again('older.txt', Buffer.from('newer'));
+  const first = (await call('GET', `/entries/${before}/versions`, { as: 'ada' })).json.items.at(-1);
+  const revived = await call('POST', `/entries/${before}/versions/${first.id}/restore`, { as: 'ada' });
+  check('one from the folder from before is restored', revived.status === 200 && (await read(before)).bytes.toString() === 'from before', describe(revived));
+  check('new versions go into the present folder', JSON.stringify((await objects(before)).map((o) => o.name.split('/')[0])) === JSON.stringify([FOLDER, FOLDER, 'organizations']), await objects(before));
   // a large one, whose copy was made in parts of another size
   const { id: large } = saved['big.bin'];
   await direct('ada', 'big.bin', huge, { fields: under });
@@ -196,7 +208,7 @@ await part('deleted for good means every version is gone, and only of that name'
   const twin = saved['twin.txt'].objects[0].name;
   await s3('PUT', PRESENT, twin, '', {}, 'twin once more');
   check('the bucket keeps versions', await left(PRESENT, twin) >= 2, await versions(PRESENT, twin));
-  for (const name of ['twin.txt', 'fresh.txt', 'song.mp3', 'big.bin', 'soon.txt', 'relayed.bin']) {
+  for (const name of ['twin.txt', 'fresh.txt', 'song.mp3', 'big.bin', 'soon.txt', 'relayed.bin', 'older.txt']) {
     const names = (await objects(saved[name].id)).map((o) => o.name);
     check(`${name} is there before`, names.length > 0 && (await Promise.all(names.map((n) => left(PRESENT, n)))).every((n) => n > 0));
     await gone(saved[name].id, name !== 'soon.txt');
@@ -230,4 +242,4 @@ await part('a bucket that keeps no versions works the same', async () => {
   check('it is gone', (await s3('HEAD', PLAIN, name)).status === 404);
 });
 await sleep(0); void people; void form;
-end(150);
+end(170);

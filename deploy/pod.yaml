@@ -49,6 +49,10 @@ env:
   BRIEFCASE_PROOF_FIRST_PARTY_ISSUERS: Our own apps among them
   BRIEFCASE_RENDER_FUNCTION: The function that makes previews, for the worker
   BRIEFCASE_LOG_FILTER: How much is logged, such as silicon_briefcase=info
+  BRIEFCASE_DATABASE_MAX_CONNECTIONS: Connections of one copy to the database. 5 is the default and enough; the worker needs 2 at least
+  BRIEFCASE_GEMINI_EMBEDDING_MODEL: The model that search by meaning uses. It must be the one the saved files were read with, gemini-embedding-2
+  BRIEFCASE_GEMINI_EMBEDDING_DIMENSIONS: How many numbers it gives for a file, 768. Must not change either
+  BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS: How long to wait for it, 30
 secrets:
   - BRIEFCASE_DATABASE_URL         # the user briefcase_api, with sslmode=verify-full
   - BRIEFCASE_APP_SECRET           # Briefcase's own secret at Accounts
@@ -65,6 +69,10 @@ optional:                          # the server starts without them
   - BRIEFCASE_FILES_URL            # without it files are read straight from the bucket
   - BRIEFCASE_RENDER_FUNCTION      # without it there are no made previews
   - BRIEFCASE_LOG_FILTER
+  - BRIEFCASE_DATABASE_MAX_CONNECTIONS
+  - BRIEFCASE_GEMINI_EMBEDDING_MODEL
+  - BRIEFCASE_GEMINI_EMBEDDING_DIMENSIONS
+  - BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS
   - BRIEFCASE_GEMINI_API_KEY       # without it search goes by words, not by meaning
 calls: [accounts, organizations, contacts]
 size: { cpu: 100m, memory: 128Mi, memory_limit: 512Mi, tmp: 300Mi }   # BRIEFCASE_TEMPORARY_MAX_MIB is 256

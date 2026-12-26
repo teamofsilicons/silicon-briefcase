@@ -2,7 +2,7 @@
 // is left lying around, and sending the same again under the same key works. Then six large ones at once.
 import { connect } from 'node:net';
 import { Readable } from 'node:stream';
-import { PORTS, PRESENT, call, check, describe, direct, end, failNext, folder, form, host, one, part, people, randomBytes, randomUUID, ready, s3, sha, sleep, sql, start, token, until, upload, versions } from './kit.mjs';
+import { PORTS, PRESENT, WAITING, call, check, describe, direct, end, failNext, folder, form, host, one, part, people, randomBytes, randomUUID, ready, s3, sha, sleep, sql, start, token, until, upload, versions } from './kit.mjs';
 
 const MB = 1 << 20;
 await start('api1'); await start('worker1');
@@ -30,6 +30,11 @@ async function begin(name, bytes, { key, length = true, announce = 0 } = {}) {
   return { socket, send, wrap, answer: () => answer, closed: () => closed };
 }
 const sessions = async () => [...(await (await s3('GET', PRESENT, '', 'uploads')).text()).matchAll(/<Key>(.*?)<\/Key>/g)].map((m) => m[1]);
+// What waits in the bucket: uploads in parts that are open, whole bodies, and the rows that say so.
+const open = async () => (await sessions()).filter((name) => name.startsWith(WAITING));
+const bodies = async () => (await versions(PRESENT, WAITING)).filter(([, , marker]) => !marker);
+const already = new Set(await sessions());        // direct uploads that an earlier test left open on purpose
+const written = async () => Number(await one('SELECT count(*) FROM briefcase.staged_uploads'));
 
 /** Nothing of a broken upload is seen, counted or left; then the same upload under the same key works, once. */
 async function nothingAndAgain(what, name, bytes, key, used, { locked = false } = {}) {
@@ -52,6 +57,25 @@ async function nothingAndAgain(what, name, bytes, key, used, { locked = false } 
 const small = randomBytes(5 * MB), large = randomBytes(21 * MB + 9);
 const both = async (what, work, more) => { for (const [size, bytes] of [['small', small], ['large', large]]) { const name = `${what} ${size}.bin`, key = randomUUID(), used = await usage(); await work(name, bytes, key); await nothingAndAgain(`${what}, ${size}`, name, bytes, key, used, more); } };
 const pieces = async (it, bytes, upTo) => { for (let at = 0; at < upTo; at += MB) await it.send(bytes.subarray(at, Math.min(at + MB, upTo))); };
+
+await part('a large upload waits in the bucket and is taken away afterwards', async () => {
+  const it = await begin('waits.bin', large.length, { key: randomUUID() });
+  await pieces(it, large, 17 * MB);
+  check('its parts are in our folder while it arrives', await until('an open upload', 20, async () => (await open()).length === 1), await sessions());
+  check('and written down', await written() === 1);
+  await it.send(large.subarray(17 * MB)); await it.send(it.wrap.tail);
+  await until('an answer', 30, () => it.answer().includes('\r\n\r\n'));
+  check('it is saved', /^HTTP\/1.1 201/.test(it.answer()), it.answer().slice(0, 300));
+  it.socket.destroy();
+  await until('nothing waits', 20, async () => await written() === 0 && (await bodies()).length === 0 && (await open()).length === 0).catch(() => undefined);
+  check('nothing waits afterwards', await written() === 0 && (await bodies()).length === 0 && (await open()).length === 0, [await written(), await bodies(), await open()]);
+  // And if the storage does not delete it at that moment, the worker does it later.
+  for (const op of ['DeleteObject', 'DeleteObjectVersion']) await failNext({ op, name: WAITING, times: 1000 });
+  const sent = await upload('ada', 'stays.bin', large, { fields });
+  await sleep(1500); await failNext({});
+  check('the file is saved all the same', sent.status === 201, describe(sent));
+  check('its waiting body is still there', (await bodies()).length === 1 && await written() === 1, [await bodies(), await written()]);
+});
 
 await part('the sender disappears in the middle', async () => {
   await both('cut, size announced', async (name, bytes, key) => { const it = await begin(name, bytes.length, { key }); await pieces(it, bytes, bytes.length * 0.7 | 0); await sleep(300); it.socket.destroy(); await sleep(500); });
@@ -140,15 +164,15 @@ await part('the program is killed in the middle of an upload', async () => {
 
 await part('nothing is left lying around', async () => {
   // Whatever a copy left behind is deleted by the worker once nobody can still be using it. Here that time has passed.
+  const before = [await written(), (await bodies()).length, (await open()).length];
+  check('there is something to take away: rows, a whole body and an upload in parts', before.every((n) => n > 0), before);
   await sql("UPDATE briefcase.staged_uploads SET cleanup_after = clock_timestamp()");
-  const rows = () => one('SELECT count(*) FROM briefcase.staged_uploads');
-  await until('no waiting body is left', 90, async () => await rows() === '0').catch(() => undefined);
-  check('no waiting body is written down', await rows() === '0', await sql('SELECT * FROM briefcase.staged_uploads LIMIT 3'));
-  const held = await versions(PRESENT, 'organizations/staging');
-  check('none is in the bucket', held.length === 0, held.slice(0, 4));
+  await until('no waiting body is left', 90, async () => await written() === 0).catch(() => undefined);
+  check('no waiting body is written down', await written() === 0, await sql('SELECT * FROM briefcase.staged_uploads LIMIT 3'));
+  check('none is in the bucket', (await versions(PRESENT, WAITING)).length === 0, (await versions(PRESENT, WAITING)).slice(0, 4));
   await sleep(1000);
-  const open = await sessions();
-  check('no upload in parts is open in the bucket', open.length === 0, open);
+  const others = (await sessions()).filter((name) => !already.has(name));
+  check('no upload in parts is open in the bucket, of files neither', others.length === 0, others);
 });
 
 await part('six files of 300 MB at once', async () => {
@@ -189,4 +213,4 @@ await part('more slow uploads than there is room for', async () => {
   check('and afterwards it works', (await upload('ada', 'late.txt', Buffer.from('late'), { fields })).status === 201);
 });
 void people; void form; void ready;
-end(130);
+end(150);
