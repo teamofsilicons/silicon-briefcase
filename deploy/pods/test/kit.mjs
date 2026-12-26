@@ -61,6 +61,8 @@ export async function token(who) {
   if (!tokens.has(who)) tokens.set(who, post(`${NEIGHBOURS}/test/token`, { who }).then((r) => r.token));
   return tokens.get(who);
 }
+/** The next request of this person comes with a new sign-in. */
+export const signInAgain = (who) => tokens.delete(who);
 /** What another app sends for a person. */
 export const proof = (who, scopes, app = 'waveform', receiver) => post(`${NEIGHBOURS}/test/proof`, { who, app, scopes, receiver }).then((r) => r.proof);
 
@@ -99,13 +101,32 @@ export async function file(who, name, bytes, more) {
   if (made.status !== 201) throw new Error(`no file ${name}: ${describe(made)}`);
   return made.json;
 }
-/** Sends a file straight to the storage, part by part. `only` sends just some parts and returns the last answer. */
+/** The body of an upload as a browser writes it. */
+export function browserBody(parent, name, bytes) {
+  const line = 'pods-test-line';
+  const head = Buffer.from(`--${line}\r\ncontent-disposition: form-data; name="parent_id"\r\n\r\n${parent}\r\n--${line}\r\ncontent-disposition: form-data; name="file"; filename="${name}"\r\ncontent-type: application/octet-stream\r\n\r\n`);
+  const tail = Buffer.from(`\r\n--${line}--\r\n`);
+  return { type: `multipart/form-data; boundary=${line}`, head, tail, size: head.length + bytes + tail.length };
+}
+/** Opens an upload of Ada by hand, so that the test decides what is sent and when it stops. `length` false: not announced. */
+export async function beginUpload(parent, name, bytes, { key, length = true, announce = 0, at = 'api1' } = {}) {
+  const wrap = browserBody(parent, name, bytes), socket = connect(PORTS[at], '127.0.0.1');
+  let answer = '', closed = false;
+  socket.on('data', (data) => { answer += data; }); socket.on('close', () => { closed = true; }); socket.on('error', () => {});
+  await new Promise((done, fail) => { socket.once('connect', done); socket.once('error', fail); });
+  socket.write(`POST /api/v1/uploads HTTP/1.1\r\nhost: 127.0.0.1\r\nauthorization: Bearer ${await token('ada')}\r\nidempotency-key: ${key}\r\ncontent-type: ${wrap.type}\r\n${length ? `content-length: ${wrap.size + announce}` : 'transfer-encoding: chunked'}\r\n\r\n`);
+  const send = (data) => new Promise((done) => { if (closed || socket.destroyed) return done(); socket.write(length ? data : Buffer.concat([Buffer.from(`${data.length.toString(16)}\r\n`), data, Buffer.from('\r\n')]), () => done()); setTimeout(done, 20_000).unref(); });
+  await send(wrap.head);
+  return { socket, send, wrap, answer: () => answer, closed: () => closed };
+}
+/** Sends a file straight to the storage, part by part. `only` sends just some parts and returns the last answer.
+ * `at` may be a function that names a copy for every round. */
 export async function direct(who, name, bytes, { key = randomUUID(), only, at, fields = {} } = {}) {
   const size = 8 << 20;
   const parts = Array.from({ length: Math.ceil(bytes.length / size) }, (_, i) => bytes.subarray(i * size, (i + 1) * size));
   const json = { name, size: bytes.length, sha256: sha(bytes), part_sha256: parts.map(sha), content_type: 'application/octet-stream', ...fields };
   for (let round = 0; ; round += 1) {
-    const answer = await call('POST', '/uploads/direct', { as: who, json, key, at });
+    const answer = await call('POST', '/uploads/direct', { as: who, json, key, at: typeof at === 'function' ? at(round) : at });
     if (answer.status !== 202 || round > 4) return answer;
     for (const link of answer.json.parts) {
       if (only && !only.includes(link.part_number)) continue;
@@ -183,6 +204,9 @@ export async function versions(bucket, beginning = '') {
 }
 export const calls = () => fetch(`${GUARD}/__calls`).then((r) => r.json());
 export const failNext = (wish) => post(`${GUARD}/__fail`, wish);
+/** Every email and every paid search call that reached the stand-ins; and how long each email takes there from now on. */
+export const outside = () => fetch(`${NEIGHBOURS}/test/outside`).then((r) => r.json());
+export const emailsTake = (milliseconds) => post(`${NEIGHBOURS}/test/outside`, { milliseconds });
 /** Where a file's bytes are: [{name, version, bucket, versionId}], newest first. */
 export async function objects(entry) {
   return (await sql(`SELECT object_key, bucket_name, storage_prefix, version_id, object_version_id FROM briefcase.entry_versions

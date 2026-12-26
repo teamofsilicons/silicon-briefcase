@@ -5,7 +5,13 @@
 //   POST /test/proof {who, app, scopes, receiver}  a proof another app would send
 //   POST /test/sign-out {who}                     its tokens stop being active
 //   GET  /test/calls                              how often each address was asked
+//   GET  /test/outside                            every email and every paid search call; POST {milliseconds}: emails take this long
+//
+// It also answers as Postmark and Gemini, the two services that send emails and cost money. lib.sh leads their names here.
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { deflateSync, crc32 } from 'node:zlib';
 
@@ -16,7 +22,7 @@ const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test', use: 'sig', a
 
 export const people = {
   ada: { uuid: '00000000-0000-4000-8000-00000000ada0', id: 'c:ada', kind: 'carbon', name: 'Ada' },
-  ben: { uuid: '00000000-0000-4000-8000-00000000be00', id: 'c:ben', kind: 'carbon', name: 'Ben' },
+  ben: { uuid: '00000000-0000-4000-8000-00000000be00', id: 'c:ben', kind: 'carbon', name: 'Ben', email: 'ben@people.example' },
   eve: { uuid: '00000000-0000-4000-8000-00000000e0e0', id: 'c:eve', kind: 'carbon', name: 'Eve' },
   scout: { uuid: '00000000-0000-4000-8000-00000000500f', id: 'si:scout', kind: 'silicon', name: 'Scout', custodian: 'ada' },
 };
@@ -44,6 +50,9 @@ const signedOut = new Set();
 const proofs = new Map();
 const contacts = new Map(everybody.map((p) => [p.uuid, new Map()]));
 const calls = {};
+// What left our house: one line for every email and for every paid search call, with the key that tells who sent it.
+const emails = [], searches = [];
+let emailsTake = 0;
 
 // One white dot, the smallest picture that is a real PNG.
 function png() {
@@ -72,6 +81,10 @@ async function answer(request, body) {
 
   if (path === '/test/token') return [200, { token: token(people[json().who]) }];
   if (path === '/test/calls') return [200, calls];
+  if (path === '/test/outside') {
+    if (request.method === 'POST') emailsTake = json().milliseconds;
+    return [200, { emails, searches }];
+  }
   if (path === '/test/sign-out') { signedOut.add(people[json().who].uuid); return [200, {}]; }
   if (path === '/test/proof') {
     const wish = json();
@@ -106,7 +119,7 @@ async function answer(request, body) {
   }
   if (path === '/v1/userinfo') {
     const person = personOf(credential ?? '');
-    return person ? [200, { ...summary(person), membership_id: `briefcase:${person.uuid}`, version: 1, sub: person.uuid }]
+    return person ? [200, { ...summary(person), membership_id: `briefcase:${person.uuid}`, version: 1, sub: person.uuid, ...(person.email && { email: person.email, email_verified: true }) }]
       : [401, { error: { code: 'invalid_token', message: 'Unknown token.' } }];
   }
   if (path.startsWith('/v1/accounts/')) {
@@ -184,3 +197,23 @@ createServer(async (request, response) => {
   const bytes = Buffer.isBuffer(value) ? value : Buffer.from(typeof value === 'string' ? value : JSON.stringify(value));
   response.writeHead(status, { 'content-type': Buffer.isBuffer(value) ? 'image/png' : typeof value === 'string' ? 'text/xml' : 'application/json', 'content-length': bytes.length }).end(bytes);
 }).listen(PORT, '127.0.0.1');
+
+if (existsSync('/test/outside.key')) {
+  createSecureServer({ key: readFileSync('/test/outside.key'), cert: readFileSync('/test/outside.crt') }, async (request, response) => {
+    const parts = [];
+    for await (const part of request) parts.push(part);
+    const body = JSON.parse(Buffer.concat(parts).toString() || '{}');
+    let value;
+    if (request.headers.host.startsWith('api.postmarkapp.com')) {
+      const email = { id: body.Metadata?.invitation_id, to: body.To, by: request.headers['x-postmark-server-token'], at: Date.now(), answered: false };
+      emails.push(email);
+      response.on('finish', () => { email.answered = true; });
+      await sleep(emailsTake);
+      value = { ErrorCode: 0 };
+    } else {
+      searches.push({ by: request.headers['x-goog-api-key'], text: body.content.parts[0].text });
+      value = { embedding: { values: Array.from({ length: body.output_dimensionality }, (_, i) => (i % 7 + 1) / 10) } };
+    }
+    if (!request.socket.destroyed) response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+  }).listen(443, '127.0.0.1');
+}

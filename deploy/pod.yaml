@@ -50,7 +50,7 @@ env:
   BRIEFCASE_PROOF_FIRST_PARTY_ISSUERS: Our own apps among them
   BRIEFCASE_RENDER_FUNCTION: The function that makes previews, for the worker
   BRIEFCASE_LOG_FILTER: How much is logged, such as silicon_briefcase=info
-  BRIEFCASE_DATABASE_MAX_CONNECTIONS: Connections of one copy to the database. 5 is the default and enough; the worker needs 2 at least
+  BRIEFCASE_DATABASE_MAX_CONNECTIONS: Connections of one copy to the database. 5 is the default and enough; the worker needs 2 at least. All 9 copies together use 45 at most
   BRIEFCASE_GEMINI_EMBEDDING_MODEL: The model that search by meaning uses. It must be the one the saved files were read with, gemini-embedding-2
   BRIEFCASE_GEMINI_EMBEDDING_DIMENSIONS: How many numbers it gives for a file, 768. Must not change either
   BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS: How long to wait for it, 30
@@ -77,8 +77,7 @@ optional:                          # the server starts without them
   - BRIEFCASE_GEMINI_API_KEY       # without it search goes by words, not by meaning
 calls: [accounts, organizations, contacts]
 size: { cpu: 100m, memory: 128Mi, memory_limit: 512Mi, tmp: 300Mi }   # BRIEFCASE_TEMPORARY_MAX_MIB is 256
-scale: { min: 1, max: 1, cpu_percent: 70 }
-update: stop_first                 # the old copy ends before the new one starts, until the test with two copies passes
+scale: { min: 1, max: 6, cpu_percent: 70 }   # copies share everything through the database and the bucket (deploy/pods/test/two-copies.mjs)
 max_request_mb: 5120               # a whole file in one request; clients send files above 100 MB in parts
 max_request_seconds: 900           # BRIEFCASE_UPLOAD_TIMEOUT_SECONDS; everything but uploads and restores is done in 15
 stop_seconds: 30                   # done after 24
@@ -89,7 +88,7 @@ workers:
   - name: worker
     command: ["/briefcase-worker"]
     size: { cpu: 50m, memory: 128Mi, memory_limit: 512Mi }
-    scale: { min: 1, max: 1, cpu_percent: 70 }
+    scale: { min: 1, max: 3, cpu_percent: 70 }   # emails go out from all of them; everything else one at a time does
     health: true
     secrets:
       BRIEFCASE_WORKER_DATABASE_URL: BRIEFCASE_WORKER_DATABASE_URL       # the user briefcase_accounts_worker

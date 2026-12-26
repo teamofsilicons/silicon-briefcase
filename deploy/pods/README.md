@@ -29,6 +29,7 @@ This needs Docker and `openssl` and nothing else. It starts Postgres 18, a stora
 | `api` | Every call, as it is meant, without a sign-in, with somebody else's and with wrong input. Files of all sizes. Everything is still there after a restart |
 | `rows` | One account sees and changes nothing of another one, asked directly in the database |
 | `uploads` | Uploads that break in every way, a program killed in the middle of one, and six files of 300 MB at once |
+| `two-copies` | Two copies and two workers side by side behave like one, also when one of them stops or dies. [two-copies.sh](two-copies.sh) runs only this one |
 
 ## Good to know
 
@@ -39,6 +40,13 @@ This needs Docker and `openssl` and nothing else. It starts Postgres 18, a stora
 - **`BRIEFCASE_S3_FORMER_BUCKET`** translates the name and the region of saved rows. It never applies to a bucket that belongs to an account.
 - **The database users may have other names**, such as `briefcase_accounts_api`. The programs take the user from the address, and a migration gives rights to a user only if it exists.
 
-## One copy, for now
+## Several copies
 
-`pod.yaml` says one copy and `update: stop_first`. Nothing we know of stands against two. What is missing is the proof, [two-copies.sh](two-copies.sh).
+`pod.yaml` allows up to six copies of the API and three workers. No copy keeps anything the others need: the only things in memory are Accounts' public keys, connections and the bodies of uploads that are arriving. [two-copies.mjs](test/two-copies.mjs) proves it with two of each.
+
+- **What one copy saves or forbids counts at the others with the next request.** Rights, links and sign-ins are never kept in memory.
+- **The parts of an upload may be handled by different copies.** If one of them dies, another goes on where it was.
+- **Changes at the same moment are put in order by the database.** Sixteen new versions of one file at once are sixteen versions.
+- **All workers send emails, each email once.** The rest of their work, such as previews, search and deleting for good, is done by one worker at a time. If it dies, another takes over within a minute.
+- **The one exception:** if a worker is killed while Postmark is taking an email, nobody can know whether it went out, so it is sent again. That is at most four emails. A worker that is stopped in the normal way finishes them first.
+- **A deletion that was running when its worker died** is tried again after about half an hour, because the dead worker could still be at work. Nothing is deleted or counted twice.

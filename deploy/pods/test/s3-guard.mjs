@@ -3,8 +3,10 @@
 //
 //   GET  /__calls        [{key, op, bucket, name, query, status}]
 //   POST /__fail         {op, times, when: "before" | "after", name}   answer 500, without or with doing the work
+//                        {op, times, when: "slow", milliseconds, name}  do the work, but only after this time
 import { createHash, createHmac } from 'node:crypto';
 import { createServer, request as ask } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const PORT = 9000;
 const STORAGE = { host: '127.0.0.1', port: 9090 };
@@ -90,11 +92,12 @@ createServer(async (request, response) => {
 
   const failure = failures.find((f) => f.times > 0 && f.op === op && (!f.name || name.includes(f.name)));
   if (failure) failure.times -= 1;
+  if (failure?.when === 'slow') await sleep(failure.milliseconds);
   if (failure?.when === 'before') return refuse(500, 'InternalError');
 
   const announced = op === 'PutObject' || op === 'UploadPart' ? request.headers[SUM] : undefined;
   const passed = ask({ ...STORAGE, method: request.method, path: request.url, headers: request.headers }, async (answer) => {
-    if (failure) { answer.resume(); return refuse(500, 'InternalError'); }
+    if (failure?.when === 'after') { answer.resume(); return refuse(500, 'InternalError'); }
     call.status = answer.statusCode;
     const version = answer.headers['x-amz-version-id'], here = `${bucket}/${name}@${version ?? ''}`;
     if (answer.statusCode === 200 && op === 'PutObject') {
