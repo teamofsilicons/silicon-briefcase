@@ -141,7 +141,14 @@ impl UploadStaging {
         let room = Arc::clone(&self.0.room).acquire_many_owned(permits(bytes));
         match tokio::time::timeout(ROOM_WAIT, room).await {
             Ok(Ok(room)) => Ok(room),
-            Ok(Err(_)) | Err(_) => Err(StagingError::Busy),
+            Ok(Err(_)) => {
+                tracing::error!(requested, available = self.0.room.available_permits(), "temporary staging room is closed");
+                Err(StagingError::Busy)
+            }
+            Err(_) => {
+                tracing::error!(requested, available = self.0.room.available_permits(), "temporary staging room timed out");
+                Err(StagingError::Busy)
+            }
         }
     }
 
