@@ -108,7 +108,7 @@ await part('the check of all files sees what is right and what is not', async ()
     if (expected.includes('left over')) check(`${what}: it says so`, seen.code === 0 && seen.text.includes('does not name') && seen['objects in the bucket, bytes of all that is left over'] === 8, seen.text);
     else check(`${what}: it is not right`, seen.code === 1 && seen.text.includes('NOT right'), seen.text);
     check(`${what}: exactly one is counted`, JSON.stringify(found) === JSON.stringify({ [expected]: 1 }), found);
-    if (expected.includes('left over')) await s3('DELETE', PRESENT, name); else check('it is put back', (await s3('PUT', PRESENT, name, '', {}, before)).ok);
+    if (expected.includes('left over')) await deleteCurrentVersion(PRESENT, name); else check('it is put back', (await s3('PUT', PRESENT, name, '', {}, before)).ok);
   };
   const other = (bytes) => { const changed = Buffer.from(bytes); changed[changed.length >> 1] ^= 1; return changed; };
   for (const name of ['picture.png', 'big.bin', 'restored.txt', 'older.txt']) {
