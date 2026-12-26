@@ -8,7 +8,8 @@
 //! the API and the worker stopped, and with the worker's own settings. It reads
 //! every file once, changes nothing, and prints only numbers. It ends with 0
 //! only when every file is there with the size and the SHA-256 that the
-//! database holds and the bucket has nothing that the database does not name.
+//! database holds. Objects that the database does not name are counted, but
+//! they are no failure: the live bucket holds files from before Accounts.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -105,6 +106,7 @@ struct Report {
     old_light_copies: u64,
     left_over: u64,
     left_over_outside_our_folder: u64,
+    left_over_bytes: u64,
 }
 
 impl Report {
@@ -119,15 +121,13 @@ impl Report {
         } += 1;
     }
 
-    /// Whether every file was checked and is right, and nothing is left over.
-    /// A check that found no file at all proves nothing.
+    /// Whether every file was checked and is right. A check that found no file
+    /// at all proves nothing.
     fn proves_everything(&self) -> bool {
         self.files > 0
             && self.same == self.files
             && self.light_copies_missing == 0
             && self.light_copies_different_size == 0
-            && self.left_over == 0
-            && self.left_over_outside_our_folder == 0
     }
 
     fn lines(&self) -> Vec<(&'static str, u64)> {
@@ -154,6 +154,7 @@ impl Report {
             ("  light copies of older versions", self.old_light_copies),
             ("  left over in Briefcase's folder", self.left_over),
             ("  left over outside it", self.left_over_outside_our_folder),
+            ("  bytes of all that is left over", self.left_over_bytes),
         ]
     }
 }
@@ -303,10 +304,13 @@ fn compare_names(
             .is_some_and(|file| files.contains(file))
         {
             report.old_light_copies += 1;
-        } else if key.starts_with(our_folder) {
-            report.left_over += 1;
         } else {
-            report.left_over_outside_our_folder += 1;
+            report.left_over_bytes += size;
+            if key.starts_with(our_folder) {
+                report.left_over += 1;
+            } else {
+                report.left_over_outside_our_folder += 1;
+            }
         }
     }
 }
@@ -523,7 +527,12 @@ async fn main() -> anyhow::Result<ExitCode> {
         println!("{name}: {number}");
     }
     if report.proves_everything() {
-        println!("result: everything is there and unchanged");
+        println!("result: every file is there and unchanged");
+        if report.left_over + report.left_over_outside_our_folder > 0 {
+            println!(
+                "The bucket also has objects that the database does not name. Delete nothing."
+            );
+        }
         Ok(ExitCode::SUCCESS)
     } else {
         println!("result: NOT right");
@@ -650,10 +659,23 @@ mod tests {
                 old_light_copies: 1,
                 left_over: 1,
                 left_over_outside_our_folder: 1,
+                left_over_bytes: 2,
                 ..Report::default()
             }
         );
         assert!(!report.proves_everything());
+    }
+
+    #[test]
+    fn objects_without_a_file_do_not_make_the_files_wrong() {
+        let report = Report {
+            files: 2,
+            same: 2,
+            left_over: 1,
+            left_over_outside_our_folder: 437,
+            ..Report::default()
+        };
+        assert!(report.proves_everything());
     }
 
     #[test]

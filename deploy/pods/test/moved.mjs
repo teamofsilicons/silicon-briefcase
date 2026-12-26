@@ -104,7 +104,9 @@ await part('the check of all files sees what is right and what is not', async ()
     const before = Buffer.from(await (await s3('GET', PRESENT, name)).arrayBuffer());
     await change(before);
     const seen = await checkFiles(), found = problems(seen);
-    check(`${what}: it is not right`, seen.code === 1 && seen.text.includes('NOT right'), seen.text);
+    // An object without a file is counted and said, but the files are still right.
+    if (expected.includes('left over')) check(`${what}: it says so`, seen.code === 0 && seen.text.includes('does not name') && seen['objects in the bucket, bytes of all that is left over'] === 8, seen.text);
+    else check(`${what}: it is not right`, seen.code === 1 && seen.text.includes('NOT right'), seen.text);
     check(`${what}: exactly one is counted`, JSON.stringify(found) === JSON.stringify({ [expected]: 1 }), found);
     if (expected.includes('left over')) await s3('DELETE', PRESENT, name); else check('it is put back', (await s3('PUT', PRESENT, name, '', {}, before)).ok);
   };
