@@ -1155,6 +1155,12 @@ impl ObjectStore for S3ObjectStore {
             && source.target.role_arn == target.role_arn
             && source.target.external_id == target.external_id
         {
+            let expected = checksum_sha256.copied();
+            if let Some(expected) = expected
+                && self.digest_range(source, &range, size).await? != expected
+            {
+                return Err(ObjectStoreError::Conflict);
+            }
             let (etag, copied) = self
                 .copy_range(
                     target,
@@ -1169,7 +1175,10 @@ impl ObjectStore for S3ObjectStore {
             let copied = match copied {
                 Some(copied) => copied,
                 // Not every S3-compatible service answers with the digest.
-                None => self.digest_range(source, &range, size).await?,
+                None => match expected {
+                    Some(expected) => expected,
+                    None => self.digest_range(source, &range, size).await?,
+                },
             };
             if checksum_sha256.is_some_and(|expected| *expected != copied) {
                 return Err(ObjectStoreError::Conflict);
