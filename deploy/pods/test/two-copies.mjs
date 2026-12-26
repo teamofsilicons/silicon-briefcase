@@ -322,8 +322,7 @@ const underWay = (ids) => until('worker1 is sending', 60, async () => (await sen
 
 await part('every email goes out once, whichever worker sends it', async () => {
   await bothRun();
-  await sql(`UPDATE briefcase.accounts SET refreshed_at = refreshed_at - interval '1 day' WHERE account_uuid = '${people.ben}'`);
-  await call('GET', '/me', { as: 'ben' });
+  await call('GET', '/drives', { as: 'ben' }); // like the website, which never asks for /me
   check("Ben's address is known", await one(`SELECT email FROM briefcase.accounts WHERE account_uuid = '${people.ben}'`) === 'ben@people.example');
   await emailsTake(400);
   const ids = await invite('mail', 24);

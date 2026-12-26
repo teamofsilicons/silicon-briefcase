@@ -18,7 +18,7 @@ use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_string_contains, method, path},
+    matchers::{body_string_contains, header as carries, method, path},
 };
 
 use super::{
@@ -312,6 +312,55 @@ impl Fixture {
 
 fn error_code(body: &Value) -> &str {
     body["error"]["code"].as_str().unwrap_or_default()
+}
+
+/// The website never asks for `/me`, so any request has to bring the email a Carbon shared.
+#[tokio::test]
+async fn any_request_learns_a_shared_email_and_no_other() -> anyhow::Result<()> {
+    let Some(f) = fixture("").await? else {
+        return Ok(());
+    };
+    // Who, what its sign-in shares, its email at Silicon Accounts, how often Briefcase may ask.
+    let people = [
+        ("ada", "profile email", Some("ada@people.example"), 1),
+        ("ben", "profile", Some("ben@people.example"), 0),
+        ("cleo", "profile email", None, 1),
+    ];
+    let mut signed_in = Vec::new();
+    for (name, scope, email, asked) in people {
+        let (uuid, id) = (f.uuid(name), f.id(&format!("c:{name}")));
+        let mut claims = f.issuer.claims(&uuid, "carbon", &id, 0, 1_800);
+        claims["scope"] = json!(scope);
+        let token = f.issuer.sign(&claims);
+        Mock::given(method("GET"))
+            .and(path("/v1/userinfo"))
+            .and(carries("authorization", format!("Bearer {token}").as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "uuid": uuid, "membership_id": format!("briefcase:{uuid}"), "kind": "carbon",
+                "id": id, "display_name": name, "pfp_url": "https://pfp.example/a.png",
+                "version": 4, "sub": uuid, "email": email,
+            })))
+            .expect(asked)
+            .mount(&f.server)
+            .await;
+        signed_in.push((uuid, token));
+    }
+    for _ in 0..3 {
+        for (_, token) in &signed_in {
+            let (status, body) = f.bearer(Method::GET, "/api/v1/drives", token, None).await?;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+    }
+    let mut known = Vec::new();
+    for (uuid, _) in &signed_in {
+        known.push(f.account_row(uuid).await?["email"].clone());
+    }
+    assert_eq!(
+        known,
+        [json!("ada@people.example"), Value::Null, Value::Null]
+    );
+    f.server.verify().await;
+    Ok(())
 }
 
 #[tokio::test]
