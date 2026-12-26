@@ -119,7 +119,6 @@ pub struct AccountsGateway {
     client: AccountsClient,
     app_id: String,
     app_secret: SecretString,
-    issuer: String,
     jwks: JwksCache,
     lookups: TokenBucket,
 }
@@ -130,52 +129,20 @@ impl std::fmt::Debug for AccountsGateway {
             .debug_struct("AccountsGateway")
             .field("backend_url", &self.client.base_url().as_str())
             .field("app_id", &self.app_id)
-            .field("issuer", &self.issuer)
             .field("jwks", &self.jwks)
             .finish_non_exhaustive()
     }
 }
 
 impl AccountsGateway {
-    /// Builds the gateway for the configured Silicon Accounts, asking it for
-    /// its issuer (`/.well-known/openid-configuration`) unless that is known.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`AccountsError::Unavailable`] when the client cannot be built,
-    /// or the issuer cannot be read.
-    pub async fn connect(settings: &AccountsSettings) -> Result<Self, AccountsError> {
-        let mut gateway = Self::new(settings, String::new())?;
-        if let Some(issuer) = &settings.issuer {
-            gateway.issuer.clone_from(issuer);
-            return Ok(gateway);
-        }
-        let discovery = gateway
-            .client
-            .oidc_discovery()
-            .await
-            .map_err(|error| unavailable(&error))?;
-        if discovery.issuer.trim().is_empty() {
-            return Err(AccountsError::Unavailable {
-                code: "issuer_missing".to_owned(),
-                message: "Its /.well-known/openid-configuration names no issuer.".to_owned(),
-            });
-        }
-        gateway.issuer = discovery.issuer;
-        Ok(gateway)
-    }
-
-    /// Builds the gateway for tokens of `issuer`. No request is sent until the
-    /// first verification.
+    /// Builds the gateway for the configured Silicon Accounts. No request is
+    /// sent before the first use, so Briefcase starts while it does not answer.
     ///
     /// # Errors
     ///
     /// Returns [`AccountsError::Unavailable`] when the client cannot be built
     /// for the configured address.
-    pub fn new(
-        settings: &AccountsSettings,
-        issuer: impl Into<String>,
-    ) -> Result<Self, AccountsError> {
+    pub fn new(settings: &AccountsSettings) -> Result<Self, AccountsError> {
         let client = AccountsClient::builder()
             .base_url(settings.backend_url.as_str())
             .timeout(settings.request_timeout)
@@ -187,7 +154,6 @@ impl AccountsGateway {
             client,
             app_id: settings.app_id.clone(),
             app_secret: settings.app_secret.clone(),
-            issuer: issuer.into(),
             jwks: JwksCache::default(),
             lookups: TokenBucket::per_minute(LOOKUPS_PER_MINUTE),
         })
@@ -206,10 +172,17 @@ impl AccountsGateway {
         &self.app_id
     }
 
-    /// The exact issuer every accepted token carries.
-    #[must_use]
-    pub fn issuer(&self) -> &str {
-        &self.issuer
+    /// The issuer every accepted token carries: a name, never an address to
+    /// call. The Silicon Accounts backend says it once, and it is kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AccountsError::Unavailable`] while the backend has not said it.
+    pub async fn issuer(&self) -> Result<&str, AccountsError> {
+        self.client
+            .issuer()
+            .await
+            .map_err(|error| unavailable(&error))
     }
 
     /// The Silicon Accounts backend this calls.
@@ -234,7 +207,8 @@ impl AccountsGateway {
     /// another app or by another issuer, or signed by an unknown key; and
     /// [`AccountsError::Unavailable`] when no key set could ever be fetched.
     pub async fn verify_access_token(&self, token: &str) -> Result<Claims, AccountsError> {
-        let mut options = VerifyOptions::for_app(&self.app_id).with_issuer(self.issuer.clone());
+        // The key set brings the issuer it belongs to, and tokens must name it.
+        let mut options = VerifyOptions::for_app(&self.app_id);
         options.leeway_seconds = 0;
         let jwks: Arc<Jwks> = self
             .jwks
@@ -515,7 +489,6 @@ mod tests {
     fn settings(server: &MockServer) -> anyhow::Result<AccountsSettings> {
         Ok(AccountsSettings {
             backend_url: Url::parse(&server.uri())?,
-            issuer: None,
             app_id: "briefcase".to_owned(),
             app_secret: secrecy::SecretString::from(
                 "sa_app_briefcase_test_secret_0123456789".to_owned(),
@@ -536,10 +509,11 @@ mod tests {
     #[tokio::test]
     async fn the_accounts_backend_names_its_own_issuer() -> anyhow::Result<()> {
         let server = MockServer::start().await;
-        let unanswered = AccountsGateway::connect(&settings(&server)?).await;
+        let gateway = AccountsGateway::new(&settings(&server)?)?;
+        // Not answering yet stops nothing for good: the next call asks again.
         assert!(matches!(
-            unanswered.err(),
-            Some(AccountsError::Unavailable { .. })
+            gateway.issuer().await,
+            Err(AccountsError::Unavailable { .. })
         ));
         let backend = server.uri();
         Mock::given(method("GET"))
@@ -553,15 +527,11 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        let gateway = AccountsGateway::connect(&settings(&server)?).await?;
-        assert_eq!(gateway.issuer(), "https://accounts.example");
+        // Asked once, then kept.
+        for _ in 0..2 {
+            assert_eq!(gateway.issuer().await?, "https://accounts.example");
+        }
         assert_eq!(gateway.backend_url().trim_end_matches('/'), backend);
-
-        // The hosted one is known by name: nothing is asked.
-        let mut hosted = settings(&server)?;
-        hosted.issuer = Some("https://accounts.teamofsilicons.com".to_owned());
-        let gateway = AccountsGateway::connect(&hosted).await?;
-        assert_eq!(gateway.issuer(), "https://accounts.teamofsilicons.com");
         Ok(())
     }
 
@@ -569,13 +539,14 @@ mod tests {
     async fn tokens_verify_locally_and_every_rejection_is_named() -> anyhow::Result<()> {
         let server = MockServer::start().await;
         let issuer = TestIssuer::new(7, "k7", &server.uri());
+        issuer.names_itself(&server).await;
         Mock::given(method("GET"))
             .and(path("/.well-known/jwks.json"))
             .respond_with(ResponseTemplate::new(200).set_body_json(issuer.jwks_json()))
             .expect(1)
             .mount(&server)
             .await;
-        let gateway = AccountsGateway::new(&settings(&server)?, server.uri())?;
+        let gateway = AccountsGateway::new(&settings(&server)?)?;
 
         let claims = gateway
             .verify_access_token(&issuer.token("zQo", "carbon", "c:ada"))
@@ -640,14 +611,14 @@ mod tests {
         let server = MockServer::start().await;
         let old = TestIssuer::new(7, "k-old", &server.uri());
         let rotated = TestIssuer::new(8, "k-new", &server.uri());
+        rotated.names_itself(&server).await;
         Mock::given(method("GET"))
             .and(path("/.well-known/jwks.json"))
             .respond_with(ResponseTemplate::new(200).set_body_json(rotated.jwks_json()))
             .expect(1)
             .mount(&server)
             .await;
-        let gateway =
-            AccountsGateway::new(&settings(&server)?, server.uri())?.with_jwks(old.jwks());
+        let gateway = AccountsGateway::new(&settings(&server)?)?.with_jwks(old.jwks());
 
         // Signed with the rotated key: one refetch finds it.
         let claims = gateway
@@ -671,7 +642,7 @@ mod tests {
     async fn introspection_rechecks_class_audience_and_revocation_every_time() -> anyhow::Result<()>
     {
         let server = MockServer::start().await;
-        let gateway = AccountsGateway::new(&settings(&server)?, server.uri())?;
+        let gateway = AccountsGateway::new(&settings(&server)?)?;
         for answer in [
             json!({"active": true, "sub": "zQo", "client_id": "briefcase", "token_type": "access_token"}),
             json!({"active": false}),
@@ -755,7 +726,7 @@ mod tests {
             })))
             .mount(&server)
             .await;
-        let gateway = AccountsGateway::new(&settings(&server)?, server.uri())?;
+        let gateway = AccountsGateway::new(&settings(&server)?)?;
 
         let ProofVerification::Valid(proof) = gateway.verify_proof("sap_valid").await? else {
             anyhow::bail!("the stub proof must verify");

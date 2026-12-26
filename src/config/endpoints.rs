@@ -15,10 +15,6 @@ pub const BRIEFCASE_BACKEND_URL: &str = "https://backend.briefcase.teamofsilicon
 pub const BRIEFCASE_URL: &str = "https://briefcase.teamofsilicons.com";
 /// Silicon Accounts' backend (`SILICON_ACCOUNTS_BACKEND_URL`).
 pub const ACCOUNTS_BACKEND_URL: &str = "https://backend.accounts.teamofsilicons.com";
-/// The `iss` of every token of the Silicon Accounts at [`ACCOUNTS_BACKEND_URL`].
-/// A name, never an address to call; another Accounts names its own in its
-/// `/.well-known/openid-configuration`.
-pub const ACCOUNTS_ISSUER: &str = "https://accounts.teamofsilicons.com";
 /// Silicon Contacts' backend (`SILICON_CONTACTS_BACKEND_URL`).
 pub const CONTACTS_BACKEND_URL: &str = "https://backend.contacts.teamofsilicons.com";
 /// Silicon Organizations' backend (`SILICON_ORGANIZATIONS_BACKEND_URL`).
@@ -107,8 +103,8 @@ pub(super) fn origin(variable: &'static str, raw: &str) -> Result<Url, SettingsE
 #[cfg(test)]
 mod tests {
     use super::{
-        ACCOUNTS_BACKEND_URL, ACCOUNTS_ISSUER, BRIEFCASE_BACKEND_URL, BRIEFCASE_URL,
-        CONTACTS_BACKEND_URL, ORGANIZATIONS_BACKEND_URL, address, origin,
+        ACCOUNTS_BACKEND_URL, BRIEFCASE_BACKEND_URL, BRIEFCASE_URL, CONTACTS_BACKEND_URL,
+        ORGANIZATIONS_BACKEND_URL, address, origin,
     };
 
     #[test]
@@ -123,8 +119,6 @@ mod tests {
             assert_eq!(origin("TEST", backend)?.as_str(), format!("{backend}/"));
         }
         assert_eq!(BRIEFCASE_URL, "https://briefcase.teamofsilicons.com");
-        // The issuer is a name that tokens carry: it does not move with the backend.
-        assert_eq!(ACCOUNTS_ISSUER, "https://accounts.teamofsilicons.com");
         Ok(())
     }
 

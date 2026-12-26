@@ -24,7 +24,7 @@ use crate::{
         WEBHOOK_TOLERANCE, WebhookSettings,
     },
     infrastructure::{
-        accounts::{AccountDirectory, AccountsGateway},
+        accounts::{AccountDirectory, AccountsGateway, test_support::TestIssuer},
         postgres::{PostgresContentRepository, PostgresRepository, accounts::AccountStore},
         s3::S3ObjectStore,
     },
@@ -363,15 +363,26 @@ async fn system_and_fallback_routes_are_exposed_through_middleware() -> anyhow::
 
 #[tokio::test]
 async fn accounts_discovery_is_public_and_me_needs_an_access_token() -> anyhow::Result<()> {
-    let application = test_router()?;
-    let response = application
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/api/v1/accounts")
-                .body(Body::empty())?,
-        )
-        .await?;
+    let accounts = wiremock::MockServer::start().await;
+    let database = PgPoolOptions::new().connect_lazy("postgres://unused@127.0.0.1:9/unused")?;
+    let (state, server, webhook) = test_state_with_accounts(
+        database,
+        &test_accounts_settings(&accounts.uri(), "")?,
+        None,
+    )?;
+    let application = router(state, &server, &webhook);
+    let discovery = || {
+        Request::builder()
+            .uri("/api/v1/accounts")
+            .body(Body::empty())
+    };
+    // The name tokens carry comes from Silicon Accounts, so it is unknown until that answers.
+    let unanswered = application.clone().oneshot(discovery()?).await?;
+    assert_eq!(unanswered.status(), StatusCode::SERVICE_UNAVAILABLE);
+    TestIssuer::new(1, "k-test", "https://accounts.example")
+        .names_itself(&accounts)
+        .await;
+    let response = application.clone().oneshot(discovery()?).await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response
@@ -383,7 +394,7 @@ async fn accounts_discovery_is_public_and_me_needs_an_access_token() -> anyhow::
     let bytes = axum::body::to_bytes(response.into_body(), 8192).await?;
     let body: serde_json::Value = serde_json::from_slice(&bytes)?;
     assert_eq!(body["app_id"], "briefcase");
-    assert_eq!(body["accounts_url"], "http://127.0.0.1:9");
+    assert_eq!(body["accounts_url"], "https://accounts.example");
     assert_eq!(
         body["delegated_scopes"].as_array().map(Vec::len),
         Some(crate::domain::delegation::DELEGATED_SCOPES.len())
@@ -447,7 +458,6 @@ pub(crate) fn test_accounts_settings(
 ) -> anyhow::Result<AccountsSettings> {
     Ok(AccountsSettings {
         backend_url: Url::parse(accounts_url)?,
-        issuer: Some(accounts_url.trim_end_matches('/').to_owned()),
         app_id: "briefcase".to_owned(),
         app_secret: SecretString::from(TEST_APP_SECRET.to_owned()),
         request_timeout: Duration::from_secs(2),
@@ -523,7 +533,7 @@ pub(crate) fn test_state_with_store(
         122,
         s3.operation_timeout,
     ));
-    let mut gateway = AccountsGateway::new(accounts, accounts.issuer.clone().unwrap_or_default())?;
+    let mut gateway = AccountsGateway::new(accounts)?;
     if let Some(jwks) = jwks {
         gateway = gateway.with_jwks(jwks);
     }

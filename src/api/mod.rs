@@ -94,14 +94,12 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         Arc::clone(&object_store),
         settings.s3.temporary_directory.clone(),
     ));
-    let gateway = AccountsGateway::connect(&settings.accounts)
-        .await
-        .map_err(|error| {
-            anyhow::anyhow!(
-                "Silicon Accounts at {} ({ACCOUNTS_BACKEND_URL_VARIABLE}): {error}",
-                settings.accounts.backend_url
-            )
-        })?;
+    let gateway = AccountsGateway::new(&settings.accounts).map_err(|error| {
+        anyhow::anyhow!(
+            "Silicon Accounts at {} ({ACCOUNTS_BACKEND_URL_VARIABLE}): {error}",
+            settings.accounts.backend_url
+        )
+    })?;
     let accounts = AccountDirectory::new(
         Arc::new(gateway),
         AccountStore::new(database.clone()),

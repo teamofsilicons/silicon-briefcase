@@ -94,6 +94,7 @@ async fn fixture_at(
         .await?;
     let server = MockServer::start().await;
     let issuer = TestIssuer::new(11, "k-test", &server.uri());
+    issuer.names_itself(&server).await;
     Mock::given(method("GET"))
         .and(path("/.well-known/jwks.json"))
         .respond_with(ResponseTemplate::new(200).set_body_json(issuer.jwks_json()))
@@ -596,6 +597,7 @@ async fn sharing_resolves_ids_through_accounts_and_sensitive_changes_introspect(
     assert_eq!(error_code(&body), "token_revoked");
 
     f.server.reset().await;
+    f.issuer.names_itself(&f.server).await;
     Mock::given(method("GET"))
         .and(path("/.well-known/jwks.json"))
         .respond_with(ResponseTemplate::new(200).set_body_json(f.issuer.jwks_json()))
@@ -1508,6 +1510,7 @@ async fn interface_requests_refuse_ended_or_wrong_class_sessions_on_every_surfac
         (503, json!({})),
     ] {
         f.server.reset().await;
+        f.issuer.names_itself(&f.server).await;
         Mock::given(method("POST"))
             .and(path("/v1/oauth/introspect"))
             .respond_with(ResponseTemplate::new(status).set_body_json(answer))
@@ -1549,6 +1552,7 @@ async fn interface_requests_refuse_ended_or_wrong_class_sessions_on_every_surfac
         }
     }
     f.server.reset().await;
+    f.issuer.names_itself(&f.server).await;
     f.stub_introspection(true, &ada).await;
     assert_eq!(
         f.bearer(Method::GET, "/api/v1/entries", &token, None)

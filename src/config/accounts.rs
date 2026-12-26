@@ -32,10 +32,6 @@ pub struct AccountsSettings {
     /// Origin of the Silicon Accounts Briefcase calls and trusts
     /// (`SILICON_ACCOUNTS_BACKEND_URL`).
     pub backend_url: Url,
-    /// Exact `iss` value accepted on access tokens, where it is known without
-    /// asking: `None` means the backend's own
-    /// `/.well-known/openid-configuration` names it.
-    pub issuer: Option<String>,
     /// Briefcase's app id: the `aud` of every access token it accepts.
     pub app_id: String,
     /// Briefcase's app secret, used only for server-to-server calls.
@@ -186,7 +182,6 @@ pub(super) fn accounts_settings() -> Result<AccountsSettings, SettingsError> {
         endpoints::ACCOUNTS_BACKEND_URL_VARIABLE,
         endpoints::ACCOUNTS_BACKEND_URL,
     )?;
-    let issuer = known_issuer(&backend_url);
     let app_id = optional("BRIEFCASE_APP_ID").unwrap_or_else(|| DEFAULT_APP_ID.to_owned());
     if !is_canonical_iam_application_id(&app_id) {
         return Err(invalid(
@@ -228,7 +223,6 @@ pub(super) fn accounts_settings() -> Result<AccountsSettings, SettingsError> {
     };
     Ok(AccountsSettings {
         backend_url,
-        issuer,
         app_id,
         app_secret,
         request_timeout,
@@ -294,12 +288,6 @@ pub fn is_loopback_host(url: &Url) -> bool {
         Some(url::Host::Ipv6(address)) => IpAddr::V6(address).is_loopback(),
         None => false,
     }
-}
-
-/// The issuer of the hosted Silicon Accounts, which needs no request to learn.
-fn known_issuer(backend_url: &Url) -> Option<String> {
-    let backend = backend_url.as_str().trim_end_matches('/');
-    (backend == endpoints::ACCOUNTS_BACKEND_URL).then(|| endpoints::ACCOUNTS_ISSUER.to_owned())
 }
 
 fn validate_prefixed_secret(
@@ -391,22 +379,6 @@ mod tests {
                 "`Waveform` (for scope briefcase.files.read) is not a bare app id such as `waveform`"
             )
         );
-    }
-
-    #[test]
-    fn only_the_hosted_accounts_has_an_issuer_known_without_asking() -> anyhow::Result<()> {
-        assert_eq!(
-            known_issuer(&Url::parse("https://backend.accounts.teamofsilicons.com")?).as_deref(),
-            Some("https://accounts.teamofsilicons.com")
-        );
-        for other in [
-            "https://backend.accounts.example",
-            "https://accounts.teamofsilicons.com",
-            "http://127.0.0.1:9589",
-        ] {
-            assert_eq!(known_issuer(&Url::parse(other)?), None, "{other}");
-        }
-        Ok(())
     }
 
     #[test]

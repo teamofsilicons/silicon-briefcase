@@ -95,7 +95,8 @@ all have a default (`src/config/endpoints.rs`): `SILICON_BRIEFCASE_BACKEND_URL`,
 `SILICON_BRIEFCASE_URL`, `SILICON_ACCOUNTS_BACKEND_URL`,
 `SILICON_CONTACTS_BACKEND_URL` and `SILICON_ORGANIZATIONS_BACKEND_URL`. For another
 Silicon Accounts its backend address is enough: the issuer (`iss`) of its access
-tokens is read from its `/.well-known/openid-configuration` when the API starts.
+tokens is read from its `/.well-known/openid-configuration` at the first sign-in
+and then kept. The API starts even while Silicon Accounts does not answer.
 Plain http is refused except for this machine (`localhost`, `127.0.0.1`, `::1`),
 and production requires https.
 

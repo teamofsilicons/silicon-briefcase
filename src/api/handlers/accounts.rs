@@ -24,13 +24,13 @@ use super::super::{auth::Action, extract, state::AppState};
 
 /// Describes Briefcase at Silicon Accounts. Public, so clients can find how
 /// to sign in before they hold a token.
-pub(crate) async fn discovery(State(state): State<AppState>) -> Response {
+pub(crate) async fn discovery(State(state): State<AppState>) -> Result<Response, AppError> {
     let gateway = state.accounts.gateway();
-    private_json(json!({
+    Ok(private_json(json!({
         "app_id": gateway.app_id(),
-        "accounts_url": gateway.issuer(),
+        "accounts_url": gateway.issuer().await?,
         "delegated_scopes": DELEGATED_SCOPES,
-    }))
+    })))
 }
 
 /// Returns the caller's own account as Briefcase knows it.
