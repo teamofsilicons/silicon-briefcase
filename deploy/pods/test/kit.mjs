@@ -89,7 +89,8 @@ export function form(fields, name, bytes, type) {
 export const upload = (who, name, bytes, { fields = {}, type, ...more } = {}) => call('POST', '/uploads', { as: who, body: form(fields, name, bytes, type), ...more });
 
 export async function folder(who, name, more = {}) {
-  const made = await call('POST', '/entries', { as: who, json: { name, ...more } });
+  const { at, ...fields } = more;
+  const made = await call('POST', '/entries', { as: who, at, json: { name, ...fields } });
   if (made.status !== 201) throw new Error(`no folder ${name}: ${describe(made)}`);
   return made.json;
 }
