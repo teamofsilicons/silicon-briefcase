@@ -3,7 +3,7 @@
 //! A staging capability can write only one reserved byte stream. It is not an
 //! verified authorization snapshot and cannot read files or publish an entry.
 
-use std::{future::Future, path::Path, sync::Arc, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -16,14 +16,13 @@ use uuid::Uuid;
 use crate::{
     application::{
         content::{
-            DirectUpload, DirectUploadLinks, direct_plan, map_object_error, missing_parts,
-            sha256_file_range,
+            DirectUpload, DirectUploadLinks, PartSlot, StagedContent, direct_plan,
+            map_object_error, missing_parts,
         },
         context::ExecutionContext,
         ports::{
             DirectPartsRequest, ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType,
             ObjectKey, ObjectStore, ObjectStoreError, StorageTarget, StoredObject, StoredPart,
-            UploadPartRequest,
         },
     },
     domain::{
@@ -416,7 +415,7 @@ where
         })
     }
 
-    /// Stores one verified private tempfile under its one-write provider key.
+    /// Stores one verified staged body under its one-write provider key.
     ///
     /// No cached proof or authorization snapshot participates in this path.
     ///
@@ -426,18 +425,18 @@ where
     pub async fn store(
         &self,
         mut lease: DelegatedUploadLease<R>,
-        path: &Path,
-        size: u64,
-        sha256: [u8; 32],
+        staged: StagedContent<'_>,
     ) -> Result<DelegatedUploadStatus, AppError> {
-        if size != lease.transfer.size || sha256 != lease.transfer.sha256 {
+        if staged.size != lease.transfer.size || staged.sha256 != lease.transfer.sha256 {
             return Err(AppError::validation("delegated_upload_manifest_mismatch"));
         }
-        let stored = match UploadStrategy::for_file_size(size)
+        let stored = match UploadStrategy::for_file_size(staged.size)
             .map_err(|_| AppError::PayloadTooLarge)?
         {
-            UploadStrategy::SingleRequest => self.store_single(&lease.transfer, path).await?,
-            UploadStrategy::Multipart(plan) => self.store_multipart(&mut lease, path, plan).await?,
+            UploadStrategy::SingleRequest => self.store_single(&lease.transfer, staged).await?,
+            UploadStrategy::Multipart(plan) => {
+                self.store_multipart(&mut lease, staged, plan).await?
+            }
         };
         lease.stored = Some(stored.clone());
         let result = self
@@ -574,11 +573,9 @@ where
     async fn store_multipart(
         &self,
         lease: &mut DelegatedUploadLease<R>,
-        path: &Path,
+        staged: StagedContent<'_>,
         plan: MultipartPlan,
     ) -> Result<StoredObject, AppError> {
-        // Compute all part checksums before the first provider mutation.
-        let (mut parts, expected) = prepare_parts(path, plan).await?;
         let provider_id = self
             .provider_mutation(
                 self.repository.before_provider_write(&lease.transfer),
@@ -596,31 +593,43 @@ where
         self.repository
             .record_multipart(&lease.transfer, &provider_id, None)
             .await?;
-        for part in &mut parts {
-            let part_size =
-                plan.expected_part_size(part.part_number)
-                    .map_err(|_| AppError::Internal {
-                        category: "delegated_upload_plan",
-                    })?;
-            part.etag = self
+        let mut parts = Vec::with_capacity(plan.part_count() as usize);
+        for part_number in 1..=plan.part_count() {
+            let size = plan
+                .expected_part_size(part_number)
+                .map_err(|_| AppError::Internal {
+                    category: "delegated_upload_plan",
+                })?;
+            let offset = u64::from(part_number - 1) * plan.part_size();
+            let sha256 = staged.part_sha256(offset, size).await?;
+            let part: StoredPart = self
                 .provider_mutation(
                     self.repository.before_provider_write(&lease.transfer),
                     || {
-                        self.objects.upload_part(UploadPartRequest {
-                            target: &lease.transfer.target,
-                            key: &lease.transfer.key,
-                            provider_upload_id: &provider_id,
-                            part_number: part.part_number,
-                            path,
-                            offset: u64::from(part.part_number - 1) * plan.part_size(),
-                            size: part_size,
-                            checksum_sha256: &part.checksum_sha256,
-                        })
+                        staged.store_part(
+                            self.objects.as_ref(),
+                            PartSlot {
+                                target: &lease.transfer.target,
+                                key: &lease.transfer.key,
+                                provider_upload_id: &provider_id,
+                                part_number,
+                                offset,
+                                size,
+                            },
+                            sha256,
+                        )
                     },
                 )
                 .await?
                 .map_err(|error| map_object_error(&error))?;
+            parts.push(part);
         }
+        let expected = composite_checksum(
+            &parts
+                .iter()
+                .map(|part| part.checksum_sha256)
+                .collect::<Vec<_>>(),
+        )?;
         let result = self
             .provider_mutation(
                 self.repository.before_provider_completion(&lease.transfer),
@@ -642,7 +651,7 @@ where
     async fn store_single(
         &self,
         transfer: &DelegatedUploadTransfer,
-        path: &Path,
+        staged: StagedContent<'_>,
     ) -> Result<StoredObject, AppError> {
         let expected = checksum(
             ObjectChecksumType::FullObject,
@@ -650,13 +659,11 @@ where
         )?;
         let result = self
             .provider_mutation(self.repository.before_provider_completion(transfer), || {
-                self.objects.put_file(
+                staged.store_whole(
+                    self.objects.as_ref(),
                     &transfer.target,
                     &transfer.key,
-                    path,
                     &transfer.content_type,
-                    transfer.size,
-                    &transfer.sha256,
                 )
             })
             .await?;
@@ -784,30 +791,6 @@ fn capability_hash(value: &str) -> Result<[u8; 32], AppError> {
     hash.update(b"briefcase-upload-capability-v1:");
     hash.update(value.as_bytes());
     Ok(hash.finalize().into())
-}
-
-async fn prepare_parts(
-    path: &Path,
-    plan: MultipartPlan,
-) -> Result<(Vec<StoredPart>, ObjectChecksum), AppError> {
-    let mut parts = Vec::with_capacity(plan.part_count() as usize);
-    let mut checksums = Vec::with_capacity(plan.part_count() as usize);
-    for part_number in 1..=plan.part_count() {
-        let offset = u64::from(part_number - 1) * plan.part_size();
-        let size = plan
-            .expected_part_size(part_number)
-            .map_err(|_| AppError::Internal {
-                category: "delegated_upload_plan",
-            })?;
-        let checksum = sha256_file_range(path, offset, size).await?;
-        checksums.push(checksum);
-        parts.push(StoredPart {
-            part_number,
-            etag: String::new(),
-            checksum_sha256: checksum,
-        });
-    }
-    Ok((parts, composite_checksum(&checksums)?))
 }
 
 /// The checksum storage gives an object assembled from parts with these digests.

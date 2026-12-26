@@ -1,6 +1,6 @@
 //! File-content, multipart-upload, delivery, restore, and storage use cases.
 
-use std::{path::Path, path::PathBuf, sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -16,10 +16,11 @@ use crate::{
         context::ExecutionContext,
         idempotency::IdempotencyKey,
         ports::{
-            ByteRange, CopyObjectRequest, DirectPart, DirectPartsRequest, DirectReadRequest,
-            DownloadRangeRequest, ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType,
+            ByteRange, CopyObjectRequest, CopyPartRequest, DirectPart, DirectPartsRequest,
+            DirectReadRequest, ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType,
             ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, OpenObjectRequest,
-            RangeRequest, StorageTarget, StoredObject, StoredPart, UploadPartRequest,
+            RangeRequest, RelayObjectRequest, SourceObject, StorageTarget, StoredObject,
+            StoredPart, UploadPartRequest,
         },
     },
     domain::{
@@ -60,20 +61,150 @@ pub struct UploadCommand {
     pub self_destruct: Option<crate::domain::lifetime::LifetimeMinutes>,
 }
 
+/// Where a body waits between its receipt and its place in storage.
+#[derive(Clone, Copy, Debug)]
+pub enum StagedBytes<'a> {
+    /// A private temporary file holding exactly these bytes.
+    File(&'a Path),
+    /// An object in Briefcase's own bucket: more than a copy's disk should hold.
+    Object(StagedObject<'a>),
+}
+
+/// A staged object and what is known of its bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct StagedObject<'a> {
+    /// The object.
+    pub source: SourceObject<'a>,
+    /// SHA-256 of its first parts, each of `part_size` bytes (the last may be
+    /// shorter). It ends where the parts grew.
+    pub part_sha256: &'a [[u8; 32]],
+    /// Bytes in each of those parts.
+    pub part_size: u64,
+}
+
+impl StagedObject<'_> {
+    /// SHA-256 of a range that is exactly one of the parts it came in.
+    fn known_sha256(&self, offset: u64, size: u64, total: u64) -> Option<[u8; 32]> {
+        let whole = size == self.part_size || offset.checked_add(size) == Some(total);
+        (whole && size <= self.part_size && offset.checked_rem(self.part_size) == Some(0))
+            .then(|| usize::try_from(offset / self.part_size).ok())
+            .flatten()
+            .and_then(|index| self.part_sha256.get(index))
+            .copied()
+    }
+}
+
 /// A body already staged and hashed by the HTTP streaming boundary.
 #[derive(Clone, Copy, Debug)]
 pub struct StagedContent<'a> {
-    /// Private temporary path.
-    pub path: &'a Path,
-    /// First byte of the staged file this content starts at.
-    ///
-    /// A multipart transfer sends ranges of one staged file rather than
-    /// copying each part to its own temporary file.
-    pub offset: u64,
+    /// Where the bytes are.
+    pub bytes: StagedBytes<'a>,
     /// Exact received bytes.
     pub size: u64,
     /// SHA-256 computed over exactly those bytes.
     pub sha256: [u8; 32],
+}
+
+/// One part of an open provider session that a staged body fills.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PartSlot<'a> {
+    pub(super) target: &'a StorageTarget,
+    pub(super) key: &'a ObjectKey,
+    pub(super) provider_upload_id: &'a str,
+    pub(super) part_number: u32,
+    /// First byte of the whole body belonging to this part.
+    pub(super) offset: u64,
+    pub(super) size: u64,
+}
+
+impl StagedContent<'_> {
+    /// SHA-256 of one part, when it can be told without reading it from storage.
+    pub(super) async fn part_sha256(
+        &self,
+        offset: u64,
+        size: u64,
+    ) -> Result<Option<[u8; 32]>, AppError> {
+        match &self.bytes {
+            StagedBytes::File(path) => sha256_file_range(path, offset, size).await.map(Some),
+            StagedBytes::Object(object) => Ok(object.known_sha256(offset, size, self.size)),
+        }
+    }
+
+    /// Stores the whole body as one object.
+    pub(super) async fn store_whole<O: ObjectStore + ?Sized>(
+        &self,
+        objects: &O,
+        target: &StorageTarget,
+        key: &ObjectKey,
+        content_type: &str,
+    ) -> Result<StoredObject, ObjectStoreError> {
+        match &self.bytes {
+            StagedBytes::File(path) => {
+                objects
+                    .put_file(target, key, path, content_type, self.size, &self.sha256)
+                    .await
+            }
+            StagedBytes::Object(object) => {
+                objects
+                    .relay_object(RelayObjectRequest {
+                        source: object.source,
+                        size: self.size,
+                        checksum_sha256: &self.sha256,
+                        target,
+                        key,
+                        content_type,
+                    })
+                    .await
+            }
+        }
+    }
+
+    /// Stores one part of the body, whose SHA-256 is given when it is known.
+    pub(super) async fn store_part<O: ObjectStore + ?Sized>(
+        &self,
+        objects: &O,
+        slot: PartSlot<'_>,
+        checksum_sha256: Option<[u8; 32]>,
+    ) -> Result<StoredPart, ObjectStoreError> {
+        match (&self.bytes, checksum_sha256) {
+            (StagedBytes::File(path), Some(checksum_sha256)) => {
+                let etag = objects
+                    .upload_part(UploadPartRequest {
+                        target: slot.target,
+                        key: slot.key,
+                        provider_upload_id: slot.provider_upload_id,
+                        part_number: slot.part_number,
+                        path,
+                        offset: slot.offset,
+                        size: slot.size,
+                        checksum_sha256: &checksum_sha256,
+                    })
+                    .await?;
+                Ok(StoredPart {
+                    part_number: slot.part_number,
+                    etag,
+                    checksum_sha256,
+                })
+            }
+            (StagedBytes::File(_), None) => Err(ObjectStoreError::Internal(anyhow::anyhow!(
+                "a part of a staged file has no checksum"
+            ))),
+            (StagedBytes::Object(object), checksum_sha256) => {
+                objects
+                    .copy_part(CopyPartRequest {
+                        source: object.source,
+                        offset: slot.offset,
+                        size: slot.size,
+                        checksum_sha256: checksum_sha256.as_ref(),
+                        target: slot.target,
+                        key: slot.key,
+                        provider_upload_id: slot.provider_upload_id,
+                        part_number: slot.part_number,
+                    })
+                    .await
+            }
+        }
+    }
 }
 
 /// Small file upload command.
@@ -429,6 +560,9 @@ pub struct RestorePreparation {
     pub size: u64,
     /// Original verified checksum.
     pub checksum: ObjectChecksum,
+    /// The source was copied into its present bucket after that checksum was
+    /// taken: see [`ObjectChecksum::admits`].
+    pub source_was_copied: bool,
 }
 
 /// Persisted pending BYO configuration.
@@ -598,7 +732,6 @@ pub trait ContentRepository: Send + Sync {
 pub struct ContentService<R: ?Sized, O: ?Sized> {
     repository: Arc<R>,
     objects: Arc<O>,
-    temporary_directory: PathBuf,
 }
 
 /// Best-effort provider cleanup that remains armed while an object write has
@@ -719,11 +852,10 @@ where
 {
     /// Constructs content use cases from explicit ports.
     #[must_use]
-    pub fn new(repository: Arc<R>, objects: Arc<O>, temporary_directory: PathBuf) -> Self {
+    pub const fn new(repository: Arc<R>, objects: Arc<O>) -> Self {
         Self {
             repository,
             objects,
-            temporary_directory,
         }
     }
 
@@ -757,15 +889,12 @@ where
             preparation.key.clone(),
         );
 
-        let stored = match self
-            .objects
-            .put_file(
+        let stored = match staged
+            .store_whole(
+                self.objects.as_ref(),
                 &preparation.target,
                 &preparation.key,
-                staged.path,
                 &command.content_type,
-                staged.size,
-                &staged.sha256,
             )
             .await
         {
@@ -891,18 +1020,14 @@ where
                             category: "multipart_plan",
                         })?;
                 let offset = u64::from(part_number - 1) * plan.part_size();
-                let sha256 = sha256_file_range(staged.path, offset, size).await?;
                 let etag = self
                     .upload_part(
                         context,
                         receipt.upload_id,
                         part_number,
-                        StagedContent {
-                            path: staged.path,
-                            offset,
-                            size,
-                            sha256,
-                        },
+                        &staged,
+                        offset,
+                        size,
                     )
                     .await?;
                 Ok::<_, AppError>(ClientCompletedPart { part_number, etag })
@@ -1007,18 +1132,15 @@ where
         }
     }
 
-    /// Uploads and records one exact multipart part.
-    ///
-    /// # Errors
-    ///
-    /// Returns a classified application error when the part is invalid or a
-    /// persistence or object-storage operation fails.
-    pub async fn upload_part(
+    /// Stores and records one exact part of a staged body.
+    async fn upload_part(
         &self,
         execution: &ExecutionContext,
         upload_id: MultipartUploadId,
         part_number: u32,
-        staged: StagedContent<'_>,
+        staged: &StagedContent<'_>,
+        offset: u64,
+        size: u64,
     ) -> Result<String, AppError> {
         let target = self
             .repository
@@ -1028,38 +1150,45 @@ where
             .plan
             .expected_part_size(part_number)
             .map_err(|_| AppError::validation("invalid_part_number"))?;
-        if staged.size != expected_size {
+        if size != expected_size {
             return Err(AppError::validation("invalid_part_size"));
         }
+        let sha256 = staged.part_sha256(offset, size).await?;
         // A retry sends only what is missing, so each attempt gets further than the last.
         if let Some(part) = target
             .recorded
-            .filter(|part| part.checksum_sha256() == &staged.sha256)
+            .filter(|part| Some(part.checksum_sha256()) == sha256.as_ref())
         {
             return Ok(part.etag().to_owned());
         }
-        let etag = self
-            .objects
-            .upload_part(UploadPartRequest {
-                target: &target.target,
-                key: &target.key,
-                provider_upload_id: &target.provider_upload_id,
-                part_number,
-                path: staged.path,
-                offset: staged.offset,
-                size: staged.size,
-                checksum_sha256: &staged.sha256,
-            })
+        let stored = staged
+            .store_part(
+                self.objects.as_ref(),
+                PartSlot {
+                    target: &target.target,
+                    key: &target.key,
+                    provider_upload_id: &target.provider_upload_id,
+                    part_number,
+                    offset,
+                    size,
+                },
+                sha256,
+            )
             .await
             .map_err(|error| map_object_error(&error))?;
         // A failure leaves the provider session alone: other parts, or a retry with the
         // same key, may still be using it. Expiry cleanup aborts sessions nobody finishes.
-        let part = CompletedPart::new(part_number, etag.as_str(), staged.size, staged.sha256)
-            .map_err(|_| AppError::validation("invalid_part_etag"))?;
+        let part = CompletedPart::new(
+            part_number,
+            stored.etag.as_str(),
+            size,
+            stored.checksum_sha256,
+        )
+        .map_err(|_| AppError::validation("invalid_part_etag"))?;
         self.repository
             .record_multipart_parts(execution, upload_id, &[part])
             .await?;
-        Ok(etag)
+        Ok(stored.etag)
     }
 
     /// Moves a direct upload on: links for the parts storage does not hold yet,
@@ -1442,6 +1571,7 @@ where
                     content_type: &preparation.content_type,
                     expected_size: preparation.size,
                     expected_checksum: &preparation.checksum,
+                    source_was_copied: preparation.source_was_copied,
                 })
                 .await
                 .map_err(|error| map_object_error(&error));
@@ -1532,74 +1662,43 @@ where
         &self,
         preparation: &RestorePreparation,
     ) -> Result<StoredObject, AppError> {
-        tokio::fs::create_dir_all(&self.temporary_directory)
-            .await
-            .map_err(|_| AppError::Internal {
-                category: "temporary_storage",
-            })?;
-        if preparation.size > SINGLE_UPLOAD_MAX_BYTES {
+        // A file sent straight to storage has a checksum per part, whatever its size.
+        if preparation.size > SINGLE_UPLOAD_MAX_BYTES
+            || preparation.checksum.checksum_type() == ObjectChecksumType::Composite
+        {
             let plan = MultipartPlan::for_file_size(preparation.size)
                 .map_err(|error| map_plan_error(&error))?;
-            return copy_large_between_targets(
-                Arc::clone(&self.objects),
-                &self.temporary_directory,
-                preparation,
-                plan,
-            )
-            .await;
+            return copy_large_between_targets(Arc::clone(&self.objects), preparation, plan).await;
         }
 
-        let temporary = tempfile::Builder::new()
-            .prefix("briefcase-restore-")
-            .tempfile_in(&self.temporary_directory)
-            .map_err(|_| AppError::Internal {
-                category: "temporary_storage",
-            })?;
-        let path = temporary.path();
         let metadata = self
             .objects
-            .get_to_file(
+            .head(
                 &preparation.source_target,
                 &preparation.source_key,
                 preparation.source_provider_version_id.as_deref(),
-                path,
             )
             .await
             .map_err(|error| map_object_error(&error))?;
-        if metadata.size != preparation.size {
-            return Err(AppError::Conflict {
-                code: "version_size_mismatch".into(),
-            });
-        }
-        if metadata.checksum.as_ref() != Some(&preparation.checksum) {
-            return Err(AppError::Conflict {
-                code: "version_checksum_mismatch".into(),
-            });
-        }
-        let checksum_sha256 = sha256_file(path).await?;
-        let expected = ObjectChecksum::new(
-            ObjectChecksumAlgorithm::Sha256,
-            ObjectChecksumType::FullObject,
-            STANDARD.encode(checksum_sha256),
-        )
-        .map_err(|_| AppError::Internal {
-            category: "object_checksum",
-        })?;
-        if preparation.checksum != expected {
-            return Err(AppError::Conflict {
-                code: "version_checksum_mismatch".into(),
-            });
-        }
+        validate_restore_source(&metadata, preparation)?;
+        // The destination verifies the bytes against this while it receives them.
+        let checksum_sha256 = full_object_sha256(&preparation.checksum)?;
+        let expected = full_object_checksum(checksum_sha256)?;
         let stored = match self
             .objects
-            .put_file(
-                &preparation.destination_target,
-                &preparation.destination_key,
-                path,
-                &preparation.content_type,
-                preparation.size,
-                &checksum_sha256,
-            )
+            .relay_object(RelayObjectRequest {
+                source: SourceObject {
+                    target: &preparation.source_target,
+                    key: &preparation.source_key,
+                    provider_version_id: preparation.source_provider_version_id.as_deref(),
+                    if_match: metadata.etag.as_deref(),
+                },
+                size: preparation.size,
+                checksum_sha256: &checksum_sha256,
+                target: &preparation.destination_target,
+                key: &preparation.destination_key,
+                content_type: &preparation.content_type,
+            })
             .await
         {
             Ok(stored) => stored,
@@ -1699,7 +1798,6 @@ where
 
 async fn copy_large_between_targets<O>(
     objects: Arc<O>,
-    temporary_directory: &Path,
     preparation: &RestorePreparation,
     plan: MultipartPlan,
 ) -> Result<StoredObject, AppError>
@@ -1733,15 +1831,9 @@ where
         upload_id.clone(),
     );
 
-    let result = transfer_large_restore_parts(
-        objects.as_ref(),
-        temporary_directory,
-        preparation,
-        plan,
-        source_etag,
-        &upload_id,
-    )
-    .await;
+    let result =
+        transfer_large_restore_parts(objects.as_ref(), preparation, plan, source_etag, &upload_id)
+            .await;
     if result.is_err() {
         cleanup.cleanup_now().await;
     } else {
@@ -1752,7 +1844,6 @@ where
 
 async fn transfer_large_restore_parts<O>(
     objects: &O,
-    temporary_directory: &Path,
     preparation: &RestorePreparation,
     plan: MultipartPlan,
     source_etag: &str,
@@ -1769,7 +1860,6 @@ where
     let mut offset = 0_u64;
     let transfer = LargeRestoreTransfer {
         objects,
-        temporary_directory,
         preparation,
         source_etag,
         upload_id,
@@ -1813,7 +1903,6 @@ where
 
 struct LargeRestoreTransfer<'a, O: ?Sized> {
     objects: &'a O,
-    temporary_directory: &'a Path,
     preparation: &'a RestorePreparation,
     source_etag: &'a str,
     upload_id: &'a str,
@@ -1830,45 +1919,68 @@ where
         size: u64,
         full_digest: &mut Sha256,
     ) -> Result<StoredPart, AppError> {
-        let temporary = tempfile::Builder::new()
-            .prefix("briefcase-restore-part-")
-            .tempfile_in(self.temporary_directory)
-            .map_err(|_| AppError::Internal {
-                category: "temporary_storage",
-            })?;
+        let source = SourceObject {
+            target: &self.preparation.source_target,
+            key: &self.preparation.source_key,
+            provider_version_id: self.preparation.source_provider_version_id.as_deref(),
+            if_match: Some(self.source_etag),
+        };
+        // Read once for its checksums, then once more by the transfer: a part is never kept here.
+        let checksum_sha256 = self.digest_part(source, offset, size, full_digest).await?;
         self.objects
-            .get_range_to_file(DownloadRangeRequest {
-                target: &self.preparation.source_target,
-                key: &self.preparation.source_key,
-                provider_version_id: self.preparation.source_provider_version_id.as_deref(),
-                path: temporary.path(),
+            .copy_part(CopyPartRequest {
+                source,
                 offset,
                 size,
-                if_match: Some(self.source_etag),
-            })
-            .await
-            .map_err(|error| map_object_error(&error))?;
-        let checksum_sha256 = sha256_file_and_update(temporary.path(), full_digest).await?;
-        let etag = self
-            .objects
-            .upload_part(UploadPartRequest {
+                checksum_sha256: Some(&checksum_sha256),
                 target: &self.preparation.destination_target,
                 key: &self.preparation.destination_key,
                 provider_upload_id: self.upload_id,
                 part_number,
-                path: temporary.path(),
-                // A restore stages each part in its own temporary file.
-                offset: 0,
-                size,
-                checksum_sha256: &checksum_sha256,
+            })
+            .await
+            .map_err(|error| map_object_error(&error))
+    }
+
+    /// SHA-256 of one range of the source, also added to the whole file's.
+    async fn digest_part(
+        &self,
+        source: SourceObject<'_>,
+        offset: u64,
+        size: u64,
+        full_digest: &mut Sha256,
+    ) -> Result<[u8; 32], AppError> {
+        let end = offset
+            .checked_add(size)
+            .and_then(|exclusive| exclusive.checked_sub(1))
+            .ok_or(AppError::Internal {
+                category: "multipart_plan",
+            })?;
+        let mut object = self
+            .objects
+            .open_object(OpenObjectRequest {
+                target: source.target,
+                key: source.key,
+                provider_version_id: source.provider_version_id,
+                range: Some(ByteRange { start: offset, end }),
             })
             .await
             .map_err(|error| map_object_error(&error))?;
-        Ok(StoredPart {
-            part_number,
-            etag,
-            checksum_sha256,
-        })
+        if object.etag.as_deref() != source.if_match || object.total_size != self.preparation.size {
+            return Err(AppError::conflict("storage_conflict"));
+        }
+        let mut part_digest = Sha256::new();
+        let mut received = 0_u64;
+        while let Some(chunk) = object.body.next().await {
+            let chunk = chunk.map_err(|_| map_object_error(&ObjectStoreError::Unavailable))?;
+            part_digest.update(&chunk);
+            full_digest.update(&chunk);
+            received = received.saturating_add(chunk.len() as u64);
+        }
+        if received != size {
+            return Err(map_object_error(&ObjectStoreError::Unavailable));
+        }
+        Ok(part_digest.finalize().into())
     }
 
     async fn complete_or_reconcile(
@@ -1976,7 +2088,10 @@ fn validate_restore_source(
             code: "version_size_mismatch".into(),
         });
     }
-    if metadata.checksum.as_ref() != Some(&preparation.checksum) {
+    if !preparation
+        .checksum
+        .admits(metadata.checksum.as_ref(), preparation.source_was_copied)
+    {
         return Err(AppError::Conflict {
             code: "version_checksum_mismatch".into(),
         });
@@ -2000,6 +2115,17 @@ fn validate_restored_object(
         });
     }
     Ok(())
+}
+
+/// The SHA-256 inside a checksum of a whole object.
+fn full_object_sha256(checksum: &ObjectChecksum) -> Result<[u8; 32], AppError> {
+    if checksum.checksum_type() == ObjectChecksumType::FullObject
+        && let Ok(bytes) = STANDARD.decode(checksum.encoded_value())
+        && let Ok(digest) = bytes.try_into()
+    {
+        return Ok(digest);
+    }
+    Err(AppError::conflict("version_checksum_mismatch"))
 }
 
 fn full_object_checksum(digest: [u8; 32]) -> Result<ObjectChecksum, AppError> {
@@ -2029,42 +2155,11 @@ fn composite_checksum(parts: &[StoredPart]) -> Result<ObjectChecksum, AppError> 
     })
 }
 
-async fn sha256_file_and_update(
-    path: &Path,
-    full_digest: &mut Sha256,
-) -> Result<[u8; 32], AppError> {
-    let mut file = tokio::fs::File::open(path)
-        .await
-        .map_err(|_| AppError::Internal {
-            category: "temporary_storage",
-        })?;
-    let mut part_digest = Sha256::new();
-    let mut buffer = vec![0_u8; 64 * 1024];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .await
-            .map_err(|_| AppError::Internal {
-                category: "temporary_storage",
-            })?;
-        if read == 0 {
-            break;
-        }
-        part_digest.update(&buffer[..read]);
-        full_digest.update(&buffer[..read]);
-    }
-    Ok(part_digest.finalize().into())
-}
-
 /// Digests exactly one byte range of a staged file.
 ///
 /// The provider verifies a per-part checksum, and each part is a range of the
 /// single staged upload, so the digest is taken over that range alone.
-pub(super) async fn sha256_file_range(
-    path: &Path,
-    offset: u64,
-    length: u64,
-) -> Result<[u8; 32], AppError> {
+async fn sha256_file_range(path: &Path, offset: u64, length: u64) -> Result<[u8; 32], AppError> {
     let mut file = tokio::fs::File::open(path)
         .await
         .map_err(|_| AppError::Internal {
@@ -2093,29 +2188,6 @@ pub(super) async fn sha256_file_range(
         }
         digest.update(&buffer[..read]);
         remaining -= read as u64;
-    }
-    Ok(digest.finalize().into())
-}
-
-async fn sha256_file(path: &Path) -> Result<[u8; 32], AppError> {
-    let mut file = tokio::fs::File::open(path)
-        .await
-        .map_err(|_| AppError::Internal {
-            category: "temporary_storage",
-        })?;
-    let mut digest = Sha256::new();
-    let mut buffer = vec![0_u8; 64 * 1024];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .await
-            .map_err(|_| AppError::Internal {
-                category: "temporary_storage",
-            })?;
-        if read == 0 {
-            break;
-        }
-        digest.update(&buffer[..read]);
     }
     Ok(digest.finalize().into())
 }
@@ -2202,6 +2274,8 @@ mod tests {
     struct FailingRangeStore {
         source_size: u64,
         source_checksum: ObjectChecksum,
+        /// The `ETag` a read of the source answers with.
+        served_etag: &'static str,
         range_was_conditional: AtomicBool,
         source_version_was_bound: AtomicBool,
         block_range: bool,
@@ -2224,24 +2298,41 @@ mod tests {
             Err(ObjectStoreError::Unavailable)
         }
 
-        async fn get_to_file(
+        async fn open_object(
             &self,
-            _target: &StorageTarget,
-            _key: &ObjectKey,
-            _provider_version_id: Option<&str>,
-            _path: &Path,
-        ) -> Result<ObjectMetadata, ObjectStoreError> {
-            Err(ObjectStoreError::Unavailable)
-        }
-
-        async fn get_range_to_file(
-            &self,
-            request: DownloadRangeRequest<'_>,
-        ) -> Result<(), ObjectStoreError> {
-            self.range_was_conditional
-                .store(request.if_match == Some("source-etag"), Ordering::Relaxed);
+            request: OpenObjectRequest<'_>,
+        ) -> Result<OpenObject, ObjectStoreError> {
             self.source_version_was_bound.store(
                 request.provider_version_id == Some("source-version"),
+                Ordering::Relaxed,
+            );
+            let range = request.range.ok_or(ObjectStoreError::Unavailable)?;
+            let mut left = range.length();
+            let body = std::iter::from_fn(move || {
+                let next = usize::try_from(left.min(1 << 20))
+                    .ok()
+                    .filter(|size| *size > 0)?;
+                left -= next as u64;
+                Some(Ok(Bytes::from(vec![0; next])))
+            });
+            Ok(OpenObject {
+                total_size: self.source_size,
+                range: Some(range),
+                etag: Some(self.served_etag.to_owned()),
+                body: Box::pin(stream::iter(body)),
+            })
+        }
+
+        async fn copy_part(
+            &self,
+            request: CopyPartRequest<'_>,
+        ) -> Result<StoredPart, ObjectStoreError> {
+            self.range_was_conditional.store(
+                request.source.if_match == Some("source-etag"),
+                Ordering::Relaxed,
+            );
+            self.source_version_was_bound.store(
+                request.source.provider_version_id == Some("source-version"),
                 Ordering::Relaxed,
             );
             if self.block_range {
@@ -2325,13 +2416,6 @@ mod tests {
             Ok(())
         }
 
-        async fn open_object(
-            &self,
-            _request: OpenObjectRequest<'_>,
-        ) -> Result<OpenObject, ObjectStoreError> {
-            Err(ObjectStoreError::Unavailable)
-        }
-
         async fn validate_configuration(
             &self,
             _target: &StorageTarget,
@@ -2408,6 +2492,7 @@ mod tests {
         let store = Arc::new(FailingRangeStore {
             source_size: size,
             source_checksum: source_checksum.clone(),
+            served_etag: "source-etag",
             range_was_conditional: AtomicBool::new(false),
             source_version_was_bound: AtomicBool::new(false),
             block_range: false,
@@ -2426,18 +2511,89 @@ mod tests {
             content_type: "application/octet-stream".to_owned(),
             size,
             checksum: source_checksum,
+            source_was_copied: false,
         };
-        let directory = tempfile::tempdir()?;
 
-        let result =
-            copy_large_between_targets(Arc::clone(&store), directory.path(), &preparation, plan)
-                .await;
+        let result = copy_large_between_targets(Arc::clone(&store), &preparation, plan).await;
 
         assert!(result.is_err());
         assert!(store.range_was_conditional.load(Ordering::Relaxed));
         assert!(store.source_version_was_bound.load(Ordering::Relaxed));
         assert_eq!(store.aborts.load(Ordering::Relaxed), 1);
         assert_eq!(store.deletes.load(Ordering::Relaxed), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_source_that_changed_is_never_copied() -> anyhow::Result<()> {
+        let size = SINGLE_UPLOAD_MAX_BYTES + 1;
+        let plan = MultipartPlan::for_file_size(size)?;
+        let source_checksum = ObjectChecksum::new(
+            ObjectChecksumAlgorithm::Sha256,
+            ObjectChecksumType::Composite,
+            format!("{}-{}", STANDARD.encode([7_u8; 32]), plan.part_count()),
+        )?;
+        let store = Arc::new(FailingRangeStore {
+            source_size: size,
+            source_checksum: source_checksum.clone(),
+            served_etag: "another-etag",
+            range_was_conditional: AtomicBool::new(false),
+            source_version_was_bound: AtomicBool::new(false),
+            block_range: false,
+            range_started: Notify::new(),
+            aborts: AtomicUsize::new(0),
+            deletes: AtomicUsize::new(0),
+        });
+        let preparation = RestorePreparation {
+            entry_id: EntryId::new(),
+            new_version_id: VersionId::new(),
+            source_target: test_target("source"),
+            source_key: ObjectKey::new("entries/source/versions/one")?,
+            source_provider_version_id: Some("source-version".to_owned()),
+            destination_target: test_target("destination"),
+            destination_key: ObjectKey::new("entries/destination/versions/two")?,
+            content_type: "application/octet-stream".to_owned(),
+            size,
+            checksum: source_checksum,
+            source_was_copied: false,
+        };
+
+        let result = copy_large_between_targets(Arc::clone(&store), &preparation, plan).await;
+
+        assert!(matches!(result, Err(AppError::Conflict { .. })));
+        assert!(!store.range_was_conditional.load(Ordering::Relaxed));
+        assert_eq!(store.aborts.load(Ordering::Relaxed), 1);
+        assert_eq!(store.deletes.load(Ordering::Relaxed), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_staged_part_is_known_only_where_it_is_exactly_one_received_part() -> anyhow::Result<()> {
+        let target = test_target("staging");
+        let key = ObjectKey::new("uploads/one")?;
+        let object = StagedObject {
+            source: SourceObject {
+                target: &target,
+                key: &key,
+                provider_version_id: None,
+                if_match: None,
+            },
+            part_sha256: &[[1; 32], [2; 32], [3; 32]],
+            part_size: 8,
+        };
+        assert_eq!(object.known_sha256(0, 8, 20), Some([1; 32]));
+        assert_eq!(
+            object.known_sha256(16, 4, 20),
+            Some([3; 32]),
+            "the last part"
+        );
+        for (offset, size, total) in [(0, 16, 20), (4, 8, 20), (8, 4, 20), (24, 8, 40)] {
+            assert_eq!(
+                object.known_sha256(offset, size, total),
+                None,
+                "{offset}+{size}"
+            );
+        }
         Ok(())
     }
 
@@ -2453,6 +2609,7 @@ mod tests {
         let store = Arc::new(FailingRangeStore {
             source_size: size,
             source_checksum: source_checksum.clone(),
+            served_etag: "source-etag",
             range_was_conditional: AtomicBool::new(false),
             source_version_was_bound: AtomicBool::new(false),
             block_range: true,
@@ -2471,12 +2628,11 @@ mod tests {
             content_type: "application/octet-stream".to_owned(),
             size,
             checksum: source_checksum,
+            source_was_copied: false,
         };
-        let directory = tempfile::tempdir()?;
-        let directory_path = directory.path().to_owned();
         let operation = tokio::spawn({
             let store = Arc::clone(&store);
-            async move { copy_large_between_targets(store, &directory_path, &preparation, plan).await }
+            async move { copy_large_between_targets(store, &preparation, plan).await }
         });
 
         store.range_started.notified().await;

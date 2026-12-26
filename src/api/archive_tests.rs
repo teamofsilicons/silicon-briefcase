@@ -21,7 +21,9 @@ use super::{
 };
 use crate::{
     application::{
-        content::{ContentRepository as _, Prepared, SmallUploadCommand, StagedContent},
+        content::{
+            ContentRepository as _, Prepared, SmallUploadCommand, StagedBytes, StagedContent,
+        },
         context::ExecutionContext,
         idempotency::IdempotencyKey,
         ports::{ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType, StoredObject},
@@ -43,8 +45,7 @@ pub(super) async fn publish(
     tokio::fs::write(&staged, bytes).await?;
     let digest: [u8; 32] = Sha256::digest(bytes).into();
     let payload = StagedContent {
-        path: staged.as_path(),
-        offset: 0,
+        bytes: StagedBytes::File(staged.as_path()),
         size: bytes.len() as u64,
         sha256: digest,
     };

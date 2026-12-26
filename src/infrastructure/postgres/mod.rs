@@ -192,26 +192,28 @@ pub async fn ready(pool: &PgPool) -> bool {
 
 #[derive(Clone, Copy, Debug, sqlx::FromRow)]
 struct RoleCapabilities {
-    rolsuper: bool,
-    rolbypassrls: bool,
-}
-
-impl RoleCapabilities {
-    const fn bypasses_row_level_security(self) -> bool {
-        self.rolsuper || self.rolbypassrls
-    }
+    /// Superuser or `BYPASSRLS` itself.
+    exempt: bool,
+    /// May become a role that is, with `SET ROLE`.
+    may_become_exempt: bool,
+    /// Owns a table whose rules do not hold back its owner.
+    owns_unforced_table: bool,
 }
 
 /// Verifies that an API connection cannot bypass tenant row-level security.
 ///
 /// # Errors
 ///
-/// Returns an error when the effective role cannot be inspected or has
-/// superuser/`BYPASSRLS` authority.
+/// Returns an error when the effective role cannot be inspected, has
+/// superuser/`BYPASSRLS` authority, may take it, or owns a table whose rules do
+/// not apply to its owner.
 pub async fn verify_tenant_isolated_role(pool: &PgPool) -> anyhow::Result<()> {
     let capabilities = role_capabilities(pool).await?;
-    if capabilities.bypasses_row_level_security() {
+    if capabilities.exempt || capabilities.may_become_exempt {
         bail!("API database role must not be SUPERUSER or BYPASSRLS");
+    }
+    if capabilities.owns_unforced_table {
+        bail!("API database role must not own tables whose row rules skip their owner");
     }
     Ok(())
 }
@@ -224,7 +226,7 @@ pub async fn verify_tenant_isolated_role(pool: &PgPool) -> anyhow::Result<()> {
 /// superuser and `BYPASSRLS` authority.
 pub async fn verify_cross_tenant_role(pool: &PgPool) -> anyhow::Result<()> {
     let capabilities = role_capabilities(pool).await?;
-    if !capabilities.bypasses_row_level_security() {
+    if !capabilities.exempt {
         bail!("worker database role requires SUPERUSER or BYPASSRLS");
     }
     Ok(())
@@ -232,9 +234,21 @@ pub async fn verify_cross_tenant_role(pool: &PgPool) -> anyhow::Result<()> {
 
 async fn role_capabilities(pool: &PgPool) -> anyhow::Result<RoleCapabilities> {
     sqlx::query_as::<_, RoleCapabilities>(
-        "SELECT rolsuper, rolbypassrls \
-           FROM pg_catalog.pg_roles \
-          WHERE rolname = current_user",
+        "SELECT own.rolsuper OR own.rolbypassrls AS exempt, \
+                EXISTS ( \
+                    SELECT 1 FROM pg_catalog.pg_roles AS other \
+                     WHERE (other.rolsuper OR other.rolbypassrls) \
+                       AND pg_catalog.pg_has_role(own.oid, other.oid, 'MEMBER') \
+                ) AS may_become_exempt, \
+                EXISTS ( \
+                    SELECT 1 FROM pg_catalog.pg_class AS held \
+                      JOIN pg_catalog.pg_namespace AS schema ON schema.oid = held.relnamespace \
+                     WHERE schema.nspname = 'briefcase' AND held.relrowsecurity \
+                       AND NOT held.relforcerowsecurity \
+                       AND pg_catalog.pg_has_role(own.oid, held.relowner, 'USAGE') \
+                ) AS owns_unforced_table \
+           FROM pg_catalog.pg_roles AS own \
+          WHERE own.rolname = current_user",
     )
     .fetch_optional(pool)
     .await

@@ -3,7 +3,8 @@
 use std::{any::Any, time::Instant};
 
 use axum::{
-    extract::{MatchedPath, Request},
+    extract::{MatchedPath, Request, State},
+    http::{HeaderValue, Version, header},
     middleware::Next,
     response::{IntoResponse as _, Response},
 };
@@ -11,6 +12,8 @@ use tracing::{Instrument as _, info, info_span};
 use uuid::Uuid;
 
 use crate::{config::endpoints::VERSION_POLICY_URL, error::AppError, request_context};
+
+use super::state::Draining;
 
 /// Negotiates and enforces the contract on every versioned request.
 pub(crate) async fn contract(
@@ -174,6 +177,23 @@ fn normalize_error_response(response: Response) -> Response {
         }
     }
     Response::from_parts(replacement_parts, replacement_body)
+}
+
+/// Asks for a kept connection to be closed once this copy is stopping, so that
+/// no request is sent into one that closes at the same moment.
+pub(crate) async fn give_back_connection(
+    State(draining): State<Draining>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let keeps_connection = matches!(request.version(), Version::HTTP_10 | Version::HTTP_11);
+    let mut response = next.run(request).await;
+    if keeps_connection && draining.is_on() {
+        response
+            .headers_mut()
+            .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    }
+    response
 }
 
 const fn request_id_header() -> http::HeaderName {

@@ -33,7 +33,14 @@ pub(crate) async fn health() -> Json<StatusBody> {
 }
 
 pub(crate) async fn ready(State(state): State<AppState>) -> Result<Json<StatusBody>, AppError> {
-    if !postgres::ready(&state.database).await {
+    if state.draining.is_on() {
+        return Err(AppError::DependencyUnavailable {
+            dependency: "stopping",
+        });
+    }
+    // A database user the row rules do not hold back would answer every request, with too much.
+    if let Err(error) = postgres::verify_tenant_isolated_role(&state.database).await {
+        tracing::warn!(event = "not_ready", reason = %error, "this copy takes no requests");
         return Err(AppError::DependencyUnavailable {
             dependency: "database",
         });

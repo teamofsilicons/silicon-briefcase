@@ -38,11 +38,13 @@ fn settings(bucket: String) -> anyhow::Result<S3Settings> {
     Ok(S3Settings {
         region: std::env::var("BRIEFCASE_S3_REGION").unwrap_or_else(|_| "us-east-1".to_owned()),
         bucket,
+        former_bucket: None,
         key_prefix: "tests".to_owned(),
         force_path_style: endpoint_url.is_some(),
         endpoint_url,
         encryption: S3Encryption::SseS3,
         temporary_directory: std::env::temp_dir(),
+        temporary_max_mib: std::num::NonZeroU32::MIN,
         operation_timeout: Duration::from_secs(30),
         files_url: std::env::var("BRIEFCASE_FILES_URL")
             .ok()
@@ -128,6 +130,7 @@ async fn opening_an_object_streams_the_whole_body_and_exact_ranges() -> anyhow::
                 .checksum
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("put has no checksum"))?,
+            source_was_copied: false,
         })
         .await?;
     let copied = store

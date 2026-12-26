@@ -29,7 +29,8 @@ use crate::{
         accounts::{AccountDirectory, AccountsGateway},
         gemini::GeminiEmbeddingService,
         postgres::{self, PostgresContentRepository, PostgresRepository, accounts::AccountStore},
-        s3::S3ObjectStore,
+        s3::{S3ObjectStore, staging_storage_target},
+        staging::UploadStaging,
     },
 };
 
@@ -53,7 +54,7 @@ use handlers::{
     entries, invitations, locations, notifications, obo, permissions, reports, sharing, system,
     usage,
 };
-use state::{AppState, ContentUseCases, DelegatedUploadUseCases};
+use state::{AppState, ContentUseCases, DelegatedUploadUseCases, Draining};
 
 /// Builds the dependency graph, binds the configured listener, and serves the
 /// complete HTTP contract until graceful shutdown.
@@ -92,14 +93,15 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let content: Arc<ContentUseCases> = Arc::new(ContentService::new(
         content_repository,
         Arc::clone(&object_store),
-        settings.s3.temporary_directory.clone(),
     ));
-    let gateway = AccountsGateway::new(&settings.accounts).map_err(|error| {
-        anyhow::anyhow!(
-            "Silicon Accounts at {} ({ACCOUNTS_BACKEND_URL_VARIABLE}): {error}",
-            settings.accounts.backend_url
-        )
-    })?;
+    let gateway = AccountsGateway::new(&settings.accounts)
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "Silicon Accounts at {} ({ACCOUNTS_BACKEND_URL_VARIABLE}): {error}",
+                settings.accounts.backend_url
+            )
+        })?
+        .sharing_lookups(database.clone());
     let accounts = AccountDirectory::new(
         Arc::new(gateway),
         AccountStore::new(database.clone()),
@@ -111,6 +113,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
             "BRIEFCASE_PROOF_ISSUERS is empty: no app may act for an account through /api/v1/obo/*"
         );
     }
+    let draining = Draining::default();
     let state = AppState {
         contacts: Some(Arc::new(
             crate::infrastructure::contacts::ContactsGateway::new(settings.apps.contacts.as_str())
@@ -128,6 +131,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         content_adapter: concrete_content,
         delegated_uploads,
         database: database.clone(),
+        draining: draining.clone(),
         contract_database: Some(database.clone()),
         mapper: mapping::ResponseMapper::new(
             &settings.server.public_base_url,
@@ -135,7 +139,13 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         ),
         upload_tickets: upload_ticket::UploadTickets::new(&settings.accounts.app_secret)
             .map_err(|error| anyhow::anyhow!("upload ticket key: {error}"))?,
-        temporary_directory: settings.s3.temporary_directory.clone(),
+        staging: UploadStaging::new(
+            object_store,
+            database.clone(),
+            staging_storage_target(&settings.s3),
+            settings.s3.temporary_directory.clone(),
+            settings.s3.temporary_max_mib.get(),
+        ),
         webhook_settings: settings.webhook.clone(),
         gemini,
     };
@@ -147,50 +157,63 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         listener,
         application,
         database,
-        settings.server.shutdown_timeout,
+        &draining,
+        &settings.server,
+        crate::shutdown::signal(),
     )
     .await
 }
 
+/// Serves until `stop`, then in three steps: say so and go on serving, so that
+/// whoever sends requests here has time to stop; take no new connection and
+/// finish what is running; close the database. All of it within the deadline.
 async fn serve_until_shutdown(
     listener: tokio::net::TcpListener,
     application: Router,
     database: sqlx::PgPool,
-    shutdown_timeout: Duration,
+    draining: &Draining,
+    settings: &ServerSettings,
+    stop: impl Future<Output = ()>,
 ) -> anyhow::Result<()> {
-    let (shutdown_sender, mut shutdown_receiver) = tokio::sync::watch::channel(false);
-    let graceful_shutdown = async move {
-        while !*shutdown_receiver.borrow_and_update() {
-            if shutdown_receiver.changed().await.is_err() {
-                return;
-            }
-        }
-    };
+    let (close, closed) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(listener, application)
-        .with_graceful_shutdown(graceful_shutdown)
+        .with_graceful_shutdown(async move {
+            let _ = closed.await;
+        })
         .into_future();
     tokio::pin!(server);
 
-    let server_result = tokio::select! {
+    let timeout = settings.shutdown_timeout;
+    let mut deadline = None;
+    let served = tokio::select! {
         result = &mut server => result,
-        () = crate::shutdown::signal() => {
-            let _ = shutdown_sender.send(true);
-            if let Ok(result) = tokio::time::timeout(shutdown_timeout, &mut server).await {
+        () = stop => {
+            let until = tokio::time::Instant::now() + timeout;
+            deadline = Some(until);
+            draining.begin();
+            if let Ok(result) = tokio::time::timeout(settings.shutdown_notice, &mut server).await {
                 result
             } else {
-                tracing::warn!(?shutdown_timeout, "HTTP graceful-shutdown deadline exceeded");
-                Ok(())
+                let _ = close.send(());
+                if let Ok(result) = tokio::time::timeout_at(until, &mut server).await {
+                    result
+                } else {
+                    tracing::warn!(?timeout, "HTTP graceful-shutdown deadline exceeded");
+                    Ok(())
+                }
             }
         }
     };
 
-    if tokio::time::timeout(shutdown_timeout, database.close())
+    // Connections of requests cut off above come back within moments.
+    let close_by = deadline.unwrap_or_else(tokio::time::Instant::now) + Duration::from_secs(1);
+    if tokio::time::timeout_at(close_by, database.close())
         .await
         .is_err()
     {
-        tracing::warn!(?shutdown_timeout, "database pool close deadline exceeded");
+        tracing::warn!(?timeout, "database pool close deadline exceeded");
     }
-    server_result?;
+    served?;
     Ok(())
 }
 
@@ -278,6 +301,10 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
             HeaderValue::from_static("private, no-store"),
         ))
         .layer(axum_middleware::from_fn(middleware::request_scope))
+        .layer(axum_middleware::from_fn_with_state(
+            state.draining.clone(),
+            middleware::give_back_connection,
+        ))
         .with_state(state)
 }
 
@@ -565,7 +592,7 @@ mod drives_tests;
 #[cfg(test)]
 mod locations_tests;
 #[cfg(test)]
-mod memory_store;
+pub(crate) mod memory_store;
 #[cfg(test)]
 mod organizations_tests;
 #[cfg(test)]

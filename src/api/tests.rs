@@ -1,4 +1,8 @@
-use std::{num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{
+    num::{NonZeroU32, NonZeroUsize},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{
     Router,
@@ -26,7 +30,8 @@ use crate::{
     infrastructure::{
         accounts::{AccountDirectory, AccountsGateway, test_support::TestIssuer},
         postgres::{PostgresContentRepository, PostgresRepository, accounts::AccountStore},
-        s3::S3ObjectStore,
+        s3::{S3ObjectStore, staging_storage_target},
+        staging::UploadStaging,
     },
 };
 
@@ -495,11 +500,13 @@ pub(crate) fn test_state_with_store(
     let s3 = S3Settings {
         region: "ap-south-1".to_owned(),
         bucket: "briefcase-test".to_owned(),
+        former_bucket: None,
         key_prefix: "organizations".to_owned(),
         endpoint_url: None,
         force_path_style: false,
         encryption: S3Encryption::SseS3,
         temporary_directory: std::env::temp_dir().join("silicon-briefcase-tests"),
+        temporary_max_mib: NonZeroU32::MIN.saturating_add(63),
         operation_timeout: Duration::from_secs(1),
         files_url: None,
         accelerate: false,
@@ -525,7 +532,6 @@ pub(crate) fn test_state_with_store(
     let content: Arc<ContentUseCases> = Arc::new(ContentService::new(
         content_repository,
         Arc::clone(&object_store),
-        s3.temporary_directory.clone(),
     ));
     let delegated_uploads: Arc<DelegatedUploadUseCases> = Arc::new(DelegatedUploadService::new(
         delegated_repository,
@@ -559,6 +565,7 @@ pub(crate) fn test_state_with_store(
         max_concurrent_requests: nonzero(32)?,
         max_concurrent_restores: nonzero(2)?,
         shutdown_timeout: Duration::from_secs(1),
+        shutdown_notice: Duration::from_millis(100),
     };
     let state = AppState {
         contacts: None,
@@ -568,12 +575,19 @@ pub(crate) fn test_state_with_store(
         content,
         content_adapter: concrete_content,
         delegated_uploads,
-        database,
+        database: database.clone(),
+        draining: super::state::Draining::default(),
         contract_database: None,
         mapper: ResponseMapper::new(&server.public_base_url, server.public_site_base_url.clone()),
         upload_tickets: super::upload_ticket::UploadTickets::new(&accounts.app_secret)
             .map_err(|error| anyhow::anyhow!("{error}"))?,
-        temporary_directory: s3.temporary_directory,
+        staging: UploadStaging::new(
+            object_store,
+            database.clone(),
+            staging_storage_target(&s3),
+            s3.temporary_directory.clone(),
+            64,
+        ),
         webhook_settings: webhook.clone(),
         gemini: None,
     };

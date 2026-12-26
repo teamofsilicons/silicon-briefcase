@@ -1,6 +1,9 @@
 //! Cloneable dependencies shared by HTTP handlers.
 
-use std::{path::PathBuf, sync::Arc};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use crate::{
     application::{
@@ -10,7 +13,7 @@ use crate::{
         service::MetadataService,
     },
     config::WebhookSettings,
-    infrastructure::accounts::AccountDirectory,
+    infrastructure::{accounts::AccountDirectory, staging::UploadStaging},
 };
 use sqlx::PgPool;
 
@@ -19,6 +22,21 @@ use super::{mapping::ResponseMapper, upload_ticket::UploadTickets};
 pub(crate) type ContentUseCases = ContentService<dyn ContentRepository, dyn ObjectStore>;
 pub(crate) type DelegatedUploadUseCases =
     DelegatedUploadService<dyn DelegatedUploadRepository, dyn ObjectStore>;
+
+/// Whether this copy has been told to stop. It still answers, but wants no more
+/// requests: `/readyz` says 503, and kept connections are given back.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Draining(Arc<AtomicBool>);
+
+impl Draining {
+    pub(crate) fn begin(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn is_on(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
 
 /// Immutable process dependencies cloned into Axum route services.
 #[derive(Clone)]
@@ -32,10 +50,11 @@ pub(crate) struct AppState {
     pub(crate) content_adapter: Arc<crate::infrastructure::postgres::PostgresContentRepository>,
     pub(crate) delegated_uploads: Arc<DelegatedUploadUseCases>,
     pub(crate) database: PgPool,
+    pub(crate) draining: Draining,
     pub(crate) contract_database: Option<PgPool>,
     pub(crate) mapper: ResponseMapper,
     pub(crate) upload_tickets: UploadTickets,
-    pub(crate) temporary_directory: PathBuf,
+    pub(crate) staging: UploadStaging,
     pub(crate) webhook_settings: WebhookSettings,
     pub(crate) gemini: Option<Arc<crate::infrastructure::gemini::GeminiEmbeddingService>>,
 }

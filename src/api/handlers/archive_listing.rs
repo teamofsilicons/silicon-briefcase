@@ -4,8 +4,13 @@
 //! The caller needs read access to the file, exactly as for its content.
 //! Zip archives are listed from their central directory (ranged reads of the
 //! end of the file); tar archives are read as a stream within byte and entry
-//! limits; 7z archives up to 512 MiB are copied to a private temporary file
-//! to read their index. The listing reports whether it was cut short.
+//! limits; the index of a 7z archive of up to 512 MiB is read in ranges too.
+//! Nothing is copied to a disk. The listing reports whether it was cut short.
+
+use std::{
+    collections::VecDeque,
+    io::{Read, Seek, SeekFrom},
+};
 
 use axum::{
     Json,
@@ -18,7 +23,6 @@ use axum::{
 };
 use futures::StreamExt as _;
 use serde::Deserialize;
-use tokio::io::AsyncWriteExt as _;
 use tokio_util::io::{StreamReader, SyncIoBridge};
 use uuid::Uuid;
 
@@ -37,8 +41,8 @@ use crate::{
     error::AppError,
 };
 
-/// Listings that read whole archives (tar streams, 7z copies) run a few at a
-/// time; the others wait for a slot.
+/// Listings that read a whole archive (tar streams) or go back and forth in one
+/// (7z) run a few at a time; the others wait for a slot.
 static LISTING_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 /// Query of an archive listing.
@@ -208,52 +212,114 @@ async fn list_seven_zip(
     entry_id: EntryId,
     limit: usize,
 ) -> Result<ArchiveListing, AppError> {
-    let delivery = state
-        .content
-        .open_content(context, entry_id, ContentIntent::Render, None)
-        .await?;
-    if delivery.total_size > MAX_SEVEN_ZIP_BYTES {
+    let block = RangeRequest::Between(0, BLOCK_BYTES - 1);
+    let (first, size) = read_range(state, context, entry_id, block).await?;
+    if size > MAX_SEVEN_ZIP_BYTES {
         return Err(refused(ArchiveError::TooLarge {
             limit: MAX_SEVEN_ZIP_BYTES,
         }));
     }
-    tokio::fs::create_dir_all(&state.temporary_directory)
-        .await
-        .map_err(|_| temporary_failed())?;
-    let copy = tempfile::Builder::new()
-        .prefix("briefcase-archive-")
-        .tempfile_in(&state.temporary_directory)
-        .map_err(|_| temporary_failed())?;
-    let (file, path) = copy.into_parts();
-    let mut writer = tokio::fs::File::from_std(file);
-    let mut body = delivery.body;
-    let mut written = 0_u64;
-    while let Some(chunk) = body.next().await {
-        let chunk = chunk.map_err(|_| storage_failed())?;
-        written += chunk.len() as u64;
-        if written > MAX_SEVEN_ZIP_BYTES {
-            return Err(refused(ArchiveError::TooLarge {
-                limit: MAX_SEVEN_ZIP_BYTES,
-            }));
-        }
-        writer
-            .write_all(&chunk)
-            .await
-            .map_err(|_| temporary_failed())?;
-    }
-    writer.flush().await.map_err(|_| temporary_failed())?;
-    drop(writer);
+    let mut archive = RangedArchive {
+        state: state.clone(),
+        context: context.clone(),
+        entry_id,
+        runtime: tokio::runtime::Handle::current(),
+        size,
+        position: 0,
+        blocks: VecDeque::from([(0, first)]),
+        failure: None,
+    };
     tokio::task::spawn_blocking(move || {
-        let mut file = std::fs::File::open(&path).map_err(|_| ArchiveError::Malformed("copy"))?;
-        let listing = archive_listing::seven_zip_entries(&mut file, limit);
-        drop(path);
-        listing
+        let listing = archive_listing::seven_zip_entries(&mut archive, limit);
+        match archive.failure {
+            Some(failure) => Err(failure),
+            None => listing.map_err(refused),
+        }
     })
     .await
     .map_err(|_| AppError::Internal {
         category: "archive_listing",
     })?
-    .map_err(refused)
+}
+
+/// Bytes of a 7z archive read at a time, and how many such blocks are kept:
+/// its index is a few reads at the end of the file, close to each other.
+const BLOCK_BYTES: u64 = 1024 * 1024;
+const KEPT_BLOCKS: usize = 4;
+
+/// A stored file read from a blocking thread, in blocks and in any order.
+struct RangedArchive {
+    state: AppState,
+    context: ExecutionContext,
+    entry_id: EntryId,
+    runtime: tokio::runtime::Handle,
+    size: u64,
+    position: u64,
+    /// The blocks read last, by their place in the file.
+    blocks: VecDeque<(u64, Vec<u8>)>,
+    /// Why storage could not be read; the archive itself may be fine.
+    failure: Option<AppError>,
+}
+
+impl RangedArchive {
+    fn load(&mut self, block: u64) -> std::io::Result<()> {
+        let start = block * BLOCK_BYTES;
+        let end = (start + BLOCK_BYTES).min(self.size) - 1;
+        let read = self.runtime.block_on(read_range(
+            &self.state,
+            &self.context,
+            self.entry_id,
+            RangeRequest::Between(start, end),
+        ));
+        let failure = match read {
+            Ok((bytes, size)) if size == self.size && bytes.len() as u64 == end - start + 1 => {
+                self.blocks.truncate(KEPT_BLOCKS - 1);
+                self.blocks.push_front((block, bytes));
+                return Ok(());
+            }
+            // Another version took its place in the meantime.
+            Ok(_) => AppError::conflict("version_conflict"),
+            Err(error) => error,
+        };
+        self.failure = Some(failure);
+        Err(std::io::Error::other("the archive could not be read"))
+    }
+}
+
+impl Read for RangedArchive {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.position >= self.size || buffer.is_empty() {
+            return Ok(0);
+        }
+        let block = self.position / BLOCK_BYTES;
+        if !self.blocks.iter().any(|(held, _)| *held == block) {
+            self.load(block)?;
+        }
+        let offset = usize::try_from(self.position % BLOCK_BYTES).unwrap_or(usize::MAX);
+        let bytes = self
+            .blocks
+            .iter()
+            .find(|(held, _)| *held == block)
+            .and_then(|(_, bytes)| bytes.get(offset..))
+            .unwrap_or_default();
+        let taken = bytes.len().min(buffer.len());
+        buffer[..taken].copy_from_slice(&bytes[..taken]);
+        self.position += taken as u64;
+        Ok(taken)
+    }
+}
+
+impl Seek for RangedArchive {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let position = match to {
+            SeekFrom::Start(position) => Some(position),
+            SeekFrom::End(offset) => self.size.checked_add_signed(offset),
+            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
+        };
+        self.position =
+            position.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+        Ok(self.position)
+    }
 }
 
 fn refused(error: ArchiveError) -> AppError {
@@ -288,11 +354,5 @@ fn empty_as_malformed(error: AppError) -> AppError {
 const fn storage_failed() -> AppError {
     AppError::DependencyUnavailable {
         dependency: "object_storage",
-    }
-}
-
-const fn temporary_failed() -> AppError {
-    AppError::Internal {
-        category: "temporary_archive_copy",
     }
 }

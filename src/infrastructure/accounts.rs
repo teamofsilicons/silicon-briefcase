@@ -7,8 +7,9 @@
 //! - Every bearer request is introspected online. Only active access tokens
 //!   issued to Briefcase are accepted; authorization answers are never cached.
 //! - Proofs (`sap_…`) are verified with Silicon Accounts on every use.
-//! - Account lookups spend a local budget kept inside Silicon Accounts' 600
-//!   lookups a minute per app; callers consult the account cache first.
+//! - Account lookups spend one budget, shared by every copy of the API, kept
+//!   inside Silicon Accounts' 600 lookups a minute per app; callers consult the
+//!   account cache first.
 
 use std::{sync::Arc, time::Duration};
 
@@ -17,6 +18,7 @@ use silicon_accounts_client::{
     AccountSummary, AccountsClient, AppClient, Claims, Error as ClientError, Jwks,
     ProofVerification, TokenError, UserInfo, VerifyOptions, verify_access_token,
 };
+use sqlx::PgPool;
 use thiserror::Error;
 
 use crate::{config::AccountsSettings, error::AppError};
@@ -27,7 +29,7 @@ mod jwks;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use budget::{ExpiringMap, LOOKUPS_PER_MINUTE, TokenBucket};
+pub use budget::{LOOKUPS_PER_MINUTE, SharedBudget, TokenBucket};
 pub use directory::{AccountDirectory, DriveOwner};
 pub use jwks::{JwksCache, MAX_AGE as JWKS_MAX_AGE, UNKNOWN_KEY_REFETCH_INTERVAL};
 
@@ -121,6 +123,7 @@ pub struct AccountsGateway {
     app_secret: SecretString,
     jwks: JwksCache,
     lookups: TokenBucket,
+    shared_lookups: Option<SharedBudget>,
 }
 
 impl std::fmt::Debug for AccountsGateway {
@@ -156,7 +159,19 @@ impl AccountsGateway {
             app_secret: settings.app_secret.clone(),
             jwks: JwksCache::default(),
             lookups: TokenBucket::per_minute(LOOKUPS_PER_MINUTE),
+            shared_lookups: None,
         })
+    }
+
+    /// Shares the lookup budget with every other copy, through the database.
+    #[must_use]
+    pub fn sharing_lookups(mut self, database: PgPool) -> Self {
+        self.shared_lookups = Some(SharedBudget::new(
+            database,
+            "accounts-lookups",
+            LOOKUPS_PER_MINUTE,
+        ));
+        self
     }
 
     /// Starts from a known key set instead of fetching one (tests, warm starts).
@@ -326,7 +341,7 @@ impl AccountsGateway {
         &self,
         uuid: &str,
     ) -> Result<Option<(String, Option<String>)>, AccountsError> {
-        self.spend_lookup()?;
+        self.spend_lookup().await?;
         match self.app().user(uuid).await {
             Ok(member)
                 if member.uuid == uuid
@@ -348,7 +363,7 @@ impl AccountsGateway {
     /// Returns [`AccountsError::RateLimited`] when the lookup budget is spent,
     /// or a service error.
     pub async fn lookup(&self, uuid: &str) -> Result<Option<AccountSummary>, AccountsError> {
-        self.spend_lookup()?;
+        self.spend_lookup().await?;
         not_found_as_none(self.app().lookup(uuid).await)
     }
 
@@ -360,7 +375,7 @@ impl AccountsGateway {
     /// Returns [`AccountsError::RateLimited`] when the lookup budget is spent,
     /// or a service error.
     pub async fn lookup_by_id(&self, id: &str) -> Result<Option<AccountSummary>, AccountsError> {
-        self.spend_lookup()?;
+        self.spend_lookup().await?;
         not_found_as_none(self.app().lookup_by_id(id).await)
     }
 
@@ -386,12 +401,20 @@ impl AccountsGateway {
             })
     }
 
-    fn spend_lookup(&self) -> Result<(), AccountsError> {
-        self.lookups
-            .try_take()
-            .map_err(|wait| AccountsError::RateLimited {
-                retry_after_seconds: wait.as_secs().max(1),
-            })
+    async fn spend_lookup(&self) -> Result<(), AccountsError> {
+        let taken = match &self.shared_lookups {
+            Some(shared) => shared.try_take().await.map_err(|error| {
+                tracing::error!(event = "lookup_budget_failed", error = %error, "the lookup budget could not be read");
+                AccountsError::Unavailable {
+                    code: "lookup_budget".to_owned(),
+                    message: "Briefcase could not read its lookup budget.".to_owned(),
+                }
+            })?,
+            None => self.lookups.try_take(),
+        };
+        taken.map_err(|wait| AccountsError::RateLimited {
+            retry_after_seconds: wait.as_secs().max(1),
+        })
     }
 }
 

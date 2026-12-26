@@ -388,7 +388,7 @@ where
         cancel_claim(pool, job, lease_token).await?;
         return Ok(ProcessOutcome::Cancelled);
     }
-    let (target, key) = match cleanup_target(job) {
+    let (target, key, version) = match cleanup_target(objects, job) {
         Ok(target) => target,
         Err(code) => {
             return retry_claim(pool, job, lease_token, retry_base, max_retry_delay, code).await;
@@ -418,13 +418,11 @@ where
             let light = if target.role_arn.is_some() {
                 Ok(())
             } else {
-                objects.delete(&target, &key.light_copy(), None).await
+                objects.erase(&target, &key.light_copy(), None).await
             };
             match light {
                 Ok(()) | Err(ObjectStoreError::NotFound) => {
-                    objects
-                        .delete(&target, &key, job.object_version_id.as_deref())
-                        .await
+                    objects.erase(&target, &key, version.as_deref()).await
                 }
                 error => error,
             }
@@ -511,7 +509,13 @@ async fn preflight(
     }
 }
 
-fn cleanup_target(job: &ClaimedCleanup) -> Result<(StorageTarget, ObjectKey), &'static str> {
+fn cleanup_target<O>(
+    objects: &O,
+    job: &ClaimedCleanup,
+) -> Result<(StorageTarget, ObjectKey, Option<String>), &'static str>
+where
+    O: ObjectStore + ?Sized,
+{
     let encryption = match job.storage_encryption_mode.as_str() {
         "sse_s3" if job.storage_kms_key_arn.is_none() => EncryptionMode::SseS3,
         "sse_kms" if job.storage_kms_key_arn.is_some() => EncryptionMode::SseKms,
@@ -538,7 +542,8 @@ fn cleanup_target(job: &ClaimedCleanup) -> Result<(StorageTarget, ObjectKey), &'
         _ => return Err("cleanup_descriptor_invalid"),
     };
     let key = ObjectKey::new(job.object_key.clone()).map_err(|_| "cleanup_descriptor_invalid")?;
-    Ok((
+    let (target, version) = objects.present_location(
+        job.storage_config_id,
         StorageTarget {
             bucket: job.bucket_name.clone(),
             region: job.storage_region.clone(),
@@ -548,8 +553,9 @@ fn cleanup_target(job: &ClaimedCleanup) -> Result<(StorageTarget, ObjectKey), &'
             encryption,
             kms_key_arn: job.storage_kms_key_arn.clone(),
         },
-        key,
-    ))
+        job.object_version_id.clone(),
+    );
+    Ok((target, key, version))
 }
 
 async fn settle_success(
@@ -1003,6 +1009,8 @@ async fn delete_deletion_batch_metadata(
 mod tests {
     use std::time::Duration;
 
+    use crate::api::memory_store::MemoryStore;
+
     #[tokio::test]
     async fn version_cleanup_query_executes_in_postgres() -> anyhow::Result<()> {
         let Ok(url) = std::env::var("BRIEFCASE_TEST_DATABASE_URL") else {
@@ -1055,7 +1063,7 @@ mod tests {
     #[test]
     fn platform_cleanup_uses_the_persisted_descriptor() {
         let job = cleanup("platform");
-        let Ok((target, key)) = cleanup_target(&job) else {
+        let Ok((target, key, _)) = cleanup_target(&MemoryStore::default(), &job) else {
             panic!("platform target should be valid");
         };
         assert_eq!(target.bucket, "objects.example");
@@ -1073,12 +1081,12 @@ mod tests {
         job.storage_config_id = Some(uuid::Uuid::from_u128(4));
         job.storage_role_arn = Some("arn:aws:iam::123456789012:role/briefcase".to_owned());
         assert_eq!(
-            cleanup_target(&job).err(),
+            cleanup_target(&MemoryStore::default(), &job).err(),
             Some("cleanup_descriptor_invalid"),
             "a bring-your-own cleanup without its configuration's External ID never runs"
         );
         job.storage_external_id = Some("a".repeat(64));
-        let Ok((target, _)) = cleanup_target(&job) else {
+        let Ok((target, _, _)) = cleanup_target(&MemoryStore::default(), &job) else {
             panic!("organization target should be valid");
         };
         assert_eq!(

@@ -283,11 +283,11 @@ where
     O: ObjectStore + ?Sized,
 {
     let content_type = preview.document.content_type.as_deref();
-    let (Some(parts), Some(content_type), Some(size), Some((target, key))) = (
+    let (Some(parts), Some(content_type), Some(size), Some((target, key, version))) = (
         rendered_parts(content_type),
         content_type,
         size,
-        storage_location(&preview.document),
+        storage_location(objects, &preview.document),
     ) else {
         return Ok(Rendered::default());
     };
@@ -295,7 +295,7 @@ where
         .direct_read(DirectReadRequest {
             target: &target,
             key: &key,
-            provider_version_id: preview.document.object_version_id.as_deref(),
+            provider_version_id: version.as_deref(),
             content_type: "application/octet-stream",
             disposition: "attachment",
         })
@@ -363,14 +363,14 @@ pub(super) async fn read_photo<O>(
 where
     O: ObjectStore + ?Sized,
 {
-    let Some((target, key)) = storage_location(document) else {
+    let Some((target, key, version)) = storage_location(objects, document) else {
         return Ok(None);
     };
     let opened = match objects
         .open_object(OpenObjectRequest {
             target: &target,
             key: &key,
-            provider_version_id: document.object_version_id.as_deref(),
+            provider_version_id: version.as_deref(),
             range: None,
         })
         .await
