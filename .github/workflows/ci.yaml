@@ -5,11 +5,16 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   rust:
+    if: github.head_ref != 'next/pods' # pod.yml tests that branch
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -45,6 +50,7 @@ jobs:
       - run: IDENTIFIER_TEST_POSTGRES="$BRIEFCASE_TEST_CONTROL_DATABASE_URL" python3 scripts/test-public-identifiers.py
 
   rust-client:
+    if: github.head_ref != 'next/pods' # pod.yml tests that branch
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -63,6 +69,7 @@ jobs:
       - run: cargo test --locked --workspace --all-targets --all-features
 
   web:
+    if: github.head_ref != 'next/pods' # pod.yml tests that branch
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -84,6 +91,7 @@ jobs:
       - run: pnpm build
 
   docs:
+    if: github.head_ref != 'next/pods' # pod.yml tests that branch
     runs-on: ubuntu-latest
     defaults:
       run:
