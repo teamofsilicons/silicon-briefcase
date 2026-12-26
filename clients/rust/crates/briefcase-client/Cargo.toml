@@ -28,8 +28,7 @@ semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10.9"
-# Version 0.10.0, which is not published yet: nothing with this line may be published.
-silicon-accounts-client = { git = "https://github.com/teamofsilicons/silicon-accounts", rev = "595da90ad98bf89e1e59ab2104083524ed0bb684", optional = true }
+silicon-accounts-client = { version = "0.10.0", optional = true }
 thiserror.workspace = true
 time.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "net", "sync", "time"] }

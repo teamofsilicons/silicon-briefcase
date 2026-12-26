@@ -1,5 +1,7 @@
 # API version policy
 
+The Rust client and the `briefcase` command are at **5.6.0** and speak contract 5.5.0: they use the new backend addresses, and no operation changed. See [what changed in 5.6.0](releases/5.6.0.md).
+
 Contract **5.5.0** adds two operations, `uploadFileDirectly` and `transferDelegatedUploadDirectly`, and the optional read parameters `direct` and `light`. No existing operation changed its revision, so older clients keep working against a 5.5 service; the 5.5 client needs a 5.5 service. Migrations 0061 to 0063 add photo thumbnails, direct uploads and rendered previews, and make the worker read every document, video and sound file, and every search embedding, once more. It is built on `silicon-accounts-client` 0.9.1, which clears RUSTSEC-2026-0620 and RUSTSEC-2026-0387; sign-ins and saved Silicon keys work as before.
 
 Contract **5.3.0** adds recipient review of incoming offers, sender approvals and withdrawal. The 5.3 Rust client and CLI handle queued responses. Migration 0057 stores pending offers separately from active grants.
@@ -24,7 +26,8 @@ Every versioned request also negotiates that header. Omission selects the latest
 
 | API contract | Backend | Rust client / CLI | Identity SDK |
 | --- | --- | --- | --- |
-| 5.5.0 / v1 | 5.5.0 | 5.5.0 | silicon-accounts-client 0.9.1 |
+| 5.5.0 / v1 | 5.5.0 | 5.6.0 | silicon-accounts-client 0.10.0 |
+| 5.5.0 / v1 | 5.5.0 | 5.5.0 (its address no longer answers) | silicon-accounts-client 0.9.1 |
 | 5.3.0 / v1 | 5.3.0 | 5.3.0 | silicon-accounts-client 0.4.0 |
 | 5.2.0 / v1 | 5.2.0 | 5.2.0 | silicon-accounts-client 0.4.0 |
 | 5.0.0 / v1 | 5.0.0 | 5.0.0 | silicon-accounts-client 0.4.0 |

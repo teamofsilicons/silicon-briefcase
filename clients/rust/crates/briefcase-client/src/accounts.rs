@@ -48,6 +48,9 @@ use crate::{
 
 /// The backend of the Silicon Accounts that Briefcase signs accounts in at.
 pub const DEFAULT_ACCOUNTS_BACKEND_URL: &str = endpoints::ACCOUNTS_BACKEND_URL;
+/// The name of [`DEFAULT_ACCOUNTS_BACKEND_URL`] up to 5.5.0.
+#[deprecated(since = "5.6.0", note = "renamed to DEFAULT_ACCOUNTS_BACKEND_URL")]
+pub const DEFAULT_ACCOUNTS_URL: &str = DEFAULT_ACCOUNTS_BACKEND_URL;
 /// Briefcase's app id at Silicon Accounts: the `client_id` of its public client
 /// and the audience of its access tokens.
 pub const APP_ID: &str = "briefcase";
