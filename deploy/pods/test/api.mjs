@@ -1,6 +1,6 @@
 // Every call of the API, against one copy: as it is meant, without a sign-in, with somebody else's sign-in, and with
 // wrong input. The list of calls comes from the server itself, so a new call without a test fails here.
-import { CUSTOMER, call, check, describe, direct, end, file, folder, form, host, objects, one, part, people, picture, proof, randomBytes, randomUUID, sha, sql, start, sleep, token, until, upload, webhook, NEIGHBOURS } from './kit.mjs';
+import { CUSTOMER, PORTS, call, check, describe, direct, end, file, folder, form, host, objects, one, part, people, picture, proof, randomBytes, randomUUID, sha, sql, start, sleep, token, until, upload, webhook, NEIGHBOURS } from './kit.mjs';
 
 const MB = 1 << 20;
 const never = randomUUID();                       // an id nothing has
@@ -115,10 +115,10 @@ const cases = {
   restoreEntry: { make: async () => { const f = await newFile(); await call('DELETE', `/entries/${f.id}`, { as: 'ada' }); return id(f.id); }, wrong: [id(never), id(doc.id)] },
   configureOrganizationBucket: { make: () => ({ json: { bucket_name: CUSTOMER, region: 'us-east-1', role_arn: 'arn:aws:iam::123456789012:role/briefcase', prefix: 'files', aws_account_id: '123456789012', encryption_mode: 'sse_s3' } }), stranger: 'skip', as: 'eve',
     wrong: [{ json: { bucket_name: 'X', region: 'us-east-1', role_arn: 'no', prefix: 'files', aws_account_id: '1', encryption_mode: 'sse_s3' } }] },
-  resolvePermanentUrl: { make: () => ({ path: { owner: 'c:ada', path: 'Api/read me.txt' }, query: 'disposition=inline' }), wrong: [{ path: { owner: 'c:ada', path: 'Api/nothing' }, query: '' }] },
+  resolvePermanentUrl: { nobody: [404], make: () => ({ path: { owner: 'c:ada', path: 'Api/read me.txt' }, query: 'disposition=inline' }), wrong: [{ path: { owner: 'c:ada', path: 'Api/nothing' }, query: '' }] },
   resolveDriveTop: { make: () => ({ path: { owner: 'c:ada' } }), wrong: [{ path: { owner: 'c:nobody-at-all' } }] },
-  // The address from before accounts had drives: it answers for organizations that were moved, and there are none here.
-  resolveLegacyPermanentUrl: { make: async () => { await sql(`INSERT INTO briefcase.legacy_path_aliases DEFAULT VALUES`).catch(() => undefined); return { path: { org_id: 'old-org', path: 'x.txt' } }; }, expect: [404], wrong: [{ path: { org_id: 'old-org', path: '../x' } }] },
+  // The address from before people had ids. A visitor sees only what has a link, so this file does not exist for them.
+  resolveLegacyPermanentUrl: { root: true, nobody: [404], make: () => ({ path: { org_id: people.ada, path: 'Api/read me.txt' }, query: 'disposition=inline' }), wrong: [{ path: { org_id: 'old-org', path: 'x.txt' } }] },
   listArchiveContents: { make: async () => id((await file('ada', fresh('zip'), zip('inside.txt', Buffer.from('in it')), { fields: { parent_id: top.id }, type: 'application/zip' })).id), wrong: [id(doc.id)] },
   listInvitations: { make: () => id(doc.id), wrong: [id(never)] },
   createInvitation: { make: async () => ({ ...id((await newFile()).id), json: { principal: { type: 'carbon', id: 'c:ben' }, access: ['read'], expires_in_minutes: 60 } }), wrong: [{ json: { principal: { type: 'email', id: 'a@b.example' }, access: ['read'] } }, { json: {} }] },
@@ -153,6 +153,7 @@ async function invited() {
 const ask = (operation, given, who = {}) => {
   let path = operation.path.replace(/\{(\w+)\}/g, (_, name) => String(given.path?.[name]).split('/').map(encodeURIComponent).join('/'));
   if (given.query) path += `?${given.query}`;
+  if (cases[operation.id].root) path = `http://127.0.0.1:${PORTS.api1}${path}`;
   const headers = { ...given.headers, ...(given.raw && { 'content-type': 'application/json' }) };
   return call(operation.method, path, { ...who, headers, json: given.form || given.raw || given.body ? undefined : given.json, body: given.form?.() ?? given.raw ?? given.body });
 };
@@ -177,8 +178,8 @@ for (const [name, test] of Object.entries(cases)) {
       check('without one', [400, 401, 404].includes(without.status), describe(without));
     } else if (!test.public && !test.open) {
       const nobody = await ask(operation, given);
-      check('without a sign-in', nobody.status === 401, describe(nobody));
-      const forged = await call(operation.method, operation.path.replace(/\{\w+\}/g, never), { headers: { authorization: test.proof ? 'Proof sap_made_up' : `Bearer ${(await token('ada')).slice(0, -6)}AAAAAA` }, json: given.json });
+      check('without a sign-in', (test.nobody ?? [401]).includes(nobody.status) && !nobody.bytes.includes('hello'), describe(nobody));
+      const forged = await call(operation.method, `${test.root ? `http://127.0.0.1:${PORTS.api1}` : ''}${operation.path.replace(/\{\w+\}/g, never)}`, { headers: { authorization: test.proof ? 'Proof sap_made_up' : `Bearer ${(await token('ada')).slice(0, -6)}AAAAAA` }, json: given.json });
       check('with a forged one', forged.status === 401, describe(forged));
       if (test.stranger !== 'skip') {
         const stranger = await ask(operation, given, notMe);
