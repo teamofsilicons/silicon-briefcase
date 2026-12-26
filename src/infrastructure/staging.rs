@@ -125,7 +125,7 @@ impl UploadStaging {
             })
             .min(MULTIPART_MIN_PART_BYTES);
         let room = self.wait_for_room(first).await?;
-        let writer = StagingWriter {
+        Ok(StagingWriter {
             staging: self.clone(),
             maximum,
             size: 0,
@@ -134,37 +134,14 @@ impl UploadStaging {
             object: None,
             sending: JoinSet::new(),
             sent: Vec::new(),
-        };
-        if self.0.room.available_permits() < permits(MULTIPART_MIN_PART_BYTES) as usize {
-            tracing::error!(
-                available = self.0.room.available_permits(),
-                "temporary staging room is low after a body began"
-            );
-        }
-        Ok(writer)
+        })
     }
 
     async fn wait_for_room(&self, bytes: u64) -> Result<OwnedSemaphorePermit, StagingError> {
-        let requested = permits(bytes);
-        let room = Arc::clone(&self.0.room).acquire_many_owned(requested);
+        let room = Arc::clone(&self.0.room).acquire_many_owned(permits(bytes));
         match tokio::time::timeout(ROOM_WAIT, room).await {
             Ok(Ok(room)) => Ok(room),
-            Ok(Err(_)) => {
-                tracing::error!(
-                    requested,
-                    available = self.0.room.available_permits(),
-                    "temporary staging room is closed"
-                );
-                Err(StagingError::Busy)
-            }
-            Err(_) => {
-                tracing::error!(
-                    requested,
-                    available = self.0.room.available_permits(),
-                    "temporary staging room timed out"
-                );
-                Err(StagingError::Busy)
-            }
+            Ok(Err(_)) | Err(_) => Err(StagingError::Busy),
         }
     }
 
@@ -230,10 +207,7 @@ impl StagingWriter {
             .ok_or(StagingError::TooLarge)?;
         self.digest.update(chunk);
         while !chunk.is_empty() {
-            let scratch = self.scratch.as_mut().ok_or_else(|| {
-                tracing::error!("staging writer lost its scratch part");
-                StagingError::Busy
-            })?;
+            let scratch = self.scratch.as_mut().ok_or(StagingError::Busy)?;
             let free = scratch.capacity - scratch.size;
             if free == 0 {
                 self.next_part().await?;
@@ -261,10 +235,7 @@ impl StagingWriter {
     ///
     /// Returns a [`StagingError`] when its last bytes cannot be kept.
     pub async fn finish(mut self) -> Result<StagedUpload, StagingError> {
-        let mut last = self.scratch.take().ok_or_else(|| {
-            tracing::error!("staging writer finished without a scratch part");
-            StagingError::Busy
-        })?;
+        let mut last = self.scratch.take().ok_or(StagingError::Busy)?;
         let sha256 = std::mem::take(&mut self.digest).finalize().into();
         let size = self.size;
         let Some(mut object) = self.object.take() else {
@@ -294,10 +265,7 @@ impl StagingWriter {
 
     /// Hands the full scratch file to storage and starts the next one.
     async fn next_part(&mut self) -> Result<(), StagingError> {
-        let full = self.scratch.take().ok_or_else(|| {
-            tracing::error!("staging writer advanced without a scratch part");
-            StagingError::Busy
-        })?;
+        let full = self.scratch.take().ok_or(StagingError::Busy)?;
         // Only a body longer than its sender announced fills a smaller first part.
         if full.capacity < MULTIPART_MIN_PART_BYTES {
             return Err(StagingError::TooLarge);
@@ -326,12 +294,6 @@ impl StagingWriter {
             self.reap().await?;
         };
         self.scratch = Some(self.staging.scratch(capacity, room).await?);
-        if self.staging.0.room.available_permits() < permits(MULTIPART_MIN_PART_BYTES) as usize {
-            tracing::error!(
-                available = self.staging.0.room.available_permits(),
-                "temporary staging room is low after a part began"
-            );
-        }
         Ok(())
     }
 

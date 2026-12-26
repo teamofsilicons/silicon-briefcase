@@ -870,6 +870,16 @@ impl S3ObjectStore {
         Ok(digest.finalize().into())
     }
 
+    /// Whether a whole file may be written again after a failure. If only the
+    /// answer was lost, the file is there, and a second write would add a
+    /// version that no row knows and no cleanup finds.
+    async fn nothing_arrived(&self, target: &StorageTarget, key: &ObjectKey) -> bool {
+        matches!(
+            self.head(target, key, None).await,
+            Err(ObjectStoreError::NotFound)
+        )
+    }
+
     async fn put_body(
         &self,
         target: &StorageTarget,
@@ -1093,6 +1103,7 @@ impl ObjectStore for S3ObjectStore {
     ) -> Result<StoredObject, ObjectStoreError> {
         let mut attempt = 1;
         loop {
+            // The whole file is on this disk, so its bytes can be read again.
             let body = ByteStream::read_from()
                 .path(path)
                 .length(Length::Exact(size))
@@ -1102,12 +1113,12 @@ impl ObjectStore for S3ObjectStore {
             let sent = self
                 .put_body(target, key, content_type, size, checksum_sha256, body)
                 .await;
-            match sent {
-                Err(error) if try_again(&error, &mut attempt) => {
-                    tokio::time::sleep(RELAY_PAUSE).await;
-                }
-                settled => return settled,
+            let again = matches!(&sent, Err(error) if try_again(error, &mut attempt))
+                && self.nothing_arrived(target, key).await;
+            if !again {
+                return sent;
             }
+            tokio::time::sleep(RELAY_PAUSE).await;
         }
     }
 
@@ -1130,12 +1141,12 @@ impl ObjectStore for S3ObjectStore {
                 .await
             }
             .await;
-            match sent {
-                Err(error) if try_again(&error, &mut attempt) => {
-                    tokio::time::sleep(RELAY_PAUSE).await;
-                }
-                settled => return settled,
+            let again = matches!(&sent, Err(error) if try_again(error, &mut attempt))
+                && self.nothing_arrived(request.target, request.key).await;
+            if !again {
+                return sent;
             }
+            tokio::time::sleep(RELAY_PAUSE).await;
         }
     }
 

@@ -136,7 +136,6 @@ run() {
     failed="${failed:-} $name"
     for c in host api1 api2 worker1 worker2; do
       docker logs --tail 400 "$P-$c" 2>/dev/null > "$scratch/log" && grep -E 'ERROR|WARN|panic' "$scratch/log" | tail -12 | sed "s/^/  $c: /" | cut -c1-600
-      docker logs "$P-$c" 2>/dev/null | grep -E 'temporary staging|staging writer' | tail -100 | sed "s/^/  $c: /" | cut -c1-600
     done
   fi
   for c in host api1 api2 worker1 worker2 powerful; do docker rm -fv "$P-$c" >/dev/null 2>&1; done

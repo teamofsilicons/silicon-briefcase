@@ -2,7 +2,7 @@
 // is left lying around, and sending the same again under the same key works. Then six large ones at once.
 import { connect } from 'node:net';
 import { Readable } from 'node:stream';
-import { PORTS, PRESENT, WAITING, call, check, describe, direct, end, failNext, folder, form, host, one, part, people, randomBytes, randomUUID, ready, s3, sha, sleep, sql, start, token, until, upload, versions } from './kit.mjs';
+import { PORTS, PRESENT, WAITING, call, calls, check, describe, direct, end, failNext, folder, form, host, one, part, people, randomBytes, randomUUID, ready, s3, sha, sleep, sql, start, token, until, upload, versions } from './kit.mjs';
 
 const MB = 1 << 20;
 await start('api1'); await start('worker1');
@@ -115,6 +115,21 @@ await part('the storage fails', async () => {
   const answer = await upload('ada', 'only a moment.bin', small, { key, fields });
   check('one short failure is not noticed', answer.status === 201, describe(answer));
   await failNext({});
+  // The same for a file that comes from the waiting room in the bucket. Whatever fails, no copy stays that nobody knows.
+  const stored = async () => versions(PRESENT, (await calls()).filter((c) => c.op === 'PutObject' && c.name.endsWith('/versions/initial')).at(-1).name);
+  check('and the file is in the bucket once', (await stored()).length === 1, await stored());
+  await failNext({ op: 'PutObject', times: 1 });
+  const again = await upload('ada', 'only a moment, large.bin', large, { fields });
+  await failNext({});
+  check('one short failure of a large file is not noticed', again.status === 201, describe(again));
+  check('and the large file is in the bucket once', (await stored()).length === 1, await stored());
+  for (const [size, bytes] of [['small', small], ['large', large]]) {
+    await failNext({ op: 'PutObject', when: 'after', times: 1000 });
+    const lost = await upload('ada', `answer lost ${size}.bin`, bytes, { fields });
+    await failNext({});
+    check(`the answer is lost, ${size}: it is no success`, lost.status === 503, describe(lost));
+    check(`the answer is lost, ${size}: no copy stays in the bucket`, (await stored()).length === 0, await stored());
+  }
 });
 
 await part('the database fails after the storage is done', async () => {
@@ -217,4 +232,4 @@ await part('more slow uploads than there is room for', async () => {
   check('and afterwards it works', (await upload('ada', 'late.txt', Buffer.from('late'), { fields })).status === 201);
 });
 void people; void form; void ready;
-end(150);
+end(185);
