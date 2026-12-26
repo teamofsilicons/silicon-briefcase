@@ -1,0 +1,55 @@
+# The proof for next/pods: the service's own tests on ARM with Postgres 17, as in production.
+name: pod
+
+on:
+  push:
+    branches: [next/pods]
+
+concurrency:
+  group: pod-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pod:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: briefcase
+          POSTGRES_PASSWORD: briefcase-ci
+          POSTGRES_DB: briefcase
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U briefcase"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: briefcase-ci
+      BRIEFCASE_TEST_DATABASE_URL: postgres://briefcase:briefcase-ci@localhost:5432/briefcase
+      BRIEFCASE_TEST_CONTROL_DATABASE_URL: postgres://briefcase:briefcase-ci@localhost:5432/briefcase
+      BRIEFCASE_TEST_DATA_DATABASE_URL: postgres://briefcase:briefcase-ci@localhost:5432/briefcase_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.0
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            clients/rust
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - run: psql -h localhost -U briefcase -d briefcase -v ON_ERROR_STOP=1 -f deploy/postgres/001_runtime_roles.sql
+      - run: psql -h localhost -U briefcase -d briefcase -c 'CREATE DATABASE briefcase_test'
+      - run: cargo test --locked --no-fail-fast --all-targets --all-features -- --test-threads=1
+      - if: ${{ !cancelled() }}
+        run: IDENTIFIER_TEST_POSTGRES="$BRIEFCASE_TEST_CONTROL_DATABASE_URL" python3 scripts/test-public-identifiers.py
+      - if: ${{ !cancelled() }}
+        working-directory: clients/rust
+        run: cargo test --locked --no-fail-fast --workspace --all-targets --all-features
