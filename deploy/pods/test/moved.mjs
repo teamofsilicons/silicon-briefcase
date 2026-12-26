@@ -16,6 +16,10 @@ const under = { get parent_id() { return top.id; } };
 const again = async (name, bytes, more) => { const answer = await upload('ada', name, bytes, { fields: under, ...more }); if (answer.status !== 201) throw new Error(describe(answer)); };
 const keep = async (name, entry, bytes) => { saved[name] = { id: entry.id, bytes, objects: await objects(entry.id), url: entry.permanent_url }; return entry; };
 const read = (id, query = '', more = {}) => call('GET', `/entries/${id}/content${query}`, { as: 'ada', ...more });
+const deleteCurrentVersion = async (bucket, name) => {
+  const current = (await versions(bucket, name)).find(([, , marker]) => !marker);
+  return current ? s3('DELETE', bucket, name, `versionId=${encodeURIComponent(current[1])}`) : s3('DELETE', bucket, name);
+};
 
 await part('the host of today saves files in the former bucket', async () => {
   // Before Accounts, files went into another folder. Some of them are still there.
@@ -200,10 +204,6 @@ async function gone(id, bin = true) {
   await until('the file is gone for good', 90, async () => await one(`SELECT count(*) FROM briefcase.entries WHERE entry_id = '${id}'`) === '0');
 }
 const left = async (bucket, name) => (await versions(bucket, name)).filter(([held]) => held === name).length;
-const deleteCurrentVersion = async (bucket, name) => {
-  const current = (await versions(bucket, name)).find(([, , marker]) => !marker);
-  return current ? s3('DELETE', bucket, name, `versionId=${encodeURIComponent(current[1])}`) : s3('DELETE', bucket, name);
-};
 
 await part('deleted for good means every version is gone, and only of that name', async () => {
   await start('worker1');
