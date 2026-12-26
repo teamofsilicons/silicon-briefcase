@@ -196,6 +196,9 @@ await part('an upload that was open at the stop says: start again', async () => 
   check('its state is final', status.status === 200 && !['reserved', 'receiving', 'staged', 'committed'].includes(status.json.state), describe(status));
 });
 
+await sql(`UPDATE briefcase.multipart_uploads SET expires_at = clock_timestamp() WHERE upload_id = '${unfinished.id}'`);
+await sql(`UPDATE briefcase.delegated_uploads SET expires_at = clock_timestamp(), cleanup_after = clock_timestamp() WHERE upload_id = '${delegated.upload_id}'`);
+
 /** Puts a file in the bin and lets the worker delete it for good now, not after its days in the bin. */
 async function gone(id, bin = true) {
   if (bin) check('in the bin', (await call('DELETE', `/entries/${id}`, { as: 'ada' })).status === 204);

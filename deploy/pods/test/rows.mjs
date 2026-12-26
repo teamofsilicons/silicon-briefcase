@@ -70,7 +70,7 @@ await part('the worker finishes for good, with its own user, as Postgres 18 does
   check('to the bin', (await call('DELETE', `/entries/${entry.id}`, { as: 'ben' })).status === 204);
   check('and back', (await call('POST', `/bin/${entry.id}/restore`, { as: 'ben' })).status === 200);
   check('to the bin again', (await call('DELETE', `/entries/${entry.id}`, { as: 'ben' })).status === 204);
-  await sql(`UPDATE briefcase.entries SET purge_after = clock_timestamp() - interval '1 second' WHERE entry_id = '${entry.id}'`);
+  await sql(`UPDATE briefcase.entries SET purge_after = clock_timestamp() WHERE entry_id = '${entry.id}'`);
   await start('worker1');
   await until('the entry is gone', 60, async () => await one(`SELECT count(*) FROM briefcase.entries WHERE entry_id = '${entry.id}'`) === '0');
   check('no version is left', await one(`SELECT count(*) FROM briefcase.entry_versions WHERE entry_id = '${entry.id}'`) === '0');
