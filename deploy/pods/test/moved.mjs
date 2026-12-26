@@ -252,4 +252,4 @@ await part('a bucket that keeps no versions works the same', async () => {
   check('it is gone', (await s3('HEAD', PLAIN, name)).status === 404);
 });
 await sleep(0); void people; void form;
-end(170);
+end(160);
