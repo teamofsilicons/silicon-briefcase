@@ -135,7 +135,7 @@ impl UploadStaging {
             sending: JoinSet::new(),
             sent: Vec::new(),
         };
-        if self.0.room.available_permits() < permits(MULTIPART_MIN_PART_BYTES) {
+        if self.0.room.available_permits() < permits(MULTIPART_MIN_PART_BYTES) as usize {
             tracing::error!(
                 available = self.0.room.available_permits(),
                 "temporary staging room is low after a body began"
@@ -326,7 +326,7 @@ impl StagingWriter {
             self.reap().await?;
         };
         self.scratch = Some(self.staging.scratch(capacity, room).await?);
-        if self.staging.0.room.available_permits() < permits(MULTIPART_MIN_PART_BYTES) {
+        if self.staging.0.room.available_permits() < permits(MULTIPART_MIN_PART_BYTES) as usize {
             tracing::error!(
                 available = self.staging.0.room.available_permits(),
                 "temporary staging room is low after a part began"
