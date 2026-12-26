@@ -8,6 +8,8 @@ use crate::config::endpoints;
 
 const KEY_MISSING: &str = "postmark_unconfigured";
 const KEY_REFUSED: &str = "postmark_key_refused";
+/// The recipient did not let Briefcase know an email, or its account is not active.
+pub(super) const NO_ADDRESS: &str = "invitation_contact_unavailable";
 
 /// Whether an email waits for us to repair our own settings. Such a wait is not one of its tries.
 pub(super) fn waits_for_key(failure: &str) -> bool {
@@ -39,6 +41,19 @@ impl Sender {
         })
     }
 
+    /// A sender whose emails go to `endpoint`.
+    #[cfg(test)]
+    pub(super) fn to(endpoint: &str) -> anyhow::Result<Self> {
+        Ok(Self {
+            client: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+            token: Some(SecretString::from("test-token")),
+            site: url::Url::parse("https://briefcase.teamofsilicons.com/")?,
+            endpoint: url::Url::parse(endpoint)?,
+        })
+    }
+
     pub(super) async fn send(
         &self,
         pool: &PgPool,
@@ -46,7 +61,6 @@ impl Sender {
         id: uuid::Uuid,
         payload: &Value,
     ) -> Result<(), &'static str> {
-        let token = self.token.as_ref().ok_or(KEY_MISSING)?;
         let recipient_type = payload["recipient_type"]
             .as_str()
             .ok_or("invitation_payload_invalid")?;
@@ -65,7 +79,9 @@ impl Sender {
         .await
         .map_err(|_| "invitation_contact_lookup_failed")?
         .flatten();
-        let email = email.ok_or("invitation_contact_unavailable")?;
+        let email = email.ok_or(NO_ADDRESS)?;
+        // Checked after the address: what waits for our key always had somewhere to go.
+        let token = self.token.as_ref().ok_or(KEY_MISSING)?;
         // The notification lives in the recipient's inbox; the entry lives in
         // the drive its details name (older rows: the inbox's own drive).
         let drive = payload["details"]["drive"].as_str().unwrap_or(org);
@@ -168,14 +184,7 @@ mod tests {
     async fn invitation_mail_uses_verified_recipient_and_rejects_provider_failures()
     -> anyhow::Result<()> {
         let server = MockServer::start().await;
-        let sender = Sender {
-            client: reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()?,
-            token: Some(SecretString::from("test-token")),
-            site: url::Url::parse("https://briefcase.teamofsilicons.com/")?,
-            endpoint: url::Url::parse(&format!("{}/email", server.uri()))?,
-        };
+        let sender = Sender::to(&format!("{}/email", server.uri()))?;
         let id = uuid::Uuid::new_v4();
         let body = sender
             .message(
