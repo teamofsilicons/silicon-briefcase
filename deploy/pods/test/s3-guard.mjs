@@ -15,6 +15,10 @@ const RIGHTS = { host: [FORMER], pods: [PRESENT, PLAIN], customer: [CUSTOMER] };
 const REGIONS = process.env.REGIONS === 'strict' ? { [FORMER]: 'us-east-1', [PRESENT]: 'ap-south-1', [PLAIN]: 'ap-south-1' } : {};
 const SECRETS = { host: 'host-secret', pods: 'pods-secret', customer: 'customer-secret' };
 
+// S3 keeps the SHA-256 that came with a file and tells it on request. S3Mock does so only for uploads in parts.
+const sums = new Map();
+const SUM = 'x-amz-checksum-sha256';
+
 const calls = [];
 let failures = [];
 
@@ -88,12 +92,29 @@ createServer(async (request, response) => {
   if (failure) failure.times -= 1;
   if (failure?.when === 'before') return refuse(500, 'InternalError');
 
-  const passed = ask({ ...STORAGE, method: request.method, path: request.url, headers: request.headers }, (answer) => {
+  const announced = op === 'PutObject' || op === 'UploadPart' ? request.headers[SUM] : undefined;
+  const passed = ask({ ...STORAGE, method: request.method, path: request.url, headers: request.headers }, async (answer) => {
     if (failure) { answer.resume(); return refuse(500, 'InternalError'); }
     call.status = answer.statusCode;
+    const version = answer.headers['x-amz-version-id'], here = `${bucket}/${name}@${version ?? ''}`;
+    if (answer.statusCode === 200 && op === 'PutObject') {
+      if (announced) { sums.set(here, announced); answer.headers[SUM] = announced; } else sums.delete(here);
+    }
+    if (answer.statusCode === 200 && op === 'CopyObject') {
+      sums.delete(here);
+      if (request.headers['x-amz-checksum-algorithm'] === 'SHA256') {
+        let text = ''; for await (const part of answer) text += part;
+        const copy = await fetch(`http://${STORAGE.host}:${STORAGE.port}${url.pathname}${version ? `?versionId=${version}` : ''}`);
+        const digest = createHash('sha256'); for await (const chunk of copy.body) digest.update(chunk);
+        const sum = digest.digest('base64'); sums.set(here, sum);
+        const body = Buffer.from(text.replace('</CopyObjectResult>', `<ChecksumSHA256>${sum}</ChecksumSHA256></CopyObjectResult>`));
+        delete answer.headers['transfer-encoding'];
+        return response.writeHead(200, { ...answer.headers, 'content-length': body.length }).end(body);
+      }
+    }
+    if (answer.statusCode === 200 && request.headers['x-amz-checksum-mode'] === 'ENABLED' && sums.has(here)) answer.headers[SUM] ??= sums.get(here);
     // S3 always says what a checksum is of. S3Mock leaves it out.
-    const sum = answer.headers['x-amz-checksum-sha256'];
-    if (sum) answer.headers['x-amz-checksum-type'] ??= sum.includes('-') ? 'COMPOSITE' : 'FULL_OBJECT';
+    if (answer.headers[SUM]) answer.headers['x-amz-checksum-type'] ??= answer.headers[SUM].includes('-') ? 'COMPOSITE' : 'FULL_OBJECT';
     response.writeHead(answer.statusCode, answer.headers);
     answer.pipe(response);
   });
@@ -101,7 +122,6 @@ createServer(async (request, response) => {
   request.on('error', () => passed.destroy());
   response.on('close', () => { if (!response.writableFinished) passed.destroy(); });
   // S3 refuses bytes that are not the announced ones. The last bytes wait until we know that.
-  const announced = request.method === 'PUT' && !from && request.headers['x-amz-checksum-sha256'];
   if (!announced) return request.pipe(passed);
   const digest = createHash('sha256');
   let held;

@@ -224,7 +224,7 @@ where
     .await?;
     let size = preview.size_bytes.and_then(|size| u64::try_from(size).ok());
     // Only an account can repair the way into its own bucket, and its files must not hold up others.
-    let ours = preview.document.storage_role_arn.is_none();
+    let ours = preview.document.is_in_our_bucket();
     let rendered = match ask(objects, reader, &preview, size).await {
         Ok(rendered) => rendered,
         Err(error)

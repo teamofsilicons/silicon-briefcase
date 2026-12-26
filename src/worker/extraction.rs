@@ -56,6 +56,13 @@ pub(super) struct PendingDocument {
     object_version_id: Option<String>,
 }
 
+impl PendingDocument {
+    /// Whether Briefcase itself holds the file, not a bucket that an account brought.
+    pub(super) const fn is_in_our_bucket(&self) -> bool {
+        self.storage_role_arn.is_none()
+    }
+}
+
 /// Extracts text for one bounded batch of pending documents.
 ///
 /// # Errors
