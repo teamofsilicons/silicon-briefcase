@@ -57,6 +57,9 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How much longer to wait after every `slow_down` (RFC 8628 §3.5).
 const SLOW_DOWN_STEP: Duration = Duration::from_secs(5);
+/// Sent as `off` by the direct calls, as the Accounts client does on its own, so
+/// that an Accounts deployment from before it removed telemetry records nothing.
+const TELEMETRY_OPT_OUT_HEADER: &str = "X-Accounts-Telemetry";
 
 /// Signs accounts in to one app at one Silicon Accounts deployment, as the
 /// app's public client (`client_id` alone, never a secret).
@@ -115,8 +118,6 @@ impl SignIn {
             .base_url(base.as_str().trim_end_matches('/'))
             .allow_insecure_http(loopback)
             .user_agent(concat!("briefcase-client/", env!("CARGO_PKG_VERSION")))
-            // Briefcase records no telemetry and opts out of Silicon Accounts'.
-            .telemetry(false)
             .build()
             .map_err(|error| SignInError::invalid(error.to_string(), "Check ACCOUNTS_URL."))?;
         let http = reqwest::Client::builder()
@@ -399,7 +400,7 @@ impl SignIn {
                 "application/x-www-form-urlencoded",
             )
             .header(reqwest::header::ACCEPT, "application/json")
-            .header(silicon_accounts_client::TELEMETRY_HEADER, "off")
+            .header(TELEMETRY_OPT_OUT_HEADER, "off")
             .body(body)
             .send()
             .await
