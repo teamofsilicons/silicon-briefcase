@@ -9,10 +9,11 @@ migrate_secrets: [BRIEFCASE_MIGRATOR_DATABASE_URL]   # the owner of the tables; 
 port: 8080
 needs:
   postgres: true
-  # Our SQL names these users, so they are written in full. deploy/postgres/001_runtime_roles.sql makes them.
-  # briefcase_api must obey the row rules (no superuser, no BYPASSRLS): in production /readyz answers 503 if it does not.
-  # briefcase_worker needs BYPASSRLS, because it works for every account. The owner of the tables runs `migrate`.
-  postgres_users: [briefcase_api, briefcase_worker]
+  # Our migrations name these users, so they are written in full. They are the ones of today's database, and its rights
+  # belong to these names. briefcase_accounts_api must obey the row rules (no superuser, no BYPASSRLS): in production
+  # /readyz answers 503 if it does not. briefcase_accounts_worker needs BYPASSRLS, because it works for every account.
+  # The owner of the tables runs `migrate`.
+  postgres_users: [briefcase_accounts_api, briefcase_accounts_worker]
   files:
     # A new bucket of our own. What it needs besides being private:
     # - Versioning on. Versions that are no longer the newest are removed after 30 days. A file somebody deletes for
@@ -54,7 +55,7 @@ env:
   BRIEFCASE_GEMINI_EMBEDDING_DIMENSIONS: How many numbers it gives for a file, 768. Must not change either
   BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS: How long to wait for it, 30
 secrets:
-  - BRIEFCASE_DATABASE_URL         # the user briefcase_api, with sslmode=verify-full
+  - BRIEFCASE_DATABASE_URL         # the user briefcase_accounts_api, with sslmode=verify-full
   - BRIEFCASE_APP_SECRET           # Briefcase's own secret at Accounts
   - BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET
   - BRIEFCASE_GEMINI_API_KEY
@@ -91,7 +92,7 @@ workers:
     scale: { min: 1, max: 1, cpu_percent: 70 }
     health: true
     secrets:
-      BRIEFCASE_WORKER_DATABASE_URL: BRIEFCASE_WORKER_DATABASE_URL       # the user briefcase_worker
+      BRIEFCASE_WORKER_DATABASE_URL: BRIEFCASE_WORKER_DATABASE_URL       # the user briefcase_accounts_worker
       BRIEFCASE_POSTMARK_SERVER_TOKEN: BRIEFCASE_POSTMARK_SERVER_TOKEN   # sends invitations and notices by email
       BRIEFCASE_GEMINI_API_KEY: BRIEFCASE_GEMINI_API_KEY
 jobs: []                           # timed work is in the worker, done once for all copies
