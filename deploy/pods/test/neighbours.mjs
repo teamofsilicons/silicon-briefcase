@@ -86,6 +86,14 @@ async function answer(request, body) {
     return [200, { AccessKeyId: 'pods', SecretAccessKey: 'pods-secret', Token: 'session', Expiration: new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d+/, '') }];
   }
 
+  // The role a customer gives us for a bucket of their own.
+  if (path === '/sts' || path === '/sts/') {
+    const action = form().get('Action');
+    const inner = action === 'GetCallerIdentity' ? '<Account>123456789012</Account><UserId>x</UserId><Arn>arn:aws:sts::123456789012:assumed-role/briefcase/x</Arn>'
+      : `<Credentials><AccessKeyId>customer</AccessKeyId><SecretAccessKey>customer-secret</SecretAccessKey><SessionToken>x</SessionToken><Expiration>${new Date(Date.now() + 3_600_000).toISOString()}</Expiration></Credentials><AssumedRoleUser><Arn>arn:aws:sts::123456789012:assumed-role/briefcase/x</Arn><AssumedRoleId>x:x</AssumedRoleId></AssumedRoleUser>`;
+    return [200, `<${action}Response xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><${action}Result>${inner}</${action}Result><ResponseMetadata><RequestId>x</RequestId></ResponseMetadata></${action}Response>`];
+  }
+
   // Accounts
   if (path === '/.well-known/openid-configuration') {
     return [200, { issuer: SELF, authorization_endpoint: `${SELF}/authorize`, token_endpoint: `${SELF}/v1/oauth/token`, jwks_uri: `${SELF}/.well-known/jwks.json` }];
@@ -170,6 +178,6 @@ createServer(async (request, response) => {
   let status, value;
   try { [status, value] = await answer(request, Buffer.concat(parts)); } catch (error) { [status, value] = [500, { error: { message: String(error) } }]; }
   if (status >= 400 && status !== 404) console.log(status, request.method, request.url);
-  const bytes = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value));
-  response.writeHead(status, { 'content-type': Buffer.isBuffer(value) ? 'image/png' : 'application/json', 'content-length': bytes.length }).end(bytes);
+  const bytes = Buffer.isBuffer(value) ? value : Buffer.from(typeof value === 'string' ? value : JSON.stringify(value));
+  response.writeHead(status, { 'content-type': Buffer.isBuffer(value) ? 'image/png' : typeof value === 'string' ? 'text/xml' : 'application/json', 'content-length': bytes.length }).end(bytes);
 }).listen(PORT, '127.0.0.1');

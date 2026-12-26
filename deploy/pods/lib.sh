@@ -1,5 +1,5 @@
 # Used by test.sh and two-copies.sh: everything Briefcase needs, in containers that see only each other.
-# They share one network, so addresses are http://127.0.0.1, which our settings accept without https.
+# They share one network without a way out, so nothing real can be asked. All addresses are http://127.0.0.1, which our settings accept without https.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 image="${1:-}"; [ -n "$image" ] || { sed -n '2,/^set\|^\. /p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'; exit 2; }
@@ -11,7 +11,7 @@ clean() {
   local all; all=$(docker ps -aq --filter "label=$label")
   # shellcheck disable=SC2086
   [ -z "$all" ] || docker rm -fv $all >/dev/null 2>&1
-  docker volume rm "$P-certificates" >/dev/null 2>&1
+  docker volume rm "$P-certificates" >/dev/null 2>&1; docker network rm "$P" >/dev/null 2>&1
   rm -rf "$scratch"
 }
 trap clean EXIT; trap 'exit 130' INT TERM HUP
@@ -31,7 +31,8 @@ setup() {
   certificates
   docker volume create --label "$label" "$P-certificates" >/dev/null || stop_here "Docker does not work"
   # the stand-ins for our other projects, the guard of the storage, and the place where the tests run
-  docker run -d --name "$P" --label "$label" -v "$P-certificates:/certificates" -e BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET="$WEBHOOK_SECRET" -e REGIONS=strict \
+  docker network create --internal --label "$label" "$P" >/dev/null || stop_here "no network"
+  docker run -d --name "$P" --network "$P" --label "$label" -v "$P-certificates:/certificates" -e BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET="$WEBHOOK_SECRET" -e REGIONS=strict \
     "$NODE" sh -c 'until [ -f /test/ready ]; do sleep 0.1; done; node /test/s3-guard.mjs & exec node /test/neighbours.mjs' >/dev/null || stop_here "no $NODE"
   docker cp -q "$here/test/." "$P:/test" && docker cp -q "$scratch/rds.pem" "$P:/certificates/" && docker cp -q "$scratch/pod-identity" "$P:/certificates/" || stop_here "files could not be copied"
   inside touch /test/ready
@@ -53,8 +54,8 @@ IN
   wait_for "the database" docker exec "$P-db" psql -h 127.0.0.1 -U postgres -d briefcase -c 'select 1'
   wait_for "the storage" inside wget -qO- http://127.0.0.1:9090/
   inside node --input-type=module -e "
-    import { s3, FORMER, PRESENT, PLAIN } from '/test/kit.mjs';
-    for (const bucket of [FORMER, PRESENT, PLAIN]) if (!(await s3('PUT', bucket)).ok) throw new Error('no bucket');
+    import { s3, FORMER, PRESENT, PLAIN, CUSTOMER } from '/test/kit.mjs';
+    for (const bucket of [FORMER, PRESENT, PLAIN, CUSTOMER]) if (!(await s3('PUT', bucket)).ok) throw new Error('no bucket');
     for (const bucket of [FORMER, PRESENT]) {
       const on = await s3('PUT', bucket, '', 'versioning', {}, '<VersioningConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Status>Enabled</Status></VersioningConfiguration>');
       if (!on.ok) throw new Error('the storage cannot keep versions: ' + await on.text());
@@ -69,7 +70,7 @@ pod=(--label "$label" --network "container:$P" --read-only --tmpfs /tmp:size=300
 settings=(-e BRIEFCASE_ENVIRONMENT=development -e SILICON_BRIEFCASE_BACKEND_URL=http://127.0.0.1:8081 -e SILICON_BRIEFCASE_URL=http://localhost:4100
   -e SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9589 -e SILICON_ORGANIZATIONS_BACKEND_URL=http://127.0.0.1:9589 -e SILICON_CONTACTS_BACKEND_URL=http://127.0.0.1:9589
   -e BRIEFCASE_APP_SECRET="$APP_SECRET" -e BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET="$WEBHOOK_SECRET"
-  -e BRIEFCASE_S3_ENDPOINT_URL=http://127.0.0.1:9000 -e BRIEFCASE_S3_FORCE_PATH_STYLE=true
+  -e AWS_ENDPOINT_URL_STS=http://127.0.0.1:9589/sts -e BRIEFCASE_S3_ENDPOINT_URL=http://127.0.0.1:9000 -e BRIEFCASE_S3_FORCE_PATH_STYLE=true
   -e "BRIEFCASE_PROOF_ISSUERS=briefcase.uploads.reserve=waveform|scribe briefcase.uploads.commit=waveform|scribe briefcase.uploads.status=waveform|scribe briefcase.uploads.cancel=waveform|scribe briefcase.folders.create=waveform|scribe briefcase.entries.list=waveform|scribe|interface briefcase.entries.trash=waveform|scribe|interface briefcase.files.read=waveform|scribe|interface briefcase.invitations.create=waveform|scribe|interface briefcase.link_access.update=waveform|scribe|interface"
   -e BRIEFCASE_PROOF_FIRST_PARTY_ISSUERS=interface -e BRIEFCASE_WORKER_MAINTENANCE_INTERVAL_SECONDS=2 -e BRIEFCASE_LOG_FILTER=silicon_briefcase=info)
 # the rights at the storage come like in EKS: from an address that hands them out against the pod's token

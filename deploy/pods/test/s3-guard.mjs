@@ -8,12 +8,12 @@ import { createServer, request as ask } from 'node:http';
 
 const PORT = 9000;
 const STORAGE = { host: '127.0.0.1', port: 9090 };
-const FORMER = 'briefcase-former', PRESENT = 'briefcase-present', PLAIN = 'briefcase-plain';
+const FORMER = 'briefcase-former', PRESENT = 'briefcase-present', PLAIN = 'briefcase-plain', CUSTOMER = 'customer-files';
 // Who may use which bucket. The pods get nothing in the former one, not even reading.
-const RIGHTS = { host: [FORMER], pods: [PRESENT, PLAIN] };
+const RIGHTS = { host: [FORMER], pods: [PRESENT, PLAIN], customer: [CUSTOMER] };
 // A signature for another region than the bucket's is refused, as S3 does. The service's own tests use several.
 const REGIONS = process.env.REGIONS === 'strict' ? { [FORMER]: 'us-east-1', [PRESENT]: 'ap-south-1', [PLAIN]: 'ap-south-1' } : {};
-const SECRETS = { host: 'host-secret', pods: 'pods-secret' };
+const SECRETS = { host: 'host-secret', pods: 'pods-secret', customer: 'customer-secret' };
 
 const calls = [];
 let failures = [];

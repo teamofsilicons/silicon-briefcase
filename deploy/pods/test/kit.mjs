@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { deflateSync, crc32 } from 'node:zlib';
 
 export { sleep, randomUUID, randomBytes };
-export const FORMER = 'briefcase-former', PRESENT = 'briefcase-present', PLAIN = 'briefcase-plain';   // the last one keeps no versions
+export const FORMER = 'briefcase-former', PRESENT = 'briefcase-present', PLAIN = 'briefcase-plain', CUSTOMER = 'customer-files';   // PLAIN keeps no versions
 export const NEIGHBOURS = 'http://127.0.0.1:9589';
 export const GUARD = 'http://127.0.0.1:9000';
 const STORAGE = 'http://127.0.0.1:9090';

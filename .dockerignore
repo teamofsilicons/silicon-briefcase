@@ -4,6 +4,8 @@
 .env.*
 deploy/aws/production.env
 **/secrets
+deploy/pods
+deploy/pod.yaml
 target
 **/target
 **/node_modules

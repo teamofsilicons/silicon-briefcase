@@ -77,7 +77,7 @@ await part('the worker finishes for good, with its own user, as Postgres 18 does
   // An account that is deleted at Accounts loses everything, the one place where an owner's function changes files.
   const used = Number(await one(`SELECT count(*) FROM briefcase.entries WHERE org_id = '${people.scout}'`));
   await folder('scout', 'Mine'); await file('scout', 'mine.txt', Buffer.from('mine'));
-  const told = await webhook('account.deleted', { user: { uuid: people.scout, id: 'si:scout', kind: 'silicon' }, uuid: people.scout, id: 'si:scout', kind: 'silicon' }, { id: randomUUID() });
+  const told = await webhook('account.deleted', { uuid: people.scout, membership_id: `briefcase:${people.scout}` }, { id: randomUUID() });
   check('the message is taken', told.status < 300, told.status);
   await until('its files are gone', 60, async () => await one(`SELECT count(*) FROM briefcase.entries WHERE org_id = '${people.scout}' AND deleted_at IS NULL AND parent_id IS NOT NULL`) === '0');
   check('they were there', used >= 0);
