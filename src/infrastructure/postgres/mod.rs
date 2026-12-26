@@ -322,31 +322,42 @@ async fn install_transaction_context(
 
 #[cfg(test)]
 mod tests {
-    use super::RoleCapabilities;
+    use super::{migrate, verify_cross_tenant_role, verify_tenant_isolated_role};
 
-    #[test]
-    fn role_capability_distinguishes_tenant_and_cross_tenant_principals() {
-        assert!(
-            RoleCapabilities {
-                rolsuper: true,
-                rolbypassrls: false,
-            }
-            .bypasses_row_level_security()
-        );
-        assert!(
-            RoleCapabilities {
-                rolsuper: false,
-                rolbypassrls: true,
-            }
-            .bypasses_row_level_security()
-        );
-        assert!(
-            !RoleCapabilities {
-                rolsuper: false,
-                rolbypassrls: false,
-            }
-            .bypasses_row_level_security()
-        );
+    /// A pool whose statements run as `role`.
+    async fn pool_as(admin: &sqlx::PgPool, role: &'static str) -> anyhow::Result<sqlx::PgPool> {
+        Ok(sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(move |connection, _| {
+                Box::pin(async move {
+                    sqlx::query("SELECT set_config('role', $1, false)")
+                        .bind(role)
+                        .execute(connection)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .connect_with((*admin.connect_options()).clone())
+            .await?)
+    }
+
+    #[tokio::test]
+    async fn only_a_user_the_row_rules_hold_for_may_serve_requests() -> anyhow::Result<()> {
+        let Ok(url) = std::env::var("BRIEFCASE_TEST_DATABASE_URL") else {
+            eprintln!("skipping: BRIEFCASE_TEST_DATABASE_URL is not set");
+            return Ok(());
+        };
+        let admin = sqlx::PgPool::connect(&url).await?;
+        migrate(&admin).await?;
+        let api = pool_as(&admin, "briefcase_api").await?;
+        let worker = pool_as(&admin, "briefcase_worker").await?;
+        verify_tenant_isolated_role(&api).await?;
+        assert!(verify_cross_tenant_role(&api).await.is_err());
+        verify_cross_tenant_role(&worker).await?;
+        for powerful in [&worker, &admin] {
+            assert!(verify_tenant_isolated_role(powerful).await.is_err());
+        }
+        Ok(())
     }
 }
 

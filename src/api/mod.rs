@@ -185,7 +185,7 @@ async fn serve_until_shutdown(
 
     let timeout = settings.shutdown_timeout;
     let mut deadline = None;
-    let served = tokio::select! {
+    let outcome = tokio::select! {
         result = &mut server => result,
         () = stop => {
             let until = tokio::time::Instant::now() + timeout;
@@ -213,7 +213,7 @@ async fn serve_until_shutdown(
     {
         tracing::warn!(?timeout, "database pool close deadline exceeded");
     }
-    served?;
+    outcome?;
     Ok(())
 }
 

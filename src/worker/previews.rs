@@ -1,6 +1,9 @@
 //! Durable preview-image generation.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
 
 use futures::{StreamExt as _, TryStreamExt as _};
 use sqlx::PgPool;
@@ -17,7 +20,7 @@ use crate::{
             may_have_thumbnail, render_svg, thumbnail,
         },
     },
-    infrastructure::render::{RenderFunction, RenderRequest, Rendered},
+    infrastructure::render::{RenderError, RenderFunction, RenderRequest, Rendered},
 };
 
 /// Files the render function reads at once.
@@ -119,9 +122,16 @@ where
     });
     if let Some(reader) = reader {
         let started = Instant::now();
+        // Once a right is missing, asking for the other files is of no use in this pass.
+        let refused = AtomicBool::new(false);
+        let refused = &refused;
         let mut done = futures::stream::iter(elsewhere)
-            .take_while(|_| std::future::ready(started.elapsed() < RENDER_BUDGET))
-            .map(|preview| render(pool, objects, reader, preview))
+            .take_while(|_| {
+                std::future::ready(
+                    started.elapsed() < RENDER_BUDGET && !refused.load(Ordering::Relaxed),
+                )
+            })
+            .map(|preview| render(pool, objects, reader, preview, refused))
             .buffer_unordered(RENDERED_AT_ONCE);
         while let Some(settled) = done.next().await {
             if settled? {
@@ -190,12 +200,14 @@ fn card(preview: &PendingPreview, size: Option<u64>, text: Option<&str>) -> Thum
 }
 
 /// Has the render function read one file and keeps what it made; `false` when the file is
-/// left for a later try or is no longer the current one.
+/// left for a later try or is no longer the current one. `refused` is set when it could not
+/// even be asked.
 async fn render<O>(
     pool: &PgPool,
     objects: &O,
     reader: &RenderFunction,
     preview: PendingPreview,
+    refused: &AtomicBool,
 ) -> Result<bool, sqlx::Error>
 where
     O: ObjectStore + ?Sized,
@@ -213,7 +225,27 @@ where
     let size = preview.size_bytes.and_then(|size| u64::try_from(size).ok());
     let rendered = match ask(objects, reader, &preview, size).await {
         Ok(rendered) => rendered,
-        Err(reason) => {
+        Err(RenderError::NotAsked(reason)) => {
+            // Our mistake, not the file's: it keeps all its tries, and waits.
+            refused.store(true, Ordering::Relaxed);
+            sqlx::query(
+                "UPDATE briefcase.entry_previews SET attempts = greatest(attempts - 1, 0) \
+                  WHERE org_id = $1 AND entry_id = $2 AND version_id = $3 AND status = 'pending'",
+            )
+            .bind(&preview.document.org_id)
+            .bind(preview.document.entry_id)
+            .bind(preview.version_id)
+            .execute(pool)
+            .await?;
+            warn!(
+                event = "render_refused",
+                reason,
+                "files wait: Briefcase may not call the render function, or not open its own files"
+            );
+            return Ok(false);
+        }
+        Err(error) => {
+            let reason = error.to_string();
             warn!(
                 event = "render_failed",
                 attempt = preview.attempts + 1,
@@ -278,7 +310,7 @@ async fn ask<O>(
     reader: &RenderFunction,
     preview: &PendingPreview,
     size: Option<u64>,
-) -> Result<Rendered, String>
+) -> Result<Rendered, RenderError>
 where
     O: ObjectStore + ?Sized,
 {
@@ -300,7 +332,7 @@ where
             disposition: "attachment",
         })
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| RenderError::NotAsked(error.to_string()))?;
     let Some(url) = link else {
         return Ok(Rendered::default());
     };
@@ -309,7 +341,7 @@ where
         objects
             .direct_write(&target, &key.light_copy(), "audio/ogg")
             .await
-            .map_err(|error| error.to_string())?
+            .map_err(|error| RenderError::NotAsked(error.to_string()))?
     } else {
         None
     };
@@ -324,7 +356,6 @@ where
             audio_put,
         })
         .await
-        .map_err(|error| error.to_string())
 }
 
 /// Stores a preview of the version it was made from; `false` when that is no longer current.

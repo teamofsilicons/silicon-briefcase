@@ -180,6 +180,44 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
     Ok(())
 }
 
+/// Without the right to ask the function, or to open the file, a file keeps all its tries.
+#[tokio::test]
+async fn a_missing_right_uses_up_no_tries() -> anyhow::Result<()> {
+    let store = MemoryStore::default();
+    let Some(w) = World::with_store(Arc::new(store.clone())).await? else {
+        return Ok(());
+    };
+    let folder = w.folder(&w.ada, "desk", None, None).await?;
+    let own = in_drive(&w, &w.ada, &w.ada).await?;
+    let name = format!("{}.pdf", Uuid::now_v7().simple());
+    let id = publish(&w, &store, &own, &folder, &name, "application/pdf", b"%PDF").await?;
+    maintenance::run(&w.f.admin).await?;
+    let state = async || -> anyhow::Result<(String, i16)> {
+        Ok(sqlx::query_as(
+            "SELECT status, attempts FROM briefcase.entry_previews WHERE entry_id = $1",
+        )
+        .bind(Uuid::parse_str(&id)?)
+        .fetch_one(&w.f.admin)
+        .await?)
+    };
+    let denied = ResponseTemplate::new(403)
+        .insert_header("x-amzn-errortype", "AccessDeniedException")
+        .set_body_json(json!({"Message": "not authorized to perform: lambda:InvokeFunction"}));
+    let unopened = ResponseTemplate::new(200)
+        .insert_header("x-amz-function-error", "Unhandled")
+        .set_body_json(json!({"errorType": "Network", "errorMessage": "HTTP 403"}));
+    for answer in [denied, unopened] {
+        let function = MockServer::start().await;
+        answers(&function, &name, answer).await;
+        let reader = RenderFunction::at(&function.uri());
+        for _ in 0..6 {
+            previews::run(&w.f.admin, &store, Some(&reader), 1_000).await?;
+            assert_eq!(state().await?, ("pending".to_owned(), 0));
+        }
+    }
+    Ok(())
+}
+
 /// A list of numbers can hold more distinct words than one row of the index takes.
 #[tokio::test]
 async fn a_file_with_too_many_words_is_found_by_its_first_ones() -> anyhow::Result<()> {

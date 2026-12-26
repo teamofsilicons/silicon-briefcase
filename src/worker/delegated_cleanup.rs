@@ -138,6 +138,10 @@ type CleanupResult = Result<(), &'static str>;
 /// CAS checks precede external calls; `cleanup_pending` never transitions back to
 /// publishable state. A stale worker may at most repeat an exact idempotent
 /// cleanup, and cannot discard another worker's descriptor or finish a commit.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one order of checks and deletions, read top to bottom"
+)]
 async fn clean<O: ObjectStore + ?Sized>(
     pool: &PgPool,
     objects: &O,

@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use aws_config::{BehaviorVersion, Region, timeout::TimeoutConfig};
-use aws_sdk_lambda::{Client, primitives::Blob};
+use aws_sdk_lambda::{Client, error::SdkError, primitives::Blob};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -80,6 +80,13 @@ impl TryFrom<EncodedPicture> for Picture {
     }
 }
 
+/// How the function reports that it could not go on.
+#[derive(Default, Deserialize)]
+struct Failure {
+    #[serde(default, rename = "errorMessage")]
+    message: String,
+}
+
 /// The stored light copy of a sound file.
 #[derive(Debug, Deserialize)]
 pub(crate) struct LightCopy {
@@ -89,6 +96,9 @@ pub(crate) struct LightCopy {
 /// The function gave no answer; another try may.
 #[derive(Debug, Error)]
 pub(crate) enum RenderError {
+    /// Nothing about the file: a right is missing, or the function cannot be reached.
+    #[error("the render function was not asked: {0}")]
+    NotAsked(String),
     #[error("the render function could not be called: {0}")]
     Call(String),
     #[error("the render function failed: {0}")]
@@ -146,12 +156,32 @@ impl RenderFunction {
             .payload(Blob::new(serde_json::to_vec(request)?))
             .send()
             .await
-            // The request, whose links open the file, is not part of this.
-            .map_err(|error| RenderError::Call(format!("{:?}", error.into_service_error().meta())))?;
-        if let Some(kind) = answer.function_error {
-            return Err(RenderError::Function(kind));
-        }
+            .map_err(|error| {
+                // A function that never answers may have choked on the file.
+                let asked = matches!(
+                    error,
+                    SdkError::TimeoutError(_) | SdkError::ResponseError(_)
+                );
+                // The request, whose links open the file, is not part of this.
+                let reason = format!("{:?}", error.into_service_error().meta());
+                if asked {
+                    RenderError::Call(reason)
+                } else {
+                    RenderError::NotAsked(reason)
+                }
+            })?;
         let payload = answer.payload.map(Blob::into_inner).unwrap_or_default();
+        if let Some(kind) = answer.function_error {
+            // Storage refused the links we signed: our right to the file is what is missing.
+            let failure = serde_json::from_slice::<Failure>(&payload).unwrap_or_default();
+            return Err(
+                if matches!(failure.message.as_str(), "HTTP 401" | "HTTP 403") {
+                    RenderError::NotAsked(failure.message)
+                } else {
+                    RenderError::Function(kind)
+                },
+            );
+        }
         Ok(serde_json::from_slice(&payload)?)
     }
 }

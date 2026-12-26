@@ -20,7 +20,7 @@ use crate::{
         content::{
             ConfigureStorageCommand, ContentDelivery, ContentIntent, ContentRepository as _,
             DirectUpload, DirectUploadCommand, DownloadTarget, InitiateMultipartCommand,
-            RestoreVersionCommand, StagedContent, UploadCommand,
+            RestoreVersionCommand, UploadCommand,
         },
         context::ExecutionContext,
         idempotency::{upload_fingerprint, with_self_destruct},
