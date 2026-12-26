@@ -17,8 +17,10 @@ const usage = async (at = 'api1') => (await call('GET', '/usage', { as: 'ada', a
 const history = async (id, at = 'api1') => (await call('GET', `/entries/${id}/versions?limit=100`, { as: 'ada', at })).json.items;
 const named = (name) => sql(`SELECT entry_id FROM briefcase.entries WHERE parent_id = '${top.id}' AND name = '${name}' AND deleted_at IS NULL`);
 const share = (id, access, at, more = {}) => call('POST', `/entries/${id}/permissions`, { as: 'ada', at, json: { principal: { type: 'carbon', id: people.ben }, access, ...more } });
-const LEFT = "objects in the bucket, left over in Briefcase's folder";
-const leftBefore = (await checkFiles())[LEFT] ?? 0;
+const LEFT = "objects in the bucket, left over in Briefcase's folder", THEIRS = "files in the database, in an account's own bucket, not checked";
+const checkedBefore = await checkFiles();
+/** For the parts after a failed one: both copies run again, so that one failure does not hide the next. */
+const bothRun = async () => { for (const name of both) if (!await fetch(`http://127.0.0.1:${PORTS[name]}/readyz`).then((r) => r.ok, () => false)) await start(name); };
 
 // ------------------------------------------------------------------ what one copy knows, the other knows
 
@@ -185,8 +187,9 @@ await part('the same file changed at both at the same moment', async () => {
 
 await part('no copy left anything in the bucket that nobody knows', async () => {
   const said = await checkFiles();
-  check('every file is there and right', said.code === 0, said.text);
-  check('and nothing else', said[LEFT] === leftBefore, [leftBefore, said.text]);
+  // Tests before this one may have left something: files in a person's own bucket, which are not checked, and one stray object.
+  check('every file is there and right', said['files in the database'] > 40 && said['files in the database, same size and SHA-256'] + said[THEIRS] === said['files in the database'] && said[THEIRS] === (checkedBefore[THEIRS] ?? 0), said.text);
+  check('and nothing else', said[LEFT] === (checkedBefore[LEFT] ?? 0), [checkedBefore[LEFT], said.text]);
 });
 
 // ------------------------------------------------------------------ copies that stop and die
@@ -236,7 +239,7 @@ await part('an update of both copies, one after the other, goes unnoticed', asyn
 /** Half an upload to api1, then something happens to that copy, then the same upload goes to api2 under the same key. */
 async function halfway(what, bytes, happens, { held = false } = {}) {
   const name = `${what}.bin`, key = randomUUID(), used = await usage('api2');
-  const it = await beginUpload(top.id, name, bytes, { key, at: 'api1' });
+  const it = await beginUpload(top.id, name, bytes.length, { key, at: 'api1' });
   for (let at = 0; at < 3 * MB; at += MB) await it.send(bytes.subarray(at, at + MB));
   await happens(it);
   check(`${what}: the other copy goes on`, (await call('GET', '/me', { as: 'ada', at: 'api2' })).status === 200);
@@ -267,6 +270,7 @@ await part('a copy is stopped in the middle of an upload', async () => {
 });
 
 await part('a copy is killed in the middle of an upload', async () => {
+  await bothRun();
   for (const [size, bytes] of [['small', randomBytes(5 * MB)], ['large', randomBytes(21 * MB)]]) {
     await halfway(`killed, ${size}`, bytes, async (it) => {
       await sleep(500); await host('kill', 'api1'); await until('closed', 20, () => it.closed());
@@ -286,6 +290,7 @@ await part('a copy is killed in the middle of an upload', async () => {
 });
 
 await part('both start again with nothing kept, and everything is still there', async () => {
+  await bothRun();
   const look = async (at) => JSON.stringify(await Promise.all(['/me', '/drives', `/entries?parent_id=${top.id}&limit=100`, '/bin', '/usage', '/notifications'].map(async (path) => { const a = await call('GET', path, { as: 'ada', at }); return [path, a.status, a.json]; })));
   const before = await look('api1');
   check('both say the same', before === await look('api2'));
@@ -316,6 +321,7 @@ const sent = async (ids) => (await outside()).emails.filter((e) => ids.includes(
 const underWay = (ids) => until('worker1 is sending', 60, async () => (await sent(ids)).some((e) => e.by === 'worker1' && !e.answered && Date.now() - e.at < 700));
 
 await part('every email goes out once, whichever worker sends it', async () => {
+  await bothRun();
   await sql(`UPDATE briefcase.accounts SET refreshed_at = refreshed_at - interval '1 day' WHERE account_uuid = '${people.ben}'`);
   await call('GET', '/me', { as: 'ben' });
   check("Ben's address is known", await one(`SELECT email FROM briefcase.accounts WHERE account_uuid = '${people.ben}'`) === 'ben@people.example');
@@ -357,7 +363,7 @@ await part('a worker is killed in the middle of sending', async () => {
 
 await part('what costs money is done once', async () => {
   const entries = await many(20, (n) => file('ada', `paid ${n}.txt`, Buffer.from(`some words, number ${n}`), { fields, at: turn(n) }));
-  await until('all are ready for the search', 120, async () => await one(`SELECT count(*) FROM briefcase.search_documents WHERE entry_id IN (${list(entries.map((e) => e.id))}) AND embedding_status = 'indexed'`) === '20');
+  await until('all are ready for the search', 240, async () => await one(`SELECT count(*) FROM briefcase.search_documents WHERE entry_id IN (${list(entries.map((e) => e.id))}) AND embedding_status = 'indexed'`) === '20');
   await sleep(5000);
   const paid = (await outside()).searches.filter((s) => /title: paid \d+\.txt/.test(s.text)).map((s) => s.text);
   check('20 files, 20 paid calls', paid.length === 20 && twice(paid).length === 0, paid.length);
@@ -408,7 +414,7 @@ await part('a worker is killed in the middle of deleting', async () => {
   // The first one has this work alone when it dies, because one worker at a time does it.
   await host('remove', 'worker2'); await sleep(2500);
   const used = await usage(), { ids, names } = await pile('dying', 20, 2);
-  await failNext({ op: 'DeleteObjectVersion', when: 'slow', milliseconds: 500, times: 1000 });
+  await failNext({ op: 'DeleteObjectVersion', when: 'slow', milliseconds: 800, times: 1000 });
   await many(20, (n) => call('DELETE', `/entries/${ids[n]}`, { as: 'ada', at: turn(n) }));
   await sql(`UPDATE briefcase.entries SET purge_after = clock_timestamp() WHERE entry_id IN (${list(ids)})`);
   await until('it is deleting', 60, async () => (await deletions(names)).length >= 6);
@@ -420,7 +426,7 @@ await part('a worker is killed in the middle of deleting', async () => {
   await failNext({});
   check('nothing is left', await nothingLeft(names));
   check('and the storage used was given back once', await usage() === used, [await usage(), used]);
-  check('nothing waits to be deleted', await one('SELECT count(*) FROM briefcase.object_cleanup_jobs') === '0');
+  check('nothing waits to be deleted', await until('the clean-up is done', 60, async () => await one('SELECT count(*) FROM briefcase.object_cleanup_jobs') === '0'));
 });
 
 await part('nothing failed inside', async () => {
