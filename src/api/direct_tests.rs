@@ -467,7 +467,7 @@ async fn a_page_of_the_website_sends_a_file_with_a_ticket_and_no_sign_in() -> an
     let (status, body) = upload(&ticket, "film.mp4").await?;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     assert_eq!(body["name"], "film.mp4");
-    assert_eq!(body["size_bytes"], 15, "{body}");
+    assert_eq!(body["size"], 15, "{body}");
     let (status, body) = upload("bm90IGEgdGlja2V0IG9mIG91cnMgYXQgYWxs", "other.mp4").await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(code(&body), "upload_ticket_invalid");
