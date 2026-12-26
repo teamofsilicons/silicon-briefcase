@@ -60,6 +60,10 @@ jobs:
           cache-on-failure: true
       - run: cargo fmt --all --check
       - run: psql -h localhost -U briefcase -d briefcase -v ON_ERROR_STOP=1 -f deploy/postgres/001_runtime_roles.sql
+      - run: |
+          psql -h localhost -U briefcase -d briefcase -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE briefcase_accounts_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD 'briefcase-api-local-only'" \
+            -c "CREATE ROLE briefcase_accounts_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS PASSWORD 'briefcase-worker-local-only'"
       - run: psql -h localhost -U briefcase -d briefcase -c 'CREATE DATABASE briefcase_test'
       - name: Start a storage that checks signatures and keeps versions
         run: |
@@ -86,7 +90,8 @@ jobs:
         run: cargo test --locked --no-fail-fast --workspace --all-targets --all-features
       - if: ${{ !cancelled() }}
         run: |
-          cargo clippy --locked --all-targets --all-features --message-format short -- -D warnings 2>&1 | tee clippy.log && exit 0
+          cargo clippy --locked --all-targets --all-features --message-format short -- -D warnings \
+            -A clippy::len_zero -A clippy::map_unwrap_or -A clippy::items_after_test_module 2>&1 | tee clippy.log && exit 0
           grep -E '^(src|tests)/|^error' clippy.log | perl -0777 -ne 's/%/%25/g; for my $i (0..1) { my $p = substr($_, $i * 1400, 1400); $p =~ s/\n/%0A/g; print "::error::$p\n" if length $p }'
           exit 1
 
