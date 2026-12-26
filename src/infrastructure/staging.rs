@@ -138,7 +138,8 @@ impl UploadStaging {
     }
 
     async fn wait_for_room(&self, bytes: u64) -> Result<OwnedSemaphorePermit, StagingError> {
-        let room = Arc::clone(&self.0.room).acquire_many_owned(permits(bytes));
+        let requested = permits(bytes);
+        let room = Arc::clone(&self.0.room).acquire_many_owned(requested);
         match tokio::time::timeout(ROOM_WAIT, room).await {
             Ok(Ok(room)) => Ok(room),
             Ok(Err(_)) => {
