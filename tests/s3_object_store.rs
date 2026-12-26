@@ -6,11 +6,8 @@
 //! set; the AWS credential chain and endpoint come from the same
 //! `BRIEFCASE_S3_*` variables the services use.
 //!
-//! ```bash
-//! docker compose up -d minio minio-init
-//! set -a && source .env.example && set +a
-//! BRIEFCASE_TEST_S3_BUCKET=briefcase-local cargo test --test s3_object_store
-//! ```
+//! `.github/workflows/pod.yml` runs them against S3Mock behind
+//! `deploy/pods/test/s3-guard.mjs`, which checks signatures like S3 does.
 
 use std::time::Duration;
 
@@ -18,8 +15,9 @@ use futures::TryStreamExt as _;
 use sha2::{Digest as _, Sha256};
 use silicon_briefcase::{
     application::ports::{
-        ByteRange, CopyObjectRequest, DirectPartsRequest, DirectReadRequest, ObjectKey,
-        ObjectStore, OpenObjectRequest, StorageTarget, StoredPart, UploadPartRequest,
+        ByteRange, CopyObjectRequest, CopyPartRequest, DirectPartsRequest, DirectReadRequest,
+        ObjectKey, ObjectStore, ObjectStoreError, OpenObjectRequest, RelayObjectRequest,
+        SourceObject, StorageTarget, StoredPart, UploadPartRequest,
     },
     config::{S3Encryption, S3Settings},
     domain::{multipart::MultipartPlan, storage::EncryptionMode},
@@ -336,5 +334,180 @@ async fn direct_links_store_and_read_without_credentials() -> anyhow::Result<()>
     assert_eq!(http.get(other).send().await?.status(), 403);
 
     store.delete(&target, &key, None).await?;
+    Ok(())
+}
+
+/// All versions and delete markers of the names below `target` that begin like `key`.
+async fn held(
+    settings: &S3Settings,
+    target: &StorageTarget,
+    key: &ObjectKey,
+) -> anyhow::Result<usize> {
+    let shared = aws_config::defaults(aws_config::BehaviorVersion::latest())
+        .region(aws_config::Region::new(settings.region.clone()))
+        .load()
+        .await;
+    let mut config =
+        aws_sdk_s3::config::Builder::from(&shared).force_path_style(settings.force_path_style);
+    if let Some(endpoint) = &settings.endpoint_url {
+        config = config.endpoint_url(endpoint.as_str());
+    }
+    let page = aws_sdk_s3::Client::from_conf(config.build())
+        .list_object_versions()
+        .bucket(&target.bucket)
+        .prefix(format!("{}/{}", target.prefix, key.as_str()))
+        .send()
+        .await?;
+    Ok(page.versions().len() + page.delete_markers().len())
+}
+
+/// Bytes move between two places without a local copy, in one piece and in parts, and a
+/// deletion for good leaves no version behind.
+#[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
+async fn bytes_move_through_memory_and_vanish_with_every_version() -> anyhow::Result<()> {
+    let Ok(bucket) = std::env::var("BRIEFCASE_TEST_S3_BUCKET") else {
+        eprintln!("skipping: BRIEFCASE_TEST_S3_BUCKET is not set");
+        return Ok(());
+    };
+    let settings = settings(bucket.clone())?;
+    let store = S3ObjectStore::from_settings(&settings).await;
+    let target = |prefix: &str| StorageTarget {
+        bucket: bucket.clone(),
+        region: settings.region.clone(),
+        prefix: format!("{}/{prefix}", settings.key_prefix),
+        role_arn: None,
+        external_id: None,
+        encryption: EncryptionMode::SseS3,
+        kms_key_arn: None,
+    };
+    let (waiting, stored) = (target("waiting"), target("stored"));
+    let new_key = || ObjectKey::new(format!("objects/{}", Uuid::now_v7()));
+    let part_size = 8 * 1_048_576;
+    let bytes: Vec<u8> = (0..=250).cycle().take(part_size + 70_000).collect();
+    let digest: [u8; 32] = Sha256::digest(&bytes).into();
+    let size = u64::try_from(bytes.len())?;
+    let scratch = std::env::temp_dir().join(format!("briefcase-move-{}", Uuid::now_v7()));
+    tokio::fs::write(&scratch, &bytes).await?;
+    let source_key = new_key()?;
+    let kept = store
+        .put_file(&waiting, &source_key, &scratch, "text/plain", size, &digest)
+        .await?;
+    let source = SourceObject {
+        target: &waiting,
+        key: &source_key,
+        provider_version_id: kept.provider_version_id.as_deref(),
+        if_match: kept.etag.as_deref(),
+    };
+    let read = async |key: &ObjectKey| -> anyhow::Result<Vec<u8>> {
+        let opened = store
+            .open_object(OpenObjectRequest {
+                target: &stored,
+                key,
+                provider_version_id: None,
+                range: None,
+            })
+            .await?;
+        collect(opened.body).await
+    };
+
+    let whole = new_key()?;
+    let relay = RelayObjectRequest {
+        source,
+        size,
+        checksum_sha256: &digest,
+        target: &stored,
+        key: &whole,
+        content_type: "text/plain",
+    };
+    store.relay_object(relay).await?;
+    assert!(read(&whole).await? == bytes);
+    // Neither a wrong digest nor a source that changed gets through.
+    let refused = new_key()?;
+    let wrong = store.relay_object(RelayObjectRequest {
+        key: &refused,
+        checksum_sha256: &[7; 32],
+        ..relay
+    });
+    assert!(wrong.await.is_err());
+    let changed = store.relay_object(RelayObjectRequest {
+        key: &refused,
+        source: SourceObject {
+            if_match: Some("\"0123456789abcdef0123456789abcdef\""),
+            ..source
+        },
+        ..relay
+    });
+    assert!(changed.await.is_err());
+    assert_eq!(held(&settings, &stored, &refused).await?, 0);
+
+    // In parts: copied by the storage itself, and through memory into "another" storage.
+    let mut elsewhere = stored.clone();
+    elsewhere.region = "eu-west-1".to_owned();
+    for destination in [&stored, &elsewhere] {
+        let key = new_key()?;
+        let session = store
+            .create_multipart(destination, &key, "text/plain")
+            .await?;
+        let mut parts = Vec::new();
+        for (number, (offset, length)) in (1..).zip([(0, part_size), (part_size, 70_000)]) {
+            let part = CopyPartRequest {
+                source,
+                offset: offset.try_into()?,
+                size: length.try_into()?,
+                checksum_sha256: None,
+                target: destination,
+                key: &key,
+                provider_upload_id: &session,
+                part_number: number,
+            };
+            let copied = store.copy_part(part).await?;
+            let expected: [u8; 32] = Sha256::digest(&bytes[offset..offset + length]).into();
+            assert_eq!(copied.checksum_sha256, expected);
+            let wrong = store.copy_part(CopyPartRequest {
+                checksum_sha256: Some(&[7; 32]),
+                part_number: 9,
+                ..part
+            });
+            assert!(wrong.await.is_err());
+            parts.push(copied);
+        }
+        store
+            .complete_multipart(destination, &key, &session, &parts, size)
+            .await?;
+        assert!(read(&key).await? == bytes);
+        store.erase(&stored, &key, None).await?;
+        assert_eq!(held(&settings, &stored, &key).await?, 0);
+    }
+
+    // Written three times and deleted once, in a bucket that keeps versions: four are held.
+    // Another name that begins the same stays.
+    let neighbour = whole.light_copy();
+    store
+        .relay_object(RelayObjectRequest {
+            key: &neighbour,
+            ..relay
+        })
+        .await?;
+    store.relay_object(relay).await?;
+    store.relay_object(relay).await?;
+    store.delete(&stored, &whole, None).await?;
+    assert_eq!(
+        held(&settings, &stored, &whole).await?,
+        5,
+        "the bucket of this test must keep versions"
+    );
+    for _ in 0..2 {
+        store.erase(&stored, &whole, None).await?;
+        assert_eq!(held(&settings, &stored, &whole).await?, 1);
+        assert!(matches!(
+            store.head(&stored, &whole, None).await,
+            Err(ObjectStoreError::NotFound)
+        ));
+    }
+    assert!(read(&neighbour).await? == bytes);
+    store.erase(&stored, &neighbour, None).await?;
+    store.erase(&waiting, &source_key, None).await?;
+    tokio::fs::remove_file(scratch).await?;
     Ok(())
 }

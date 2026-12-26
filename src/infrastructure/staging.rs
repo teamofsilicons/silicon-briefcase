@@ -33,6 +33,7 @@ use crate::{
     },
     config::MIN_TEMPORARY_MIB,
     domain::multipart::{MIB, MULTIPART_MAX_PART_COUNT, MULTIPART_MIN_PART_BYTES},
+    shutdown::Stopping,
 };
 
 /// Parts of one body sent to storage at once.
@@ -75,6 +76,7 @@ struct Inner {
     /// Free scratch space, in MiB.
     room: Arc<Semaphore>,
     largest_part: u64,
+    stopping: Stopping,
 }
 
 impl UploadStaging {
@@ -87,6 +89,7 @@ impl UploadStaging {
         target: StorageTarget,
         directory: PathBuf,
         room_mib: u32,
+        stopping: Stopping,
     ) -> Self {
         let room_mib = room_mib.max(MIN_TEMPORARY_MIB);
         Self(Arc::new(Inner {
@@ -96,7 +99,13 @@ impl UploadStaging {
             directory,
             room: Arc::new(Semaphore::new(room_mib as usize)),
             largest_part: (u64::from(room_mib) / 4 * MIB).max(MULTIPART_MIN_PART_BYTES),
+            stopping,
         }))
+    }
+
+    /// Resolves when this copy stops and can take no more of any body.
+    pub async fn over(&self) {
+        self.0.stopping.uploads_over().await;
     }
 
     /// Starts a body of at most `maximum` bytes. `expected` is what its sender
@@ -212,6 +221,12 @@ impl StagingWriter {
             chunk = later;
         }
         Ok(())
+    }
+
+    /// The bytes taken so far.
+    #[must_use]
+    pub const fn size(&self) -> u64 {
+        self.size
     }
 
     /// Ends the body.

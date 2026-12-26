@@ -567,6 +567,7 @@ pub(crate) fn test_state_with_store(
         shutdown_timeout: Duration::from_secs(1),
         shutdown_notice: Duration::from_millis(100),
     };
+    let stopping = crate::shutdown::Stopping::default();
     let state = AppState {
         contacts: None,
         accounts: Arc::new(directory),
@@ -576,7 +577,7 @@ pub(crate) fn test_state_with_store(
         content_adapter: concrete_content,
         delegated_uploads,
         database: database.clone(),
-        draining: super::state::Draining::default(),
+        stopping: stopping.clone(),
         contract_database: None,
         mapper: ResponseMapper::new(&server.public_base_url, server.public_site_base_url.clone()),
         upload_tickets: super::upload_ticket::UploadTickets::new(&accounts.app_secret)
@@ -587,6 +588,7 @@ pub(crate) fn test_state_with_store(
             staging_storage_target(&s3),
             s3.temporary_directory.clone(),
             64,
+            stopping,
         ),
         webhook_settings: webhook.clone(),
         gemini: None,

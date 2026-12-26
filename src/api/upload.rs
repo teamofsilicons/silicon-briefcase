@@ -19,6 +19,12 @@ pub enum StageUploadError {
     /// HTTP request-body streaming failed.
     #[error("request body stream failed")]
     Body(#[source] axum::Error),
+    /// The body ended before the size its sender announced.
+    #[error("request body is shorter than announced")]
+    Incomplete,
+    /// This copy stops before the body can be complete.
+    #[error("this copy is stopping")]
+    Stopping,
     /// The body was too large or could not be kept.
     #[error(transparent)]
     Staging(#[from] StagingError),
@@ -35,14 +41,20 @@ pub async fn stage_body(
     staging: &UploadStaging,
     length: u64,
 ) -> Result<StagedUpload, StageUploadError> {
-    let mut writer = staging.begin(length, Some(length)).await?;
-    let mut stream = body.into_data_stream();
-    while let Some(chunk) = stream.next().await {
-        writer
-            .write(&chunk.map_err(StageUploadError::Body)?)
-            .await?;
-    }
-    Ok(writer.finish().await?)
+    unless_stopping(staging, async {
+        let mut writer = staging.begin(length, Some(length)).await?;
+        let mut stream = body.into_data_stream();
+        while let Some(chunk) = stream.next().await {
+            writer
+                .write(&chunk.map_err(StageUploadError::Body)?)
+                .await?;
+        }
+        if writer.size() != length {
+            return Err(StageUploadError::Incomplete);
+        }
+        Ok(writer.finish().await?)
+    })
+    .await
 }
 
 /// Streams one multipart file field into staging. `expected` is the size of
@@ -58,11 +70,27 @@ pub async fn stage_multipart_field(
     maximum_bytes: u64,
     expected: Option<u64>,
 ) -> Result<StagedUpload, StageUploadError> {
-    let mut writer = staging.begin(maximum_bytes, expected).await?;
-    while let Some(chunk) = field.chunk().await.map_err(StageUploadError::Multipart)? {
-        writer.write(&chunk).await?;
+    unless_stopping(staging, async {
+        let mut writer = staging.begin(maximum_bytes, expected).await?;
+        while let Some(chunk) = field.chunk().await.map_err(StageUploadError::Multipart)? {
+            writer.write(&chunk).await?;
+        }
+        Ok(writer.finish().await?)
+    })
+    .await
+}
+
+/// Receives a body, or gives it up while there is still time to say so. What
+/// arrived of it is deleted with the future.
+async fn unless_stopping(
+    staging: &UploadStaging,
+    receive: impl Future<Output = Result<StagedUpload, StageUploadError>>,
+) -> Result<StagedUpload, StageUploadError> {
+    tokio::select! {
+        biased;
+        () = staging.over() => Err(StageUploadError::Stopping),
+        received = receive => received,
     }
-    Ok(writer.finish().await?)
 }
 
 /// The size a request announced, which its connection then holds it to.
@@ -123,6 +151,7 @@ mod tests {
             target,
             directory.to_owned(),
             room_mib,
+            crate::shutdown::Stopping::default(),
         )
     }
 
@@ -160,6 +189,16 @@ mod tests {
             result,
             Err(StageUploadError::Staging(StagingError::TooLarge))
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_body_shorter_than_announced_is_refused() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let staging = staging(&MemoryStore::default(), directory.path(), no_ledger()?, 32);
+        let result = stage_body(Body::from("half"), &staging, 8).await;
+        assert!(matches!(result, Err(StageUploadError::Incomplete)));
+        assert_eq!(std::fs::read_dir(directory.path())?.count(), 0);
         Ok(())
     }
 

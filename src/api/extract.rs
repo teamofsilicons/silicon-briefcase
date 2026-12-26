@@ -311,7 +311,10 @@ pub(crate) fn version_id(value: &str) -> Result<VersionId, AppError> {
 pub(crate) fn map_staging_error(error: StageUploadError) -> AppError {
     match error {
         StageUploadError::Multipart(error) => map_multipart_error(&error),
-        StageUploadError::Body(_) => AppError::bad_request("invalid_upload_body"),
+        StageUploadError::Body(_) | StageUploadError::Incomplete => {
+            AppError::bad_request("invalid_upload_body")
+        }
+        StageUploadError::Stopping => AppError::UploadInterrupted,
         StageUploadError::Staging(StagingError::TooLarge) => AppError::PayloadTooLarge,
         StageUploadError::Staging(StagingError::Busy) => AppError::DependencyUnavailable {
             dependency: "temporary_upload_storage",

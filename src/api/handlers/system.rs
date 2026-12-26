@@ -33,7 +33,7 @@ pub(crate) async fn health() -> Json<StatusBody> {
 }
 
 pub(crate) async fn ready(State(state): State<AppState>) -> Result<Json<StatusBody>, AppError> {
-    if state.draining.is_on() {
+    if state.stopping.has_begun() {
         return Err(AppError::DependencyUnavailable {
             dependency: "stopping",
         });

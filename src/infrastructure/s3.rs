@@ -55,7 +55,24 @@ const MAXIMUM_CACHED_CLIENTS: usize = 128;
 /// Bytes handed to the HTTP writer at a time; the 4 KiB default costs sixteen times the writes.
 const RELAY_CHUNK_BYTES: usize = 64 * 1024;
 /// How often one part is sent from another object before the transfer fails.
-const RELAYED_PART_ATTEMPTS: u32 = 3;
+const RELAY_ATTEMPTS: u32 = 3;
+
+/// Reads and sends bytes again when storage failed for a moment. The SDK cannot
+/// repeat a streamed body by itself.
+async fn sent_again<T>(
+    send: impl AsyncFn() -> Result<T, ObjectStoreError>,
+) -> Result<T, ObjectStoreError> {
+    let mut attempt = 1;
+    loop {
+        match send().await {
+            Err(ObjectStoreError::Unavailable) if attempt < RELAY_ATTEMPTS => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            settled => return settled,
+        }
+    }
+}
 const MULTIPART_DISCOVERY_PAGE_SIZE: i32 = 100;
 const MAXIMUM_MULTIPART_DISCOVERY_PAGES: usize = 10;
 const MAXIMUM_MULTIPART_DISCOVERY_UPLOADS: usize = 1000;
@@ -1097,15 +1114,18 @@ impl ObjectStore for S3ObjectStore {
         &self,
         request: RelayObjectRequest<'_>,
     ) -> Result<StoredObject, ObjectStoreError> {
-        let body = self.read_exact(request.source, None, request.size).await?;
-        self.put_body(
-            request.target,
-            request.key,
-            request.content_type,
-            request.size,
-            request.checksum_sha256,
-            body,
-        )
+        sent_again(async || {
+            let body = self.read_exact(request.source, None, request.size).await?;
+            self.put_body(
+                request.target,
+                request.key,
+                request.content_type,
+                request.size,
+                request.checksum_sha256,
+                body,
+            )
+            .await
+        })
         .await
     }
 
@@ -1164,38 +1184,25 @@ impl ObjectStore for S3ObjectStore {
             Some(known) => *known,
             None => self.digest_range(source, &range, size).await?,
         };
-        let mut attempt = 1;
-        loop {
-            let sent = async {
-                let body = self.read_exact(source, Some(&range), size).await?;
-                self.send_part(
-                    target,
-                    key,
-                    provider_upload_id,
-                    part_number,
-                    size,
-                    &checksum_sha256,
-                    body,
-                )
-                .await
-            }
-            .await;
-            match sent {
-                Ok(etag) => {
-                    return Ok(StoredPart {
-                        part_number,
-                        etag,
-                        checksum_sha256,
-                    });
-                }
-                // The SDK cannot send a streamed body again by itself.
-                Err(ObjectStoreError::Unavailable) if attempt < RELAYED_PART_ATTEMPTS => {
-                    attempt += 1;
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                }
-                Err(error) => return Err(error),
-            }
-        }
+        let etag = sent_again(async || {
+            let body = self.read_exact(source, Some(&range), size).await?;
+            self.send_part(
+                target,
+                key,
+                provider_upload_id,
+                part_number,
+                size,
+                &checksum_sha256,
+                body,
+            )
+            .await
+        })
+        .await?;
+        Ok(StoredPart {
+            part_number,
+            etag,
+            checksum_sha256,
+        })
     }
 
     async fn open_object(

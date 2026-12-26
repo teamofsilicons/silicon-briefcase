@@ -32,6 +32,7 @@ use crate::{
         s3::{S3ObjectStore, staging_storage_target},
         staging::UploadStaging,
     },
+    shutdown::Stopping,
 };
 
 mod auth;
@@ -54,7 +55,7 @@ use handlers::{
     entries, invitations, locations, notifications, obo, permissions, reports, sharing, system,
     usage,
 };
-use state::{AppState, ContentUseCases, DelegatedUploadUseCases, Draining};
+use state::{AppState, ContentUseCases, DelegatedUploadUseCases};
 
 /// Builds the dependency graph, binds the configured listener, and serves the
 /// complete HTTP contract until graceful shutdown.
@@ -113,7 +114,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
             "BRIEFCASE_PROOF_ISSUERS is empty: no app may act for an account through /api/v1/obo/*"
         );
     }
-    let draining = Draining::default();
+    let stopping = Stopping::default();
     let state = AppState {
         contacts: Some(Arc::new(
             crate::infrastructure::contacts::ContactsGateway::new(settings.apps.contacts.as_str())
@@ -131,7 +132,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         content_adapter: concrete_content,
         delegated_uploads,
         database: database.clone(),
-        draining: draining.clone(),
+        stopping: stopping.clone(),
         contract_database: Some(database.clone()),
         mapper: mapping::ResponseMapper::new(
             &settings.server.public_base_url,
@@ -145,6 +146,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
             staging_storage_target(&settings.s3),
             settings.s3.temporary_directory.clone(),
             settings.s3.temporary_max_mib.get(),
+            stopping.clone(),
         ),
         webhook_settings: settings.webhook.clone(),
         gemini,
@@ -157,21 +159,26 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         listener,
         application,
         database,
-        &draining,
+        &stopping,
         &settings.server,
         crate::shutdown::signal(),
     )
     .await
 }
 
-/// Serves until `stop`, then in three steps: say so and go on serving, so that
+/// How long before the deadline uploads that are still arriving are answered
+/// that they must be sent again. Until then the others finish undisturbed.
+const UPLOADS_END_BEFORE: Duration = Duration::from_secs(4);
+
+/// Serves until `stop`, then step by step: say so and go on serving, so that
 /// whoever sends requests here has time to stop; take no new connection and
-/// finish what is running; close the database. All of it within the deadline.
+/// finish what is running; send back uploads that are still arriving; close the
+/// database. All of it within the deadline.
 async fn serve_until_shutdown(
     listener: tokio::net::TcpListener,
     application: Router,
     database: sqlx::PgPool,
-    draining: &Draining,
+    stopping: &Stopping,
     settings: &ServerSettings,
     stop: impl Future<Output = ()>,
 ) -> anyhow::Result<()> {
@@ -190,17 +197,25 @@ async fn serve_until_shutdown(
         () = stop => {
             let until = tokio::time::Instant::now() + timeout;
             deadline = Some(until);
-            draining.begin();
-            if let Ok(result) = tokio::time::timeout(settings.shutdown_notice, &mut server).await {
+            stopping.begin();
+            let finished = async {
+                let notice = tokio::time::timeout(settings.shutdown_notice, &mut server);
+                if let Ok(result) = notice.await {
+                    return result;
+                }
+                let _ = close.send(());
+                let arriving = timeout.saturating_sub(settings.shutdown_notice + UPLOADS_END_BEFORE);
+                if let Ok(result) = tokio::time::timeout(arriving, &mut server).await {
+                    return result;
+                }
+                stopping.end_uploads();
+                server.await
+            };
+            if let Ok(result) = tokio::time::timeout_at(until, finished).await {
                 result
             } else {
-                let _ = close.send(());
-                if let Ok(result) = tokio::time::timeout_at(until, &mut server).await {
-                    result
-                } else {
-                    tracing::warn!(?timeout, "HTTP graceful-shutdown deadline exceeded");
-                    Ok(())
-                }
+                tracing::warn!(?timeout, "HTTP graceful-shutdown deadline exceeded");
+                Ok(())
             }
         }
     };
@@ -268,7 +283,11 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
             )
             .layer(DefaultBodyLimit::disable()),
         server.upload_timeout,
-    );
+    )
+    .layer(axum_middleware::from_fn_with_state(
+        state.stopping.clone(),
+        middleware::read_on_after_a_refusal,
+    ));
     let webhook = with_deadline(
         Router::new()
             .route("/webhook/", post(accounts::webhook))
@@ -302,7 +321,7 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
         ))
         .layer(axum_middleware::from_fn(middleware::request_scope))
         .layer(axum_middleware::from_fn_with_state(
-            state.draining.clone(),
+            state.stopping.clone(),
             middleware::give_back_connection,
         ))
         .with_state(state)
@@ -602,3 +621,5 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod people_tests;
+#[cfg(test)]
+mod shutdown_tests;

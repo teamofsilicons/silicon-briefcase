@@ -1,19 +1,27 @@
 //! Shared HTTP correlation, deadline, and error-normalization middleware.
 
-use std::{any::Any, time::Instant};
+use std::{
+    any::Any,
+    pin::Pin,
+    task::{Context, Poll},
+    time::Instant,
+};
 
 use axum::{
+    body::{Body, BodyDataStream},
     extract::{MatchedPath, Request, State},
     http::{HeaderValue, Version, header},
     middleware::Next,
     response::{IntoResponse as _, Response},
 };
+use bytes::Bytes;
+use futures::{Stream, StreamExt as _};
 use tracing::{Instrument as _, info, info_span};
 use uuid::Uuid;
 
-use crate::{config::endpoints::VERSION_POLICY_URL, error::AppError, request_context};
-
-use super::state::Draining;
+use crate::{
+    config::endpoints::VERSION_POLICY_URL, error::AppError, request_context, shutdown::Stopping,
+};
 
 /// Negotiates and enforces the contract on every versioned request.
 pub(crate) async fn contract(
@@ -182,18 +190,64 @@ fn normalize_error_response(response: Response) -> Response {
 /// Asks for a kept connection to be closed once this copy is stopping, so that
 /// no request is sent into one that closes at the same moment.
 pub(crate) async fn give_back_connection(
-    State(draining): State<Draining>,
+    State(stopping): State<Stopping>,
     request: Request,
     next: Next,
 ) -> Response {
     let keeps_connection = matches!(request.version(), Version::HTTP_10 | Version::HTTP_11);
     let mut response = next.run(request).await;
-    if keeps_connection && draining.is_on() {
+    if keeps_connection && stopping.has_begun() {
         response
             .headers_mut()
             .insert(header::CONNECTION, HeaderValue::from_static("close"));
     }
     response
+}
+
+/// Lets a sender finish sending what a stopping copy no longer takes. Closing the
+/// connection in the middle of it could lose the answer that says why.
+pub(crate) async fn read_on_after_a_refusal(
+    State(stopping): State<Stopping>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let request = request.map(|body| {
+        Body::from_stream(ReadToTheEnd {
+            body: Some(body.into_data_stream()),
+            stopping,
+        })
+    });
+    next.run(request).await
+}
+
+struct ReadToTheEnd {
+    body: Option<BodyDataStream>,
+    stopping: Stopping,
+}
+
+impl Stream for ReadToTheEnd {
+    type Item = Result<Bytes, axum::Error>;
+
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let Some(body) = self.body.as_mut() else {
+            return Poll::Ready(None);
+        };
+        let next = std::task::ready!(body.poll_next_unpin(context));
+        if !matches!(next, Some(Ok(_))) {
+            self.body = None;
+        }
+        Poll::Ready(next)
+    }
+}
+
+impl Drop for ReadToTheEnd {
+    fn drop(&mut self) {
+        if let Some(mut rest) = self.body.take()
+            && self.stopping.uploads_are_over()
+        {
+            tokio::spawn(async move { while let Some(Ok(_)) = rest.next().await {} });
+        }
+    }
 }
 
 const fn request_id_header() -> http::HeaderName {
