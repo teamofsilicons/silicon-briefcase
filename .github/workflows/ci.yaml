@@ -43,8 +43,9 @@ jobs:
       - run: python3 deploy/base-tier/test-accounts-runtime.py
       - run: python3 deploy/base-tier/test-native.py
       - run: cargo fmt --all --check
-      - run: cargo clippy --locked --all-targets --all-features -- -D warnings \
-          -A clippy::assert_is_empty -A clippy::len_zero -A clippy::map_unwrap_or -A clippy::items_after_test_module
+      - run: |
+          cargo clippy --locked --all-targets --all-features -- -D warnings \
+            -A clippy::assert_is_empty -A clippy::len_zero -A clippy::map_unwrap_or -A clippy::items_after_test_module
       - run: PGPASSWORD=briefcase-ci psql -h localhost -U briefcase -d briefcase -f deploy/postgres/001_runtime_roles.sql
       - run: |
           PGPASSWORD=briefcase-ci psql -h localhost -U briefcase -d briefcase \
