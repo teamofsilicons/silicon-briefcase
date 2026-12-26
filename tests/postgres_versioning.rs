@@ -246,7 +246,15 @@ impl ObjectStore for PartStore {
         self.sent.lock().await.push(request.part_number);
         let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_at_once.fetch_max(running, Ordering::SeqCst);
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        // The first part stays until another one arrives, however long this machine needs to
+        // read and hash it. Parts sent one after the other never meet: after a minute it goes on.
+        for _ in 0..3_000 {
+            if self.most_at_once.load(Ordering::SeqCst) > 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
         self.running.fetch_sub(1, Ordering::SeqCst);
         if self.failing_part.compare_exchange(
             request.part_number,
