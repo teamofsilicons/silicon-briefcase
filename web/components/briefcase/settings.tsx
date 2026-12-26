@@ -17,6 +17,7 @@ import { PageBar } from "@/components/foundation/page/page-bar";
 import { LinkItem, Row, Section, SectionSkeleton, Tile } from "@/components/foundation/page/rows";
 import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
 import { api } from "@/lib/client/api";
+import { DOCS_URL } from "@/lib/endpoints";
 import { notify } from "@/lib/notify";
 import { message, size, type Drive, type StorageUsage } from "@/lib/briefcase/types";
 import styles from "./settings.module.css";
@@ -102,7 +103,7 @@ export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } 
             <Select label="Encryption" value={bucket.encryption_mode} onValueChange={encryption_mode => setBucket(previous => ({ ...previous, encryption_mode }))} options={[{ value: "sse_s3", label: "S3 managed encryption" }, { value: "sse_kms", label: "KMS encryption" }]} />
             {bucket.encryption_mode === "sse_kms" ? <Input label="KMS key ARN" required value={bucket.kms_key_arn} onChange={event => setBucket(previous => ({ ...previous, kms_key_arn: event.target.value }))} /> : null}
           </div>
-          <p className={styles.description}>Allow the Briefcase service role in your bucket role’s trust policy, with this drive’s External ID condition. <a href="https://docs.briefcase.teamofsilicons.com" target="_blank" rel="noreferrer">Storage setup instructions</a></p>
+          <p className={styles.description}>Allow the Briefcase service role in your bucket role’s trust policy, with this drive’s External ID condition. <a href={DOCS_URL} target="_blank" rel="noreferrer">Storage setup instructions</a></p>
           {chosen?.storage_external_id ? <Input label="STS External ID for this drive" readOnly value={chosen.storage_external_id} onFocus={event => event.target.select()} /> : null}
           <div className={styles.end}><Button loading={busy} type="submit" size="sm">Verify and Connect Bucket</Button></div>
         </form>

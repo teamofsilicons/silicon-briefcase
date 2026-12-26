@@ -87,7 +87,7 @@ group grants and discovery functions; current memberships are resolved through
 the permission view. Database row security still confines ordinary queries to
 one drive. Group IDs are never treated as Accounts UUIDs during UUID backfill.
 
-Set `BRIEFCASE_ORGANIZATIONS_URL` to the Organizations origin (HTTPS, or loopback
+`SILICON_ORGANIZATIONS_BACKEND_URL` changes the address of the Organizations backend (HTTPS, or loopback
 HTTP for development). The shared Organizations app-session API is deployed and
 supports the existing `/v1/integrations/briefcase/*` routes. Briefcase uses its
 own Accounts bearer session; it does not need a second Organizations login or

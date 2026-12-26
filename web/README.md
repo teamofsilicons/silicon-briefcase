@@ -6,7 +6,7 @@ Next.js 16 App Router, React 19, TypeScript, TanStack Query and Silicon UI (`@te
 
 ## Run locally
 
-Copy `.env.example` to `.env.local` and fill the app secret and random session secret. Register `http://127.0.0.1:4100/auth/callback` (or the exact PUBLIC_URL) for app `briefcase` in Accounts. Start the Briefcase API with a migrated PostgreSQL database and S3-compatible storage before running the web app.
+Copy `.env.example` to `.env.local` and fill the app secret and random session secret. Register `http://127.0.0.1:4100/auth/callback` (or the exact SILICON_BRIEFCASE_URL) for app `briefcase` in Accounts. Start the Briefcase API with a migrated PostgreSQL database and S3-compatible storage before running the web app.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -19,14 +19,13 @@ Open http://127.0.0.1:4100. Accounts owns email/phone/provider verification. The
 | --- | --- |
 | `APP_ID` | `briefcase` |
 | `APP_SECRET` | `sa_app_…`, held only on the server |
-| `ACCOUNTS_URL` | Public Accounts origin and token issuer |
-| `ACCOUNTS_API_URL` | Optional private Accounts API base |
-| `APP_API_URL` | Briefcase service base **including `/api`**, e.g. `http://127.0.0.1:4101/api` |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts' backend; its sign-in page is read from its `/.well-known/openid-configuration`. Default `https://backend.accounts.teamofsilicons.com` |
+| `SILICON_BRIEFCASE_BACKEND_URL` | Briefcase's service, the address alone, e.g. `http://127.0.0.1:4101`. Default `https://backend.briefcase.teamofsilicons.com` |
 | `SESSION_SECRET` | At least 32 random bytes, e.g. `openssl rand -base64 48` |
-| `PUBLIC_URL` | Web origin; callback is `{PUBLIC_URL}/auth/callback` |
+| `SILICON_BRIEFCASE_URL` | Web origin; callback is `{SILICON_BRIEFCASE_URL}/auth/callback`. Default `https://briefcase.teamofsilicons.com` |
 | `EXTRA_IMG_ORIGINS` | Optional comma-separated profile image origins |
 | `EXTRA_ORIGINS` | Optional additional origins permitted to send state-changing requests |
-| `TRANSFER_ORIGINS` | Optional comma-separated exact origins large files travel to and from (the storage bucket and its CDN); without it every file goes through this site |
+| `TRANSFER_ORIGINS` | Optional comma-separated exact origins large files travel to and from (the storage bucket and its CDN); without it larger files go through the service |
 
 Settings are read and validated at runtime. Non-loopback public production origins require HTTPS. Never use a `NEXT_PUBLIC_` variable for credentials. Keep `.env.local` outside Git and Docker build contexts.
 
@@ -34,9 +33,11 @@ Settings are read and validated at runtime. Non-loopback public production origi
 
 Hosted PKCE sign-in exchanges the code on the server. Tokens live in an authenticated, encrypted httpOnly cookie; secure deployments use a `__Host-` prefix. Refresh uses shared durable state; see Durable browser sessions below.
 
-`/api/*` checks same-origin mutations and forwards only allowlisted headers to APP_API_URL with the sealed session's bearer. Bodies and responses stream; uploads keep an idempotency key across retries. The proxy timeout is 15 minutes. Public `/public-api/*` reaches only the anonymous file route and forwards no credentials. Range, Content-Length and Content-Disposition survive both routes. Uploaded document responses have a restrictive sandbox CSP. File reads keep the service's own private Cache-Control and ETag, so the browser reuses its copy after a 304.
+`/api/*` checks same-origin mutations and forwards only allowlisted headers to the service with the sealed session's bearer. Bodies and responses stream; uploads keep an idempotency key across retries. The proxy timeout is 15 minutes. Public `/public-api/*` reaches only the anonymous file route and forwards no credentials. Range, Content-Length and Content-Disposition survive both routes. Uploaded document responses have a restrictive sandbox CSP. File reads keep the service's own private Cache-Control and ETag, so the browser reuses its copy after a 304.
 
-With `TRANSFER_ORIGINS` set, large files skip this site: images, video, audio and downloads ask with `direct=true` and follow the service's redirect for files of 1 MiB and more, and files over 8 MiB are uploaded in parts straight to storage (`lib/client/upload.ts`). The bucket's CORS rules must allow `PUT` from PUBLIC_URL.
+The host of this site relays at most 4.5 MB per request, so a file over 4 MiB never goes through it: the page gets an upload ticket (`POST /v1/uploads/tickets`) and sends the file to the service itself. The ticket is the sign-in sealed for the service; no page can read it, and it starts uploads for five minutes only.
+
+With `TRANSFER_ORIGINS` set, large files skip the service too: images, video, audio and downloads ask with `direct=true` and follow the service's redirect for files of 1 MiB and more, and files over 8 MiB are uploaded in parts straight to storage (`lib/client/upload.ts`). The bucket's CORS rules must allow `PUT` from SILICON_BRIEFCASE_URL.
 
 File pages cover own/custodial drives, explicit shares, folder navigation, search, filters, list/grid views, uploads, folder creation, download, sharing, public links, activity, versions, rename/move, self-destruction, bin restore, notifications, usage and S3 setup. Preview readers are bounded: 256 KiB text, 10 MiB Office input and 12 MiB expanded XML. Office rendering is a text/table preview; originals preserve the complete formatting and media.
 

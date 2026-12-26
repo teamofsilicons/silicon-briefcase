@@ -22,6 +22,7 @@ import { Row, Section, SectionSkeleton, Tile } from "@/components/foundation/pag
 import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
 import { AccountChip } from "@/components/foundation/account/account-chip";
 import { api } from "@/lib/client/api";
+import { CONTACTS_URL } from "@/lib/endpoints";
 import { kindNoun } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { message } from "@/lib/briefcase/types";
@@ -30,7 +31,6 @@ import { useContacts } from "./people-query";
 import { RecipientPicker } from "./recipient-picker";
 import styles from "./people.module.css";
 
-const CONTACTS_SITE = "https://contacts.teamofsilicons.com/";
 
 export function ContactEditor({ initial, onClose, onSaved }: { initial?: Person; onClose: () => void; onSaved?: (person: Person) => void }) {
   const cache = useQueryClient();
@@ -100,7 +100,7 @@ export function ContactsPage() {
         : contacts.data?.connected === false ? (
           <Section id="connect" title="Silicon Contacts">
             <Row wide lead={<Tile><ContactRound size={16} strokeWidth={2} /></Tile>} title="Bring your contacts into Briefcase" detail="Names, photos and trust levels. Changes here are saved in Silicon Contacts for this account.">
-              <ButtonLink href={CONTACTS_SITE} target="_blank" rel="noreferrer" variant="ghost" size="sm">Open Silicon Contacts</ButtonLink>
+              <ButtonLink href={CONTACTS_URL} target="_blank" rel="noreferrer" variant="ghost" size="sm">Open Silicon Contacts</ButtonLink>
               <Button size="sm" loading={busy} onClick={() => void connect(true)}>Connect Silicon Contacts</Button>
             </Row>
           </Section>
@@ -123,7 +123,7 @@ export function ContactsPage() {
           )}
           <Section id="connection" title="Connection">
             <Row wide lead={<Tile><ContactRound size={16} strokeWidth={2} /></Tile>} title="Silicon Contacts" detail="Connected. Photos and other details are managed in Silicon Contacts.">
-              <ButtonLink href={CONTACTS_SITE} target="_blank" rel="noreferrer" variant="ghost" size="sm">Manage</ButtonLink>
+              <ButtonLink href={CONTACTS_URL} target="_blank" rel="noreferrer" variant="ghost" size="sm">Manage</ButtonLink>
               <Button variant="secondary" size="sm" loading={busy} onClick={() => void connect(false)}>Disconnect Contacts</Button>
             </Row>
           </Section>

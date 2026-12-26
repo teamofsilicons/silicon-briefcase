@@ -19,6 +19,7 @@ import { HoldToConfirm } from "@teamofsilicons/silicon-ui/hold-to-confirm";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@teamofsilicons/silicon-ui/tabs";
 import { api } from "@/lib/client/api";
 import { useSessionView } from "@/lib/client/session";
+import { ORGANIZATIONS_URL } from "@/lib/endpoints";
 import { notify } from "@/lib/notify";
 import { message } from "@/lib/briefcase/types";
 import { canManageAdmin, canManageTeam, memberRole, type Member, type OrganizationDetail, type Team } from "@/lib/briefcase/organizations";
@@ -48,7 +49,7 @@ export function OrganizationsHome() {
             <h2>Bring your work account</h2>
             <p>This account has no organization membership. Switch to a work account below, or add one from Silicon Accounts, to see its people, teams, and sharing controls here.</p>
             <div className={styles.actions}>
-              <ButtonLink href="https://organizations.teamofsilicons.com/" external variant="ghost" size="sm">Create or Join an Organization<ArrowUpRight size={16} strokeWidth={2} aria-hidden="true" /></ButtonLink>
+              <ButtonLink href={ORGANIZATIONS_URL} external variant="ghost" size="sm">Create or Join an Organization<ArrowUpRight size={16} strokeWidth={2} aria-hidden="true" /></ButtonLink>
               <Button size="sm" onClick={addAccount}>Add Work Account</Button>
             </div>
           </div>

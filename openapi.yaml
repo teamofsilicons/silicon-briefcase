@@ -10,7 +10,7 @@ externalDocs:
   description: Build a complete Briefcase interface
   url: https://docs.briefcase.teamofsilicons.com/interfaces/
 servers:
-- url: https://api.briefcase.teamofsilicons.com/api/v1
+- url: https://backend.briefcase.teamofsilicons.com/api/v1
   description: The API is served by the backend host. Permanent entry URLs are minted on the application host instead
     as https://briefcase.teamofsilicons.com/{owner}/{path}, where the owner is the drive owner's current `c:`/`si:` id
     (for example `/c:ada/notes/plan.md`); `GET /paths/{owner}/{path}` resolves them. Addresses from before personal
@@ -829,6 +829,23 @@ paths:
             at 00:00 UTC
         '507':
           description: The drive has no storage capacity left
+        default:
+          $ref: '#/components/responses/Error'
+      x-operation-version: 1.0.0
+  /uploads/tickets:
+    post:
+      tags:
+      - Uploads
+      operationId: createUploadTicket
+      summary: Get a ticket for one upload from a page of Briefcase's website
+      description: 'For Briefcase''s own website, whose server keeps the sign-in and cannot relay large files. The server asks for a ticket with the access token; the page then sends its file to `url` as `POST /uploads` describes, with the ticket in `X-Briefcase-Upload-Ticket` instead of an `Authorization` header. The page cannot read the token inside. A ticket starts uploads for five minutes, only while the sign-in lasts, and is good for no other operation. Only the website''s own origin (`SILICON_BRIEFCASE_URL`) may use one from a browser.'
+      responses:
+        '201':
+          description: The ticket and where to send the file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadTicket'
         default:
           $ref: '#/components/responses/Error'
       x-operation-version: 1.0.0
@@ -1706,7 +1723,7 @@ paths:
       x-operation-version: 1.0.0
   /org/{org_id}/{path}:
     servers:
-    - url: https://api.briefcase.teamofsilicons.com
+    - url: https://backend.briefcase.teamofsilicons.com
     get:
       tags:
       - Entries
@@ -3322,6 +3339,24 @@ components:
           $ref: '#/components/schemas/PartChecksums'
         self_destruct_minutes:
           $ref: '#/components/schemas/LifetimeMinutes'
+    UploadTicket:
+      type: object
+      required:
+      - ticket
+      - url
+      - expires_at
+      properties:
+        ticket:
+          type: string
+          description: Goes in the `X-Briefcase-Upload-Ticket` header
+        url:
+          type: string
+          format: uri
+          description: Where to `POST` the file
+        expires_at:
+          type: string
+          format: date-time
+          description: When the ticket stops starting uploads
     DirectUploadLinks:
       type: object
       required:

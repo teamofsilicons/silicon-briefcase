@@ -12,7 +12,7 @@ use axum::{
 use tower::limit::ConcurrencyLimitLayer;
 use tower_http::{
     catch_panic::CatchPanicLayer,
-    cors::{Any, CorsLayer},
+    cors::{AllowOrigin, Any, CorsLayer},
     sensitive_headers::{SetSensitiveRequestHeadersLayer, SetSensitiveResponseHeadersLayer},
     set_header::SetResponseHeaderLayer,
 };
@@ -24,13 +24,15 @@ use crate::{
         ports::ObjectStore,
         service::{MetadataRepository, MetadataService},
     },
-    config::{ServerSettings, Settings, WebhookSettings},
+    config::{ServerSettings, Settings, WebhookSettings, endpoints::ACCOUNTS_BACKEND_URL_VARIABLE},
     infrastructure::{
         accounts::{AccountDirectory, AccountsGateway},
         gemini::GeminiEmbeddingService,
         postgres::{self, PostgresContentRepository, PostgresRepository, accounts::AccountStore},
-        s3::S3ObjectStore,
+        s3::{S3ObjectStore, staging_storage_target},
+        staging::UploadStaging,
     },
+    shutdown::Stopping,
 };
 
 mod auth;
@@ -44,6 +46,7 @@ pub(crate) mod mapping;
 mod middleware;
 mod state;
 pub mod upload;
+mod upload_ticket;
 pub mod validation;
 pub mod versioning;
 
@@ -91,10 +94,15 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let content: Arc<ContentUseCases> = Arc::new(ContentService::new(
         content_repository,
         Arc::clone(&object_store),
-        settings.s3.temporary_directory.clone(),
     ));
     let gateway = AccountsGateway::new(&settings.accounts)
-        .map_err(|error| anyhow::anyhow!("Silicon Accounts client: {error}"))?;
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "Silicon Accounts at {} ({ACCOUNTS_BACKEND_URL_VARIABLE}): {error}",
+                settings.accounts.backend_url
+            )
+        })?
+        .sharing_lookups(database.clone());
     let accounts = AccountDirectory::new(
         Arc::new(gateway),
         AccountStore::new(database.clone()),
@@ -106,33 +114,40 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
             "BRIEFCASE_PROOF_ISSUERS is empty: no app may act for an account through /api/v1/obo/*"
         );
     }
+    let stopping = Stopping::default();
     let state = AppState {
         contacts: Some(Arc::new(
-            crate::infrastructure::contacts::ContactsGateway::new(
-                &std::env::var("BRIEFCASE_CONTACTS_URL")
-                    .unwrap_or_else(|_| "https://contacts.teamofsilicons.com".into()),
-            )
-            .map_err(|_| anyhow::anyhow!("Invalid BRIEFCASE_CONTACTS_URL"))?,
+            crate::infrastructure::contacts::ContactsGateway::new(settings.apps.contacts.as_str())
+                .map_err(|_| anyhow::anyhow!("the Silicon Contacts client could not be built"))?,
         )),
         accounts: Arc::new(accounts),
         organizations: Some(Arc::new(
             crate::infrastructure::organizations::OrganizationsGateway::new(
-                &std::env::var("BRIEFCASE_ORGANIZATIONS_URL")
-                    .unwrap_or_else(|_| "https://organizations.teamofsilicons.com".into()),
+                settings.apps.organizations.as_str(),
             )
-            .map_err(|_| anyhow::anyhow!("Invalid BRIEFCASE_ORGANIZATIONS_URL"))?,
+            .map_err(|_| anyhow::anyhow!("the Silicon Organizations client could not be built"))?,
         )),
         metadata: MetadataService::new(metadata_repository),
         content,
         content_adapter: concrete_content,
         delegated_uploads,
         database: database.clone(),
+        stopping: stopping.clone(),
         contract_database: Some(database.clone()),
         mapper: mapping::ResponseMapper::new(
             &settings.server.public_base_url,
             settings.server.public_site_base_url.clone(),
         ),
-        temporary_directory: settings.s3.temporary_directory.clone(),
+        upload_tickets: upload_ticket::UploadTickets::new(&settings.accounts.app_secret)
+            .map_err(|error| anyhow::anyhow!("upload ticket key: {error}"))?,
+        staging: UploadStaging::new(
+            object_store,
+            database.clone(),
+            staging_storage_target(&settings.s3),
+            settings.s3.temporary_directory.clone(),
+            settings.s3.temporary_max_mib.get(),
+            stopping.clone(),
+        ),
         webhook_settings: settings.webhook.clone(),
         gemini,
     };
@@ -144,50 +159,76 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         listener,
         application,
         database,
-        settings.server.shutdown_timeout,
+        &stopping,
+        &settings.server,
+        crate::shutdown::signal(),
     )
     .await
 }
 
+/// How long before the deadline uploads that are still arriving are answered
+/// that they must be sent again. Until then the others finish undisturbed.
+const UPLOADS_END_BEFORE: Duration = Duration::from_secs(4);
+
+/// Serves until `stop`, then step by step: say so and go on serving, so that
+/// whoever sends requests here has time to stop; take no new connection and
+/// finish what is running; send back uploads that are still arriving; close the
+/// database. All of it within the deadline.
 async fn serve_until_shutdown(
     listener: tokio::net::TcpListener,
     application: Router,
     database: sqlx::PgPool,
-    shutdown_timeout: Duration,
+    stopping: &Stopping,
+    settings: &ServerSettings,
+    stop: impl Future<Output = ()>,
 ) -> anyhow::Result<()> {
-    let (shutdown_sender, mut shutdown_receiver) = tokio::sync::watch::channel(false);
-    let graceful_shutdown = async move {
-        while !*shutdown_receiver.borrow_and_update() {
-            if shutdown_receiver.changed().await.is_err() {
-                return;
-            }
-        }
-    };
+    let (close, closed) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(listener, application)
-        .with_graceful_shutdown(graceful_shutdown)
+        .with_graceful_shutdown(async move {
+            let _ = closed.await;
+        })
         .into_future();
     tokio::pin!(server);
 
-    let server_result = tokio::select! {
+    let timeout = settings.shutdown_timeout;
+    let mut deadline = None;
+    let outcome = tokio::select! {
         result = &mut server => result,
-        () = crate::shutdown::signal() => {
-            let _ = shutdown_sender.send(true);
-            if let Ok(result) = tokio::time::timeout(shutdown_timeout, &mut server).await {
+        () = stop => {
+            let until = tokio::time::Instant::now() + timeout;
+            deadline = Some(until);
+            stopping.begin();
+            let finished = async {
+                let notice = tokio::time::timeout(settings.shutdown_notice, &mut server);
+                if let Ok(result) = notice.await {
+                    return result;
+                }
+                let _ = close.send(());
+                let arriving = timeout.saturating_sub(settings.shutdown_notice + UPLOADS_END_BEFORE);
+                if let Ok(result) = tokio::time::timeout(arriving, &mut server).await {
+                    return result;
+                }
+                stopping.end_uploads();
+                (&mut server).await
+            };
+            if let Ok(result) = tokio::time::timeout_at(until, finished).await {
                 result
             } else {
-                tracing::warn!(?shutdown_timeout, "HTTP graceful-shutdown deadline exceeded");
+                tracing::warn!(?timeout, "HTTP graceful-shutdown deadline exceeded");
                 Ok(())
             }
         }
     };
 
-    if tokio::time::timeout(shutdown_timeout, database.close())
+    // Connections of requests cut off above come back within moments.
+    let close_by = deadline.unwrap_or_else(tokio::time::Instant::now) + Duration::from_secs(1);
+    if tokio::time::timeout_at(close_by, database.close())
         .await
         .is_err()
     {
-        tracing::warn!(?shutdown_timeout, "database pool close deadline exceeded");
+        tracing::warn!(?timeout, "database pool close deadline exceeded");
     }
-    server_result?;
+    outcome?;
     Ok(())
 }
 
@@ -227,7 +268,10 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
     // rather than an HTTP one.
     let uploads = with_deadline(
         Router::new()
-            .route("/api/v1/uploads", post(content::upload))
+            .route(
+                "/api/v1/uploads",
+                post(content::upload).layer(website_page(&server.public_site_base_url)),
+            )
             .route(obo::CREATE_FILE_PATH, post(obo::create_file))
             .merge(
                 Router::new()
@@ -239,7 +283,11 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
             )
             .layer(DefaultBodyLimit::disable()),
         server.upload_timeout,
-    );
+    )
+    .layer(axum_middleware::from_fn_with_state(
+        state.stopping.clone(),
+        middleware::read_on_after_a_refusal,
+    ));
     let webhook = with_deadline(
         Router::new()
             .route("/webhook/", post(accounts::webhook))
@@ -272,6 +320,10 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
             HeaderValue::from_static("private, no-store"),
         ))
         .layer(axum_middleware::from_fn(middleware::request_scope))
+        .layer(axum_middleware::from_fn_with_state(
+            state.stopping.clone(),
+            middleware::give_back_connection,
+        ))
         .with_state(state)
 }
 
@@ -485,6 +537,7 @@ fn upload_control_routes() -> Router<AppState> {
             put(content::configure_storage),
         )
         .route("/api/v1/uploads/direct", post(content::direct_upload))
+        .route("/api/v1/uploads/tickets", post(content::upload_ticket))
         .merge(
             Router::new()
                 .route(delegated_upload::PARTS_PATH, post(delegated_upload::parts))
@@ -505,19 +558,37 @@ fn any_page() -> CorsLayer {
         .max_age(Duration::from_hours(24))
 }
 
+/// Lets the pages of Briefcase's own website, and no other origin, send a file
+/// here with an upload ticket. No cookie or access token is asked for or allowed.
+fn website_page(website: &url::Url) -> CorsLayer {
+    let website = website.origin().ascii_serialization();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(move |origin, _| {
+            origin.as_bytes() == website.as_bytes()
+        }))
+        .allow_methods([Method::POST])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static(upload_ticket::TICKET_HEADER),
+        ])
+        .max_age(Duration::from_hours(24))
+}
+
 fn with_deadline(routes: Router<AppState>, timeout: Duration) -> Router<AppState> {
     routes.layer(axum_middleware::from_fn(move |request, next| async move {
         middleware::enforce_timeout(timeout, request, next).await
     }))
 }
 
-fn sensitive_request_headers() -> [HeaderName; 5] {
+fn sensitive_request_headers() -> [HeaderName; 6] {
     [
         header::AUTHORIZATION,
         header::COOKIE,
         HeaderName::from_static("x-accounts-signature"),
         HeaderName::from_static("idempotency-key"),
         HeaderName::from_static("x-briefcase-upload-capability"),
+        HeaderName::from_static(upload_ticket::TICKET_HEADER),
     ]
 }
 
@@ -540,7 +611,7 @@ mod drives_tests;
 #[cfg(test)]
 mod locations_tests;
 #[cfg(test)]
-mod memory_store;
+pub(crate) mod memory_store;
 #[cfg(test)]
 mod organizations_tests;
 #[cfg(test)]
@@ -550,3 +621,5 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod people_tests;
+#[cfg(test)]
+mod shutdown_tests;

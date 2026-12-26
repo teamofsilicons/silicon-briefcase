@@ -64,7 +64,10 @@ impl Home {
                 // A key older releases wrote; it must keep loading.
                 "telemetry": true,
                 "current_profile": "default",
-                "profiles": {"default": {"url": api, "accounts_url": accounts}}
+                "profiles": {"default": {
+                    "briefcase_backend_url": api.trim_end_matches("/api/v1/"),
+                    "accounts_backend_url": accounts,
+                }}
             }))
             .unwrap(),
         )
@@ -220,6 +223,21 @@ pub async fn briefcase_service(accounts: &str) -> MockServer {
         .mount(&server)
         .await;
     server
+}
+
+/// Lets a mock Silicon Accounts say which issuer it is.
+pub async fn names_itself(accounts: &MockServer, issuer: &str) {
+    let backend = accounts.uri();
+    Mock::given(method("GET"))
+        .and(path("/.well-known/openid-configuration"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "issuer": issuer,
+            "authorization_endpoint": format!("{issuer}/authorize"),
+            "token_endpoint": format!("{backend}/v1/oauth/token"),
+            "jwks_uri": format!("{backend}/.well-known/jwks.json"),
+        })))
+        .mount(accounts)
+        .await;
 }
 
 pub fn api(server: &MockServer) -> String {

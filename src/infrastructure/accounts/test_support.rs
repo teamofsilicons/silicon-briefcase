@@ -34,7 +34,24 @@ impl TestIssuer {
 
     /// A key set holding only this issuer's key.
     pub(crate) fn jwks(&self) -> Jwks {
-        Jwks::new(vec![self.jwk()])
+        Jwks::new(self.issuer.clone(), vec![self.jwk()])
+    }
+
+    /// Lets a stand-in say which issuer it is, as every Silicon Accounts does.
+    pub(crate) async fn names_itself(&self, server: &wiremock::MockServer) {
+        let (issuer, backend) = (&self.issuer, server.uri());
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(
+                "/.well-known/openid-configuration",
+            ))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({
+                "issuer": issuer,
+                "authorization_endpoint": format!("{issuer}/authorize"),
+                "token_endpoint": format!("{backend}/v1/oauth/token"),
+                "jwks_uri": format!("{backend}/.well-known/jwks.json"),
+            })))
+            .mount(server)
+            .await;
     }
 
     /// The JWKS document a Silicon Accounts stand-in serves.

@@ -1,11 +1,11 @@
 /**
- * Sending files: which route a file takes, and the loop that sends a large one straight to storage in parts (resumed,
+ * Sending files: which route a file takes (this site, storage, or the service with a ticket), and the loop that sends a large one straight to storage in parts (resumed,
  * refused, cancelled, given up), with the service and the storage replaced by a recording fetch and XMLHttpRequest.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
-import { uploadFile } from "../lib/client/upload";
+import { RELAYED_FILE, uploadFile } from "../lib/client/upload";
 import { ApiError } from "../lib/errors";
 import { json, mockFetch } from "./env";
 
@@ -54,9 +54,9 @@ class FakeXhr {
     open += 1;
     mostOpen = Math.max(mostOpen, open);
     if (body instanceof FormData) {
-      ordinary.push({ key: this.headers["Idempotency-Key"]!, fields: Object.fromEntries([...body].filter(([name]) => name !== "file")) });
+      ordinary.push({ url: this.url, ticket: this.headers["X-Briefcase-Upload-Ticket"], credentials: this.withCredentials, key: this.headers["Idempotency-Key"]!, fields: Object.fromEntries([...body].filter(([name]) => name !== "file")) });
       this.status = ordinaryStatus;
-      return this.end(() => this.onload?.());
+      return this.end(() => ordinaryStatus ? this.onload?.() : this.onerror?.());
     }
     puts.push({ url: this.url, headers: this.headers, credentials: this.withCredentials, body });
     const part = Number(new URL(this.url).searchParams.get("partNumber"));
@@ -72,8 +72,11 @@ class FakeXhr {
   }
 }
 
-let ordinary: { key: string; fields: Record<string, unknown> }[];
+let ordinary: { url: string; ticket: string | undefined; credentials: boolean; key: string; fields: Record<string, unknown> }[];
+/** What a file sent with a ticket looks like: straight to the service, without cookies. */
+const ticketed = (key: string, fields: Record<string, unknown> = {}) => ({ url: "https://backend.test/api/v1/uploads", ticket: "sealed", credentials: false, key, fields });
 let ordinaryStatus: number;
+let tickets: number;
 const realXhr = globalThis.XMLHttpRequest;
 const realTimeout = globalThis.setTimeout;
 let restore: () => void = () => undefined;
@@ -83,6 +86,7 @@ beforeEach(() => {
   puts = [];
   ordinary = [];
   ordinaryStatus = 201;
+  tickets = 0;
   answer = () => 200;
   open = mostOpen = 0;
   globalThis.XMLHttpRequest = FakeXhr as unknown as typeof XMLHttpRequest;
@@ -99,6 +103,11 @@ afterEach(() => {
 function service(before: (call: number) => Response | Promise<Response> | null = () => null) {
   const mock = mockFetch(async (_url, init) => {
     init.signal?.throwIfAborted();
+    if (_url === "/api/v1/uploads/tickets") {
+      tickets += 1;
+      mock.calls.pop();
+      return json(201, { ticket: "sealed", url: "https://backend.test/api/v1/uploads", expires_at: "2027-01-01T00:00:00Z" });
+    }
     const early = before(mock.calls.length);
     if (early) return early;
     const { part_sha256 } = JSON.parse(String(init.body)) as { part_sha256: string[] };
@@ -169,13 +178,13 @@ test("an upload that gets nowhere gives up, and an error of the service itself e
   assert.equal(calls.length, 1);
 });
 
-test("where storage cannot be reached at all, the file goes through this site", async () => {
+test("where storage cannot be reached at all, the file goes to the service itself", async () => {
   const calls = service();
   answer = () => "lost";
   const { file } = film(2);
   const send = () => uploadFile(file, {}, { direct: true, signal: new AbortController().signal, idempotencyKey: "key-7", onUploadProgress: () => undefined });
   await send();
-  assert.deepEqual(ordinary, [{ key: "key-7", fields: {} }]);
+  assert.deepEqual(ordinary, [ticketed("key-7")]);
   const asked = calls.length;
   await send();
   assert.equal(calls.length, asked, "a retry does not try storage again");
@@ -198,17 +207,31 @@ test("a drive in its owner's own bucket takes the ordinary route, under another 
   ordinaryStatus = 201;
   await send();
   assert.equal(calls.length, 1, "asked once");
-  assert.deepEqual(ordinary, Array(2).fill({ key: "key-4", fields: { drive: "c:ada", self_destruct_minutes: "5" } }));
+  assert.equal(tickets, 2, "a ticket for each try");
+  assert.deepEqual(ordinary, Array(2).fill(ticketed("key-4", { drive: "c:ada", self_destruct_minutes: "5" })));
   assert.equal(puts.length, 0);
 });
 
-test("small files, and every file without the setting, take the ordinary route", async () => {
+test("this site relays what its host takes, and everything larger goes to the service with a ticket", async () => {
   const calls = service();
   const options = { signal: new AbortController().signal, idempotencyKey: "key-5", onUploadProgress: () => undefined };
-  await uploadFile(new File([new Uint8Array(PART)], "small.bin"), {}, { ...options, direct: true });
+  const file = (size: number) => new File([new Uint8Array(size)], "file.bin");
+  await uploadFile(file(RELAYED_FILE), {}, { ...options, direct: true });
+  assert.deepEqual(ordinary, [{ url: "/api/v1/uploads", ticket: undefined, credentials: false, key: "key-5", fields: {} }]);
+  assert.equal(tickets, 0);
+  await uploadFile(file(RELAYED_FILE + 1), {}, { ...options, direct: true });
   await uploadFile(film(2).file, {}, { ...options, direct: false });
-  assert.equal(ordinary.length, 2);
+  assert.deepEqual(ordinary.slice(1), [ticketed("key-5"), ticketed("key-5")]);
   assert.equal(calls.length + puts.length, 0);
+});
+
+test("a refused or unreachable ticketed upload says so", async () => {
+  service();
+  const send = () => uploadFile(film(1, RELAYED_FILE + 1).file, {}, { direct: false, signal: new AbortController().signal, idempotencyKey: "key-9", onUploadProgress: () => undefined });
+  ordinaryStatus = 413;
+  await assert.rejects(send(), (error: ApiError) => error.status === 413 && error.path === "/v1/uploads");
+  ordinaryStatus = 0;
+  await assert.rejects(send(), (error: ApiError) => error.code === "network_error" && /Could not reach Briefcase/.test(error.message));
 });
 
 test("cancelling stops the parts on their way, the ones waiting, and the calls", async () => {

@@ -5,8 +5,8 @@
 mod common;
 
 use common::{
-    Home, api, briefcase, briefcase_service, briefcase_with_stdin, json_error, oauth_error, stderr,
-    stdout, tokens,
+    Home, api, briefcase, briefcase_service, briefcase_with_stdin, json_error, names_itself,
+    oauth_error, stderr, stdout, tokens,
 };
 use serde_json::{Value, json};
 use wiremock::{
@@ -40,7 +40,9 @@ fn lines(output: &std::process::Output) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_carbon_signs_in_with_a_device_code_through_pending_and_slow_down() {
     let accounts = MockServer::start().await;
-    let service = briefcase_service(&accounts.uri()).await;
+    // Briefcase and the Silicon Accounts backend agree on the issuer, not on an address.
+    names_itself(&accounts, "https://accounts.example").await;
+    let service = briefcase_service("https://accounts.example").await;
     device_authorization(&accounts, 600).await;
     let poll = || {
         Mock::given(method("POST"))
@@ -77,9 +79,9 @@ async fn a_carbon_signs_in_with_a_device_code_through_pending_and_slow_down() {
         &home,
         &[
             "--json",
-            "--url",
-            &api(&service),
-            "--accounts-url",
+            "--briefcase-backend-url",
+            &service.uri(),
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
         ],
@@ -121,8 +123,8 @@ async fn a_carbon_signs_in_with_a_device_code_through_pending_and_slow_down() {
     assert_eq!(session["account"]["uuid"], "zQo");
     assert_eq!(session["accounts_url"], accounts.uri());
     assert_eq!(
-        home.configuration()["profiles"]["default"]["url"],
-        api(&service)
+        home.configuration()["profiles"]["default"],
+        json!({"briefcase_backend_url": service.uri(), "accounts_backend_url": accounts.uri()})
     );
     #[cfg(unix)]
     assert_eq!(common::mode(&home.state().join("credentials.json")), 0o600);
@@ -143,9 +145,9 @@ async fn a_denied_device_code_is_refused_and_nothing_is_saved() {
         &home,
         &[
             "--json",
-            "--url",
-            &api(&service),
-            "--accounts-url",
+            "--briefcase-backend-url",
+            &service.uri(),
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
         ],
@@ -178,9 +180,9 @@ async fn an_expired_device_code_stops_the_wait() {
     let output = briefcase(
         &home,
         &[
-            "--url",
-            &api(&service),
-            "--accounts-url",
+            "--briefcase-backend-url",
+            &service.uri(),
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
         ],
@@ -220,9 +222,9 @@ async fn a_device_sign_in_falls_back_when_briefcase_does_not_ask_for_email() {
         &home,
         &[
             "--json",
-            "--url",
-            &api(&service),
-            "--accounts-url",
+            "--briefcase-backend-url",
+            &service.uri(),
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
         ],
@@ -253,9 +255,9 @@ async fn a_silicon_signs_in_with_a_short_lived_token_on_standard_input() {
         &home,
         &[
             "--json",
-            "--url",
-            &api(&service),
-            "--accounts-url",
+            "--briefcase-backend-url",
+            &service.uri(),
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
             "--slt-stdin",
@@ -293,9 +295,9 @@ async fn a_silicon_signs_in_with_a_short_lived_token_on_standard_input() {
     let output = briefcase(
         &home,
         &[
-            "--url",
-            &api(&service),
-            "--accounts-url",
+            "--briefcase-backend-url",
+            &service.uri(),
+            "--accounts-backend-url",
             &positional.uri(),
             "login",
             "slt_positional",
@@ -339,9 +341,9 @@ async fn every_refused_short_lived_token_says_why_and_how_to_get_a_fresh_one() {
             &home,
             &[
                 "--json",
-                "--url",
-                &api(&service),
-                "--accounts-url",
+                "--briefcase-backend-url",
+                &service.uri(),
+                "--accounts-backend-url",
                 &accounts.uri(),
                 "login",
                 "--slt-stdin",
@@ -372,15 +374,16 @@ async fn every_refused_short_lived_token_says_why_and_how_to_get_a_fresh_one() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mismatched_deployment_is_refused_before_the_token_is_spent() {
     let accounts = MockServer::start().await;
+    names_itself(&accounts, "https://accounts.example").await;
     let service = briefcase_service("https://accounts.elsewhere.example").await;
     let home = Home::new();
     let output = briefcase_with_stdin(
         &home,
         &[
             "--json",
-            "--url",
-            &api(&service),
-            "--accounts-url",
+            "--briefcase-backend-url",
+            &service.uri(),
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
             "--slt-stdin",
@@ -396,9 +399,12 @@ async fn a_mismatched_deployment_is_refused_before_the_token_is_spent() {
         error["error"]["hint"]
             .as_str()
             .unwrap()
-            .contains("ACCOUNTS_URL=https://accounts.elsewhere.example")
+            .contains("the backend of https://accounts.elsewhere.example")
     );
-    assert!(accounts.received_requests().await.unwrap().is_empty());
+    // Only its name was asked for.
+    for request in accounts.received_requests().await.unwrap() {
+        assert_eq!(request.url.path(), "/.well-known/openid-configuration");
+    }
 
     // A Briefcase from before Silicon Accounts has no /api/v1/accounts.
     let old = MockServer::start().await;
@@ -411,9 +417,9 @@ async fn a_mismatched_deployment_is_refused_before_the_token_is_spent() {
         &home,
         &[
             "--json",
-            "--url",
-            &api(&old),
-            "--accounts-url",
+            "--briefcase-backend-url",
+            &old.uri(),
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
             "--slt-stdin",
@@ -424,7 +430,9 @@ async fn a_mismatched_deployment_is_refused_before_the_token_is_spent() {
     .await;
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(json_error(&output)["error"]["code"], "service_not_accounts");
-    assert!(accounts.received_requests().await.unwrap().is_empty());
+    for request in accounts.received_requests().await.unwrap() {
+        assert_eq!(request.url.path(), "/.well-known/openid-configuration");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -762,9 +770,9 @@ async fn an_unreadable_credentials_file_is_reported_and_set_aside_by_the_next_si
     let output = briefcase_with_stdin(
         &home,
         &[
-            "--url",
-            &api(&service),
-            "--accounts-url",
+            "--briefcase-backend-url",
+            &service.uri(),
+            "--accounts-backend-url",
             &accounts.uri(),
             "login",
             "--slt-stdin",
@@ -810,8 +818,8 @@ async fn discovery_works_signed_out_offline_in_an_empty_home_and_writes_nothing(
             "app_id": "briefcase",
             "name": "Briefcase",
             "client_id": "briefcase",
-            "accounts_url": "https://accounts.teamofsilicons.com",
-            "api_url": "https://api.briefcase.teamofsilicons.com/api/v1/",
+            "accounts_url": "https://backend.accounts.teamofsilicons.com",
+            "api_url": "https://backend.briefcase.teamofsilicons.com/api/v1/",
             "web_url": "https://briefcase.teamofsilicons.com",
             "version": env!("CARGO_PKG_VERSION"),
             "contract_version": "5.5.0",
@@ -850,13 +858,13 @@ async fn discovery_works_signed_out_offline_in_an_empty_home_and_writes_nothing(
         &home,
         &["accounts", "--json"],
         &[
-            ("ACCOUNTS_URL", "http://localhost:9590/"),
-            ("BRIEFCASE_URL", "http://127.0.0.1:4101/api/v1"),
+            ("SILICON_ACCOUNTS_BACKEND_URL", "http://localhost:9589/"),
+            ("SILICON_BRIEFCASE_BACKEND_URL", "http://127.0.0.1:4101"),
         ],
     )
     .await;
     let local: Value = serde_json::from_slice(&local.stdout).unwrap();
-    assert_eq!(local["accounts_url"], "http://localhost:9590");
+    assert_eq!(local["accounts_url"], "http://localhost:9589");
     assert_eq!(local["api_url"], "http://127.0.0.1:4101/api/v1/");
 
     assert!(!home.state().exists(), "discovery must not create state");
@@ -870,7 +878,12 @@ async fn a_saved_sign_in_is_never_sent_to_another_deployment() {
     let other = briefcase_service(&accounts.uri()).await;
     let home = Home::new();
     home.sign_in(&api(&service), &accounts.uri(), 1800);
-    let output = briefcase(&home, &["--json", "--url", &api(&other), "ls"], &[]).await;
+    let output = briefcase(
+        &home,
+        &["--json", "--briefcase-backend-url", &other.uri(), "ls"],
+        &[],
+    )
+    .await;
     assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
     assert_eq!(
         json_error(&output)["error"]["code"],
@@ -884,6 +897,142 @@ async fn a_saved_sign_in_is_never_sent_to_another_deployment() {
             .iter()
             .all(|request| !request.headers.contains_key("authorization"))
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_address_asks_for_a_new_sign_in_and_sends_the_old_one_nowhere() {
+    let accounts = MockServer::start().await;
+    let service = briefcase_service(&accounts.uri()).await;
+    let moved = MockServer::start().await;
+
+    // Either backend can change, by a saved setting or by the environment.
+    for (setting, variable) in [
+        ("briefcase-backend-url", "SILICON_BRIEFCASE_BACKEND_URL"),
+        ("accounts-backend-url", "SILICON_ACCOUNTS_BACKEND_URL"),
+    ] {
+        let home = Home::new();
+        home.sign_in(&api(&service), &accounts.uri(), 1800);
+        let saved = briefcase(&home, &["config", "set", setting, &moved.uri()], &[]).await;
+        assert!(saved.status.success(), "{}", stderr(&saved));
+        let output = briefcase(&home, &["--json", "ls"], &[]).await;
+        assert_eq!(output.status.code(), Some(4), "{}", stderr(&output));
+        let error = json_error(&output);
+        assert_eq!(error["error"]["code"], "sign_in_bound_elsewhere");
+        assert!(
+            error["error"]["hint"]
+                .as_str()
+                .unwrap()
+                .contains("briefcase login")
+        );
+        let status = briefcase(&home, &["login", "status", "--json"], &[]).await;
+        let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+        assert_eq!(status["authenticated"], false);
+        assert_eq!(status["reason"], "sign_in_bound_elsewhere");
+
+        // The sign-in is kept, and works again with the address it was made for.
+        let back = briefcase(&home, &["config", "unset", setting], &[]).await;
+        assert!(back.status.success(), "{}", stderr(&back));
+        assert_eq!(
+            home.credentials()["sessions"]["default"]["refresh_token"],
+            "sar_one"
+        );
+        let environment = briefcase(
+            &home,
+            &["--json", "ls"],
+            &[
+                ("SILICON_BRIEFCASE_BACKEND_URL", &service.uri()),
+                ("SILICON_ACCOUNTS_BACKEND_URL", &accounts.uri()),
+                (variable, &moved.uri()),
+            ],
+        )
+        .await;
+        assert_eq!(environment.status.code(), Some(2));
+    }
+    assert!(moved.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_of_an_older_release_asks_for_a_new_one() {
+    let home = Home::new();
+    home.sign_in(
+        "https://api.briefcase.teamofsilicons.com/api/v1/",
+        "https://accounts.teamofsilicons.com",
+        1800,
+    );
+    // What older releases saved beside it: the addresses of that time.
+    std::fs::write(
+        home.state().join("config.json"),
+        r#"{"current_profile":"default","profiles":{"default":{
+            "url":"https://api.briefcase.teamofsilicons.com/api/v1/",
+            "accounts_url":"https://accounts.teamofsilicons.com"}}}"#,
+    )
+    .unwrap();
+    let output = briefcase(&home, &["--json", "ls"], &[]).await;
+    assert_eq!(output.status.code(), Some(4), "{}", stderr(&output));
+    let error = json_error(&output);
+    assert_eq!(error["error"]["code"], "sign_in_bound_elsewhere");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("https://backend.briefcase.teamofsilicons.com/api/v1/")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn addresses_are_checked_before_they_are_used_or_saved() {
+    let home = Home::new();
+    for bad in [
+        "http://backend.accounts.example",
+        "https://backend.accounts.example/v1",
+        "https://user:secret@backend.accounts.example",
+        "backend.accounts.example",
+    ] {
+        let set = briefcase(&home, &["config", "set", "accounts-backend-url", bad], &[]).await;
+        assert_eq!(set.status.code(), Some(2), "{bad}");
+        let option = briefcase(&home, &["--accounts-backend-url", bad, "accounts"], &[]).await;
+        assert_eq!(option.status.code(), Some(2), "{bad}");
+    }
+    let unknown = briefcase(
+        &home,
+        &["config", "set", "accounts-url", "https://a.example"],
+        &[],
+    );
+    assert_eq!(unknown.await.status.code(), Some(2));
+    let set = briefcase(
+        &home,
+        &[
+            "config",
+            "set",
+            "accounts-backend-url",
+            "https://accounts.example/",
+        ],
+        &[],
+    )
+    .await;
+    assert!(set.status.success(), "{}", stderr(&set));
+    // The option wins over the environment, the environment over what is saved.
+    let used = async |arguments: &[&str], environment: &[(&str, &str)]| {
+        let output = briefcase(&home, arguments, environment).await;
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        value["accounts_url"].as_str().unwrap().to_owned()
+    };
+    let environment = [("SILICON_ACCOUNTS_BACKEND_URL", "https://two.example")];
+    let option = [
+        "--accounts-backend-url",
+        "https://three.example",
+        "accounts",
+        "--json",
+    ];
+    assert_eq!(
+        used(&["accounts", "--json"], &[]).await,
+        "https://accounts.example"
+    );
+    assert_eq!(
+        used(&["accounts", "--json"], &environment).await,
+        "https://two.example"
+    );
+    assert_eq!(used(&option, &environment).await, "https://three.example");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1014,14 +1163,13 @@ async fn turning_telemetry_on_or_off_still_succeeds_and_changes_nothing() {
     let shown: Value = serde_json::from_str(&stdout(&output)).unwrap();
     assert_eq!(shown["profile"], "default");
     assert!(shown.get("telemetry").is_none());
-    // The retired subcommands are hidden from help.
-    let output = briefcase(&home, &["config", "--help"], &[]).await;
-    let help = stdout(&output);
-    assert!(
-        !help.lines().any(|line| {
-            let line = line.trim_start();
-            line.starts_with("set ") || line.starts_with("unset ")
-        }),
-        "{help}"
-    );
+    // Help names the settings there are, and not the retired one.
+    for arguments in [
+        ["config", "--help"].as_slice(),
+        &["config", "set", "--help"],
+        &["config", "unset", "--help"],
+    ] {
+        let help = stdout(&briefcase(&home, arguments, &[]).await);
+        assert!(!help.contains("set telemetry"), "{help}");
+    }
 }

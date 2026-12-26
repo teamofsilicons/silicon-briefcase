@@ -39,6 +39,21 @@ pub struct ObjectChecksum {
 }
 
 impl ObjectChecksum {
+    /// Whether an object with the checksum `found` may be the one this checksum
+    /// was taken of. A copy of the object can have come in other parts than the
+    /// original did, or without a SHA-256; only checksums of the whole object
+    /// say something about it then.
+    #[must_use]
+    pub fn admits(&self, found: Option<&Self>, was_copied: bool) -> bool {
+        found == Some(self)
+            || (was_copied
+                && !(self.checksum_type == ObjectChecksumType::FullObject
+                    && found.is_some_and(|found| {
+                        found.checksum_type == ObjectChecksumType::FullObject
+                            && found.algorithm == self.algorithm
+                    })))
+    }
+
     /// Creates a validated checksum descriptor.
     ///
     /// # Errors
@@ -227,23 +242,55 @@ pub struct UploadPartRequest<'a> {
     pub checksum_sha256: &'a [u8; 32],
 }
 
-/// Exact provider request for one immutable object byte range.
+/// An immutable object whose bytes a write takes, in any storage.
 #[derive(Clone, Copy, Debug)]
-pub struct DownloadRangeRequest<'a> {
-    /// Resolved immutable source destination.
+pub struct SourceObject<'a> {
+    /// Resolved storage the object is in.
     pub target: &'a StorageTarget,
-    /// Opaque source object key.
+    /// Opaque object key.
     pub key: &'a ObjectKey,
-    /// Exact provider version retained with the content version, when enabled.
+    /// Exact provider object version, when bucket versioning is enabled.
     pub provider_version_id: Option<&'a str>,
-    /// Private temporary path that is replaced by the downloaded range.
-    pub path: &'a Path,
-    /// Zero-based first byte in the inclusive range.
-    pub offset: u64,
-    /// Exact number of bytes required.
-    pub size: u64,
-    /// Optional source `ETag` used to reject a concurrent replacement.
+    /// `ETag` the object must still have, used to reject a replacement.
     pub if_match: Option<&'a str>,
+}
+
+/// Request for one part whose bytes another object already holds.
+#[derive(Clone, Copy, Debug)]
+pub struct CopyPartRequest<'a> {
+    /// Object the bytes come from.
+    pub source: SourceObject<'a>,
+    /// First byte of that object belonging to this part.
+    pub offset: u64,
+    /// Exact part byte count.
+    pub size: u64,
+    /// SHA-256 the bytes must have, when it is known already.
+    pub checksum_sha256: Option<&'a [u8; 32]>,
+    /// Resolved immutable storage destination.
+    pub target: &'a StorageTarget,
+    /// Opaque final object key.
+    pub key: &'a ObjectKey,
+    /// Provider multipart session identifier.
+    pub provider_upload_id: &'a str,
+    /// One-based part number.
+    pub part_number: u32,
+}
+
+/// Request to store one whole object from the bytes of another.
+#[derive(Clone, Copy, Debug)]
+pub struct RelayObjectRequest<'a> {
+    /// Object the bytes come from.
+    pub source: SourceObject<'a>,
+    /// Exact byte count.
+    pub size: u64,
+    /// SHA-256 of all bytes, which the provider verifies.
+    pub checksum_sha256: &'a [u8; 32],
+    /// Resolved immutable storage destination.
+    pub target: &'a StorageTarget,
+    /// Opaque final object key.
+    pub key: &'a ObjectKey,
+    /// Media type of the new object.
+    pub content_type: &'a str,
 }
 
 /// Exact request for a provider-side immutable object copy.
@@ -263,6 +310,8 @@ pub struct CopyObjectRequest<'a> {
     pub expected_size: u64,
     /// Persisted source checksum that provider metadata must match.
     pub expected_checksum: &'a ObjectChecksum,
+    /// The source was copied into this bucket after its checksum was persisted.
+    pub source_was_copied: bool,
 }
 
 /// An inclusive byte range of one object.
@@ -427,20 +476,22 @@ pub trait ObjectStore: Send + Sync {
         request: OpenObjectRequest<'_>,
     ) -> Result<OpenObject, ObjectStoreError>;
 
-    /// Streams an object into a local temporary file.
-    async fn get_to_file(
+    /// Stores one whole object from the bytes of another, without a local copy.
+    async fn relay_object(
         &self,
-        target: &StorageTarget,
-        key: &ObjectKey,
-        provider_version_id: Option<&str>,
-        path: &Path,
-    ) -> Result<ObjectMetadata, ObjectStoreError>;
+        _request: RelayObjectRequest<'_>,
+    ) -> Result<StoredObject, ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
 
-    /// Streams one exact, conditional object range into a local temporary file.
-    async fn get_range_to_file(
+    /// Fills one part of an active provider session from another object, inside
+    /// the storage where it can and without a local copy where it cannot.
+    async fn copy_part(
         &self,
-        request: DownloadRangeRequest<'_>,
-    ) -> Result<(), ObjectStoreError>;
+        _request: CopyPartRequest<'_>,
+    ) -> Result<StoredPart, ObjectStoreError> {
+        Err(ObjectStoreError::Unavailable)
+    }
 
     /// Reads provider metadata without transferring content.
     async fn head(
@@ -461,6 +512,34 @@ pub trait ObjectStore: Send + Sync {
         key: &ObjectKey,
         provider_version_id: Option<&str>,
     ) -> Result<(), ObjectStoreError>;
+
+    /// Deletes an object for good, once nothing names it any more.
+    ///
+    /// In Briefcase's own storage every version of exactly this key goes, and
+    /// every delete marker, so nothing stays behind in a bucket that keeps old
+    /// versions; success means that none is left. In an account's own bucket
+    /// only the given version goes: Briefcase may not look for others there.
+    ///
+    /// A store without versions has nothing more to do than [`Self::delete`].
+    async fn erase(
+        &self,
+        target: &StorageTarget,
+        key: &ObjectKey,
+        provider_version_id: Option<&str>,
+    ) -> Result<(), ObjectStoreError> {
+        self.delete(target, key, provider_version_id).await
+    }
+
+    /// Where an object that a row names is now, and its version there: see
+    /// `infrastructure::s3::present_location`.
+    fn present_location(
+        &self,
+        _configuration_id: Option<uuid::Uuid>,
+        saved: StorageTarget,
+        provider_version_id: Option<String>,
+    ) -> (StorageTarget, Option<String>) {
+        (saved, provider_version_id)
+    }
 
     /// Creates a provider multipart session.
     async fn create_multipart(

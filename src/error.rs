@@ -10,6 +10,10 @@ use uuid::Uuid;
 
 use crate::domain::quota::UploadLimit;
 
+/// When to try again after an update: another copy answers at once, and a new
+/// one in place of the only one within seconds.
+const RESTART_SECONDS: u64 = 15;
+
 /// Error returned by a Briefcase use case or transport boundary.
 #[derive(Debug, Error)]
 pub enum AppError {
@@ -77,6 +81,9 @@ pub enum AppError {
         /// Seconds after which the caller may retry.
         retry_after_seconds: u64,
     },
+    /// This copy stops, for an update, before the upload can be complete.
+    #[error("the upload was interrupted by an update")]
+    UploadInterrupted,
     /// Request processing exceeded its deadline.
     #[error("request processing deadline exceeded")]
     Timeout,
@@ -245,6 +252,7 @@ impl AppError {
                 Cow::Borrowed("rate_limited"),
                 Cow::Borrowed("Too many requests. Retry later."),
             ),
+            Self::UploadInterrupted => upload_interrupted_public_parts(),
             Self::Timeout => (
                 StatusCode::GATEWAY_TIMEOUT,
                 Cow::Borrowed("request_timeout"),
@@ -284,6 +292,16 @@ impl AppError {
             ),
         }
     }
+}
+
+fn upload_interrupted_public_parts() -> (StatusCode, Cow<'static, str>, Cow<'static, str>) {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Cow::Borrowed("upload_interrupted"),
+        Cow::Borrowed(
+            "Briefcase is being updated and stopped receiving this file. Nothing of it was saved. Send it again.",
+        ),
+    )
 }
 
 fn upload_limit_public_parts(
@@ -331,6 +349,7 @@ impl IntoResponse for AppError {
                 retry_after_seconds,
                 ..
             } => *retry_after_seconds,
+            Self::UploadInterrupted => Some(RESTART_SECONDS),
             _ => None,
         };
         let unsatisfiable_total_size = match &self {

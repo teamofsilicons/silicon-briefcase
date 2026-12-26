@@ -4,12 +4,13 @@
  * the source when the app names one).
  */
 import { appConfig } from "@/lib/app.config";
+import { ACCOUNTS_URL } from "@/lib/endpoints";
 import styles from "./site.module.css";
 
 const LINKS: Array<{ href: string; label: string; external?: boolean }> = [
   { href: appConfig.links.docs, label: "Docs", external: true },
   { href: appConfig.links.store, label: "Silicon Apps", external: true },
-  { href: "https://accounts.teamofsilicons.com", label: "Silicon Accounts", external: true },
+  { href: ACCOUNTS_URL, label: "Silicon Accounts", external: true },
   { href: "/llms.txt", label: "llms.txt" },
   ...(appConfig.links.source ? [{ href: appConfig.links.source, label: "Source", external: true }] : []),
 ];

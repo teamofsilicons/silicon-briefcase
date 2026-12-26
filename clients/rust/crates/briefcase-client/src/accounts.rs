@@ -25,7 +25,7 @@
 //! # async fn example() -> Result<(), briefcase_client::accounts::SignInError> {
 //! use briefcase_client::accounts::{DeviceRequest, SignIn};
 //!
-//! let sign_in = SignIn::new("https://accounts.teamofsilicons.com")?;
+//! let sign_in = SignIn::new(briefcase_client::accounts::DEFAULT_ACCOUNTS_BACKEND_URL)?;
 //! let device = sign_in.start_device_sign_in(&DeviceRequest::default()).await?;
 //! eprintln!("Open {} and enter {}", device.verification_uri, device.user_code);
 //! let signed_in = sign_in.finish_device_sign_in(&device, |_| {}).await?;
@@ -41,10 +41,13 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 use url::{Host, Url};
 
-use crate::models::{AccountKind, AccountRef};
+use crate::{
+    endpoints,
+    models::{AccountKind, AccountRef},
+};
 
-/// The Silicon Accounts deployment Briefcase signs accounts in at.
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
+/// The backend of the Silicon Accounts that Briefcase signs accounts in at.
+pub const DEFAULT_ACCOUNTS_BACKEND_URL: &str = endpoints::ACCOUNTS_BACKEND_URL;
 /// Briefcase's app id at Silicon Accounts: the `client_id` of its public client
 /// and the audience of its access tokens.
 pub const APP_ID: &str = "briefcase";
@@ -119,7 +122,12 @@ impl SignIn {
             .allow_insecure_http(loopback)
             .user_agent(concat!("briefcase-client/", env!("CARGO_PKG_VERSION")))
             .build()
-            .map_err(|error| SignInError::invalid(error.to_string(), "Check ACCOUNTS_URL."))?;
+            .map_err(|error| {
+                SignInError::invalid(
+                    error.to_string(),
+                    "Check the Silicon Accounts backend address.",
+                )
+            })?;
         let http = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
@@ -142,7 +150,25 @@ impl SignIn {
         })
     }
 
-    /// The Silicon Accounts URL this signs in at, without a trailing slash.
+    /// The name this Silicon Accounts signs its tokens with (`iss`): known for
+    /// the hosted one, otherwise read from its
+    /// `/.well-known/openid-configuration`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`SignInError`] when that document cannot be read.
+    pub async fn issuer(&self) -> Result<String, SignInError> {
+        if self.accounts_url() == endpoints::ACCOUNTS_BACKEND_URL {
+            return Ok(endpoints::ACCOUNTS_ISSUER.to_owned());
+        }
+        self.accounts
+            .oidc_discovery()
+            .await
+            .map(|discovery| discovery.issuer)
+            .map_err(|error| SignInError::from_accounts(error, Grant::Device))
+    }
+
+    /// The Silicon Accounts backend this signs in at, without a trailing slash.
     #[must_use]
     pub fn accounts_url(&self) -> &str {
         self.base.as_str().trim_end_matches('/')
@@ -389,7 +415,12 @@ impl SignIn {
         let url = self
             .base
             .join(&format!("v1/oauth/{endpoint}"))
-            .map_err(|error| SignInError::invalid(error.to_string(), "Check ACCOUNTS_URL."))?;
+            .map_err(|error| {
+                SignInError::invalid(
+                    error.to_string(),
+                    "Check the Silicon Accounts backend address.",
+                )
+            })?;
         let body = url::form_urlencoded::Serializer::new(String::new())
             .extend_pairs(fields)
             .finish();
@@ -805,7 +836,7 @@ impl SignInError {
                     app.as_deref().map_or_else(|| "another app".to_owned(), |app| format!("`{app}`"))
                 ),
                 SltRefusal::Unknown => format!(
-                    "Check that it was copied whole and minted by the Silicon Accounts this command signs in at (ACCOUNTS_URL). {fresh}"
+                    "Check that it was copied whole and minted by the Silicon Accounts this command signs in at. {fresh}"
                 ),
                 SltRefusal::NotAShortLivedToken => format!(
                     "Pass the short-lived token (slt_…), not an access, refresh or proof token or an STK. {fresh}"
@@ -826,11 +857,11 @@ impl SignInError {
                 "Run `briefcase login` again and approve the new code within ten minutes.".to_owned()
             }
             Self::NotEnabled { grant, .. } => format!(
-                "Briefcase's sign-in setup at Silicon Accounts must allow {grant} sign-ins from its own tools (device_flow and public_client); check ACCOUNTS_URL points at the right Silicon Accounts."
+                "Briefcase's sign-in setup at Silicon Accounts must allow {grant} sign-ins from its own tools (device_flow and public_client); check that this is the right Silicon Accounts."
             ),
             Self::Accounts { hint, .. } => return hint.clone(),
             Self::Unreachable { .. } => {
-                "Check the network and ACCOUNTS_URL, then try again.".to_owned()
+                "Check the network and the Silicon Accounts backend address, then try again.".to_owned()
             }
             Self::InvalidInput { hint, .. } => hint.clone(),
         })
@@ -965,7 +996,7 @@ async fn token_answer(
             message: format!(
                 "Silicon Accounts answered with tokens this client cannot read: {error}"
             ),
-            hint: Some("Check ACCOUNTS_URL points at Silicon Accounts.".to_owned()),
+            hint: Some("Check the address is a Silicon Accounts backend.".to_owned()),
         });
     }
     Err(oauth_failure(status.as_u16(), &body, grant))
@@ -998,7 +1029,7 @@ fn oauth_failure(status: u16, body: &[u8], grant: Grant) -> SignInError {
             "accounts_refused".to_owned()
         },
         message: format!("Silicon Accounts answered HTTP {status} without an error body."),
-        hint: Some("Check ACCOUNTS_URL points at Silicon Accounts, then try again.".to_owned()),
+        hint: Some("Check the address is a Silicon Accounts backend, then try again.".to_owned()),
     }
 }
 
@@ -1051,7 +1082,7 @@ fn accounts_base(raw: &str) -> Result<Url, SignInError> {
         SignInError::invalid(
             format!("`{trimmed}` is not a URL: {error}."),
             format!(
-                "Set ACCOUNTS_URL to the Silicon Accounts URL, such as {DEFAULT_ACCOUNTS_URL}."
+                "Use the address of a Silicon Accounts backend, such as {DEFAULT_ACCOUNTS_BACKEND_URL}."
             ),
         )
     })?;
@@ -1059,7 +1090,7 @@ fn accounts_base(raw: &str) -> Result<Url, SignInError> {
         return Err(SignInError::invalid(
             format!("`{trimmed}` is not an http or https URL."),
             format!(
-                "Set ACCOUNTS_URL to the Silicon Accounts URL, such as {DEFAULT_ACCOUNTS_URL}."
+                "Use the address of a Silicon Accounts backend, such as {DEFAULT_ACCOUNTS_BACKEND_URL}."
             ),
         ));
     }
@@ -1072,13 +1103,13 @@ fn accounts_base(raw: &str) -> Result<Url, SignInError> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err(SignInError::invalid(
             "The Silicon Accounts URL must not contain a user name or password.",
-            "Remove the credentials from ACCOUNTS_URL.",
+            "Remove the credentials from the address.",
         ));
     }
     if url.query().is_some() || url.fragment().is_some() {
         return Err(SignInError::invalid(
             "The Silicon Accounts URL must not contain a query or fragment.",
-            "Use the bare origin, such as https://accounts.teamofsilicons.com.",
+            format!("Use the bare address, such as {DEFAULT_ACCOUNTS_BACKEND_URL}."),
         ));
     }
     Ok(url)
@@ -1172,17 +1203,17 @@ mod tests {
         assert!(SignIn::new("http://localhost:9590").is_ok());
         assert!(SignIn::new("http://127.0.0.1:9589/").is_ok());
         assert!(SignIn::new("http://[::1]:9590").is_ok());
-        assert!(SignIn::new("https://accounts.teamofsilicons.com").is_ok());
-        assert!(SignIn::new("http://accounts.teamofsilicons.com").is_err());
+        assert!(SignIn::new("https://backend.accounts.teamofsilicons.com").is_ok());
+        assert!(SignIn::new("http://backend.accounts.teamofsilicons.com").is_err());
         assert!(SignIn::new("ftp://accounts.example").is_err());
         assert!(SignIn::new("https://user:pw@accounts.example").is_err());
         assert!(SignIn::new("https://accounts.example/?x=1").is_err());
         assert!(SignIn::for_app("https://accounts.example", "Bad App").is_err());
         assert_eq!(
-            SignIn::new("https://accounts.teamofsilicons.com/")
+            SignIn::new("https://backend.accounts.teamofsilicons.com/")
                 .unwrap()
                 .accounts_url(),
-            "https://accounts.teamofsilicons.com"
+            "https://backend.accounts.teamofsilicons.com"
         );
     }
 

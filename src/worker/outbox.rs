@@ -131,7 +131,8 @@ async fn process_event(
         Ok(attempt) => attempt,
         Err(_) => settings.max_attempts,
     };
-    let terminal = should_dead_letter(attempt, settings.max_attempts);
+    let waits = super::email::waits_for_key(failure);
+    let terminal = !waits && should_dead_letter(attempt, settings.max_attempts);
     let delay = retry_delay(
         settings.poll_interval,
         settings.max_retry_delay,
@@ -146,7 +147,13 @@ async fn process_event(
         lease_token,
         retry_delay_millis,
         failure,
-        terminal,
+        if waits {
+            Verdict::Waits
+        } else if terminal {
+            Verdict::GivenUp
+        } else {
+            Verdict::TriedAgain
+        },
     )
     .await?;
 
@@ -185,15 +192,27 @@ fn retry_delay_millis(delay: std::time::Duration) -> Result<i64, BatchError> {
     i64::try_from(rounded).map_err(|_| BatchError::RetryDelayNotRepresentable)
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Verdict {
+    /// Our own settings are at fault: it is as if it had not been tried.
+    Waits,
+    TriedAgain,
+    GivenUp,
+}
+
 async fn release_failure(
     pool: &PgPool,
     event: &ClaimedEvent,
     lease_token: Uuid,
     retry_delay_millis: i64,
     error_code: &'static str,
-    terminal: bool,
+    verdict: Verdict,
 ) -> Result<bool, sqlx::Error> {
-    let status = if terminal { "dead_letter" } else { "pending" };
+    let status = if verdict == Verdict::GivenUp {
+        "dead_letter"
+    } else {
+        "pending"
+    };
     let mut transaction = pool.begin().await?;
     let result = sqlx::query(
         "UPDATE briefcase.outbox_events \
@@ -205,7 +224,8 @@ async fn release_failure(
                 END, \
                 lease_token = NULL, \
                 lease_expires_at = NULL, \
-                last_error = $6 \
+                last_error = $6, \
+                attempt_count = greatest(attempt_count - $7, 0) \
           WHERE org_id = $1 \
             AND event_id = $2 \
             AND status = 'processing' \
@@ -217,6 +237,7 @@ async fn release_failure(
     .bind(status)
     .bind(retry_delay_millis)
     .bind(error_code)
+    .bind(i32::from(verdict == Verdict::Waits))
     .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;

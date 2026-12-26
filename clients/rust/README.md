@@ -32,7 +32,7 @@ The tests use stand-ins for the server. `tests/live.rs` needs a real one and a s
 
 ## Settings and addresses
 
-The hosted address is `DEFAULT_API_URL` in `crates/briefcase-client/src/config.rs`, and Silicon Accounts is `DEFAULT_ACCOUNTS_URL` in `crates/briefcase-client/src/accounts.rs`. The command can use other addresses; its README says how.
+Every hosted address is in `crates/briefcase-client/src/endpoints.rs`: Briefcase's backend, Silicon Accounts' backend and the website. The command can use other addresses; its README says how.
 
 ## Things that surprise people
 

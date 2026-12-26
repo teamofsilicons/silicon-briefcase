@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use crate::{
     application::{
+        content::map_object_error,
         context::ExecutionContext,
         idempotency::{IdempotencyKey, bytes_fingerprint},
         service::MutationMetadata,
@@ -27,6 +28,7 @@ use crate::{
         ids::{EntryId, GrantId, VersionId},
     },
     error::AppError,
+    infrastructure::staging::StagingError,
     request_context,
 };
 
@@ -308,12 +310,28 @@ pub(crate) fn version_id(value: &str) -> Result<VersionId, AppError> {
 
 pub(crate) fn map_staging_error(error: StageUploadError) -> AppError {
     match error {
-        StageUploadError::TooLarge => AppError::PayloadTooLarge,
         StageUploadError::Multipart(error) => map_multipart_error(&error),
-        StageUploadError::Body(_) => AppError::bad_request("invalid_upload_body"),
-        StageUploadError::Io(_) => AppError::Internal {
-            category: "temporary_upload_storage",
+        StageUploadError::Body(_) | StageUploadError::Incomplete => {
+            AppError::bad_request("invalid_upload_body")
+        }
+        StageUploadError::Stopping => AppError::UploadInterrupted,
+        StageUploadError::Staging(StagingError::TooLarge) => AppError::PayloadTooLarge,
+        StageUploadError::Staging(StagingError::Busy) => AppError::DependencyUnavailable {
+            dependency: "temporary_upload_storage",
         },
+        StageUploadError::Staging(StagingError::Storage(error)) => map_object_error(&error),
+        StageUploadError::Staging(StagingError::Ledger(error)) => {
+            tracing::error!(event = "staging_ledger_failed", error = %error, "an upload could not be staged");
+            AppError::DependencyUnavailable {
+                dependency: "postgresql",
+            }
+        }
+        StageUploadError::Staging(StagingError::Io(error)) => {
+            tracing::error!(event = "temporary_upload_storage_failed", error = %error, "an upload could not be staged");
+            AppError::Internal {
+                category: "temporary_upload_storage",
+            }
+        }
     }
 }
 

@@ -1,0 +1,99 @@
+# What Briefcase needs to run as pods. The format is ours and the same for every project; the infrastructure project
+# turns it into Kubernetes files. How it behaves: deploy/pods/README.md. Every setting: .env.example.
+name: briefcase
+group: app
+host: backend.briefcase.teamofsilicons.com
+serve: ["/briefcase-api"]
+migrate: ["/briefcase-migrate"]
+migrate_secrets: [BRIEFCASE_MIGRATOR_DATABASE_URL]   # the owner of the tables; no program that runs gets it
+port: 8080
+needs:
+  postgres: true
+  # Our migrations name these users, so they are written in full. They are the ones of today's database, and its rights
+  # belong to these names. briefcase_accounts_api must obey the row rules (no superuser, no BYPASSRLS): in production
+  # /readyz answers 503 if it does not. briefcase_accounts_worker needs BYPASSRLS, because it works for every account.
+  # The owner of the tables runs `migrate`.
+  postgres_users: [briefcase_accounts_api, briefcase_accounts_worker]
+  files:
+    # A new bucket of our own. What it needs besides being private:
+    # - Versioning on. Versions that are no longer the newest are removed after 30 days. A file somebody deletes for
+    #   good does not wait for that: the worker removes every version of it (the two rights under `aws`).
+    # - Unfinished uploads in parts are removed after 7 days.
+    # - Files move to Glacier Instant Retrieval after 3 days.
+    # - CORS: PUT and GET from the website's address, the header ETag readable, so browsers send files here themselves.
+    # - Transfer acceleration (BRIEFCASE_S3_ACCELERATE).
+    # - Its own CloudFront address in front of it, like deploy/aws/files.yaml (BRIEFCASE_FILES_URL).
+    # The old bucket stays as it is. The pods get no right to write or delete there, and do not need to read it.
+    - name: files
+      holds: Everything people and apps keep in Briefcase, previews, and uploads on their way to it
+      env: BRIEFCASE_S3_BUCKET
+      browser: true
+  aws:
+    - "lambda:InvokeFunction"      # only the function that makes previews (deploy/render), only the worker calls it
+    - "s3:ListBucketVersions"      # only on our own bucket: finds every version of one name
+    - "s3:DeleteObjectVersion"     # only on our own bucket: removes them, when a file is deleted for good
+  valkey: false                    # what copies share is in Postgres
+  other: []
+env:
+  BRIEFCASE_ENVIRONMENT: production, which needs https and a verified database certificate
+  SILICON_BRIEFCASE_BACKEND_URL: This service's own public address
+  SILICON_BRIEFCASE_URL: The website, for links in emails and for pages that send files here
+  SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
+  SILICON_ORGANIZATIONS_BACKEND_URL: Where Organizations answers
+  SILICON_CONTACTS_BACKEND_URL: Where Contacts answers
+  BRIEFCASE_S3_REGION: Where the present bucket is
+  BRIEFCASE_S3_KEY_PREFIX: The folder for new files, accounts. The default, organizations, is the one from before Accounts
+  BRIEFCASE_S3_FORMER_BUCKET: The bucket whose name saved files still carry. They are read from the present one, in its region
+  BRIEFCASE_S3_ACCELERATE: true, when transfer acceleration is on
+  BRIEFCASE_FILES_URL: The CloudFront address in front of the bucket
+  BRIEFCASE_PROOF_ISSUERS: Which apps may act for an account, by operation
+  BRIEFCASE_PROOF_FIRST_PARTY_ISSUERS: Our own apps among them
+  BRIEFCASE_RENDER_FUNCTION: The function that makes previews, for the worker
+  BRIEFCASE_LOG_FILTER: How much is logged, such as silicon_briefcase=info
+  BRIEFCASE_DATABASE_MAX_CONNECTIONS: Connections of one copy to the database. 5 is the default and enough; the worker needs 2 at least
+  BRIEFCASE_GEMINI_EMBEDDING_MODEL: The model that search by meaning uses. It must be the one the saved files were read with, gemini-embedding-2
+  BRIEFCASE_GEMINI_EMBEDDING_DIMENSIONS: How many numbers it gives for a file, 768. Must not change either
+  BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS: How long to wait for it, 30
+secrets:
+  - BRIEFCASE_DATABASE_URL         # the user briefcase_accounts_api, with sslmode=verify-full
+  - BRIEFCASE_APP_SECRET           # Briefcase's own secret at Accounts
+  - BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET
+  - BRIEFCASE_GEMINI_API_KEY
+practice_stand_ins: [BRIEFCASE_POSTMARK_SERVER_TOKEN, BRIEFCASE_GEMINI_API_KEY]   # a copy for practice sends no email
+optional:                          # the server starts without them
+  - SILICON_BRIEFCASE_BACKEND_URL
+  - SILICON_BRIEFCASE_URL
+  - SILICON_ACCOUNTS_BACKEND_URL
+  - SILICON_ORGANIZATIONS_BACKEND_URL
+  - SILICON_CONTACTS_BACKEND_URL
+  - BRIEFCASE_S3_ACCELERATE
+  - BRIEFCASE_FILES_URL            # without it files are read straight from the bucket
+  - BRIEFCASE_RENDER_FUNCTION      # without it there are no made previews
+  - BRIEFCASE_LOG_FILTER
+  - BRIEFCASE_DATABASE_MAX_CONNECTIONS
+  - BRIEFCASE_GEMINI_EMBEDDING_MODEL
+  - BRIEFCASE_GEMINI_EMBEDDING_DIMENSIONS
+  - BRIEFCASE_GEMINI_REQUEST_TIMEOUT_SECONDS
+  - BRIEFCASE_GEMINI_API_KEY       # without it search goes by words, not by meaning
+calls: [accounts, organizations, contacts]
+size: { cpu: 100m, memory: 128Mi, memory_limit: 512Mi, tmp: 300Mi }   # BRIEFCASE_TEMPORARY_MAX_MIB is 256
+scale: { min: 1, max: 1, cpu_percent: 70 }
+update: stop_first                 # the old copy ends before the new one starts, until the test with two copies passes
+max_request_mb: 5120               # a whole file in one request; clients send files above 100 MB in parts
+max_request_seconds: 900           # BRIEFCASE_UPLOAD_TIMEOUT_SECONDS; everything but uploads and restores is done in 15
+stop_seconds: 30                   # done after 24
+live_connections: false
+# To run without the worker, for example with a copy of the data, take out `workers`. The API answers the same;
+# emails, previews, search in the text of files and the final removal of deleted files then wait in the database.
+workers:
+  - name: worker
+    command: ["/briefcase-worker"]
+    size: { cpu: 50m, memory: 128Mi, memory_limit: 512Mi }
+    scale: { min: 1, max: 1, cpu_percent: 70 }
+    health: true
+    secrets:
+      BRIEFCASE_WORKER_DATABASE_URL: BRIEFCASE_WORKER_DATABASE_URL       # the user briefcase_accounts_worker
+      BRIEFCASE_POSTMARK_SERVER_TOKEN: BRIEFCASE_POSTMARK_SERVER_TOKEN   # sends invitations and notices by email
+      BRIEFCASE_GEMINI_API_KEY: BRIEFCASE_GEMINI_API_KEY
+jobs: []                           # timed work is in the worker, done once for all copies
+data_today: rds                    # and S3

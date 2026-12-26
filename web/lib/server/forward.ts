@@ -19,7 +19,7 @@ export const FORWARD_REQUEST_HEADERS = [
   "if-range",
   "idempotency-key",
   "x-request-id",
-  // Set by CloudFront: the service picks the upload route from it.
+  // Set by CloudFront: the service picks the upload route from it (Vercel's own: forwardRequestHeaders).
   "cloudfront-viewer-country",
 ] as const;
 
@@ -53,6 +53,8 @@ export function forwardRequestHeaders(incoming: Headers, token: string, client: 
     const value = incoming.get(name);
     if (value !== null) out.set(name, value);
   }
+  const country = incoming.get("x-vercel-ip-country");
+  if (country) out.set("cloudfront-viewer-country", country);
   for (const [name, value] of Object.entries(client)) out.set(name, value);
   const optOut = appConfig.api?.telemetryOptOut;
   if (optOut) out.set(optOut.toLowerCase(), "off");

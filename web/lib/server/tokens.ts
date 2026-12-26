@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createSession, endSession, locateSession } from "./refresh-state";
 import { refreshStore } from "./refresh-store";
 import { basicAuth, callbackUrl, serverEnv } from "./env";
-import { accountFrom, type StoredSession } from "./session";
+import { accountFrom, issuedHere, type StoredSession } from "./session";
 
 /** An OAuth answer from the token endpoint: tokens, or the RFC 6749 error. */
 export type TokenResult =
@@ -28,7 +28,7 @@ async function tokenCall(form: Record<string, string>, headers: Record<string, s
   const env = serverEnv();
   let response: Response;
   try {
-    response = await fetch(`${env.accountsApiUrl}/v1/oauth/token`, {
+    response = await fetch(`${env.accountsBackendUrl}/v1/oauth/token`, {
       method: "POST",
       headers: { ...headers, Authorization: basicAuth(env), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams(form).toString(),
@@ -36,7 +36,7 @@ async function tokenCall(form: Record<string, string>, headers: Record<string, s
       signal: AbortSignal.timeout(20_000),
     });
   } catch (error) {
-    return { ok: false, status: 502, error: "accounts_unreachable", description: `Silicon Accounts could not be reached at ${env.accountsApiUrl}: ${error instanceof Error ? error.message : String(error)}.` };
+    return { ok: false, status: 502, error: "accounts_unreachable", description: `Silicon Accounts could not be reached at ${env.accountsBackendUrl}: ${error instanceof Error ? error.message : String(error)}.` };
   }
   const body = (await response.json().catch(() => ({}))) as TokenBody;
   if (!response.ok || !body.access_token || !body.refresh_token) {
@@ -60,6 +60,7 @@ async function tokenCall(form: Record<string, string>, headers: Record<string, s
     session: {
       v: 1,
       ...(previous?.sid ? { sid: previous.sid } : {}),
+      accounts: env.accountsBackendUrl,
       at: body.access_token,
       rt: body.refresh_token,
       ae: accessEnds,
@@ -94,7 +95,7 @@ export async function refreshSession(session: StoredSession, headers: Record<str
     for (let attempt = 0; attempt < 12; attempt++) {
       const { store, key, entry } = await locateSession(session);
       const current = entry.value;
-      if (current.revoked || current.session.re <= Date.now()) return ended();
+      if (current.revoked || current.session.re <= Date.now() || !issuedHere(current.session)) return ended();
       if (!current.operation && current.session.ae > Date.now() + ahead) return { ok: true, session: current.session };
       if (!current.operation) {
         // Persist BEFORE sending: a crash, timeout, second process or second tab reuses this random key.
@@ -135,8 +136,9 @@ export async function revokeSession(session: Pick<StoredSession, "rt"> & Partial
   const env = serverEnv();
   // A failed durable sign-out must be retried; clearing only the cookie lets an in-flight response restore it.
   if (session.acct && session.re) await endSession(session as StoredSession);
+  if (!issuedHere(session)) return false;
   try {
-    const response = await fetch(`${env.accountsApiUrl}/v1/oauth/revoke`, {
+    const response = await fetch(`${env.accountsBackendUrl}/v1/oauth/revoke`, {
       method: "POST",
       headers: { ...headers, Authorization: basicAuth(env), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams({ token: session.rt }).toString(),

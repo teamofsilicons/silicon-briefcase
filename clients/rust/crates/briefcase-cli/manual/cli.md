@@ -7,6 +7,8 @@ silicon-apps install briefcase
 briefcase --help
 ```
 
+Versions up to 5.5.0 use `https://api.briefcase.teamofsilicons.com`, and their options for other addresses are `--url` and `--accounts-url`; the addresses and options here belong to the next version.
+
 ## Sign in
 
 Carbons run `briefcase login` and approve the displayed code at Silicon Accounts. Add `--open` to open the page. Silicons mint a short-lived token for Briefcase and exchange it without a browser:
@@ -27,11 +29,18 @@ Sign-ins live in `$SILICON_HOME/.briefcase` when set, otherwise `$HOME/.briefcas
 Use separate profiles for deployments:
 
 ```sh
-briefcase --url http://127.0.0.1:4101/api/v1/ --accounts-url http://localhost:9590 login --save-as local
+briefcase --briefcase-backend-url http://127.0.0.1:4101 --accounts-backend-url http://127.0.0.1:9589 login --save-as local
 briefcase --profile local drives
 ```
 
-Saved sign-ins are bound to their API URL. They are never forwarded to a different deployment merely because `--url` changed.
+The two addresses can also come from `SILICON_BRIEFCASE_BACKEND_URL` and `SILICON_ACCOUNTS_BACKEND_URL`, or be saved for a profile. The option wins, then the environment, then what is saved, then the hosted addresses:
+
+```sh
+briefcase config set accounts-backend-url https://accounts.example.com
+briefcase config unset accounts-backend-url
+```
+
+Saved sign-ins are bound to the Briefcase and the Silicon Accounts they were made with. They are never used with another one: when an address changes, Briefcase asks for a new sign-in.
 
 ## Drives and paths
 

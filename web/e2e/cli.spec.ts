@@ -9,7 +9,7 @@ const run=promisify(execFile);
 test("native CLI device sign-in, real file roundtrip and revocation",async({browser})=>{
  const home=await mkdtemp(join(tmpdir(),"briefcase-cli-live-"));
  const binary=process.env.BRIEFCASE_E2E_CLI || resolve("../target/mig-client/debug/briefcase");
- const env: NodeJS.ProcessEnv={...process.env,SILICON_HOME:home,BRIEFCASE_TELEMETRY:"off",BRIEFCASE_URL:"http://127.0.0.1:4101/api/v1/",ACCOUNTS_URL:"http://localhost:9590"};
+ const env: NodeJS.ProcessEnv={...process.env,SILICON_HOME:home,BRIEFCASE_TELEMETRY:"off",SILICON_BRIEFCASE_BACKEND_URL:"http://127.0.0.1:4101",SILICON_ACCOUNTS_BACKEND_URL:process.env.E2E_ACCOUNTS_BACKEND_URL??"http://127.0.0.1:9589"};
  delete env.BRIEFCASE_TOKEN;delete env.BRIEFCASE_PROFILE;
  const child=spawn(binary,["login","--json","--label","Briefcase browser integration test"],{env,stdio:["ignore","pipe","pipe"]});
  let stdout="",stderr="";child.stdout.on("data",chunk=>stdout+=chunk);child.stderr.on("data",chunk=>stderr+=chunk);

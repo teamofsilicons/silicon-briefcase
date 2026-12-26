@@ -1,10 +1,11 @@
 //! Typed, validated runtime configuration loaded from environment variables.
 
 mod accounts;
+pub mod endpoints;
 
 pub use accounts::{
-    AccountsSettings, DEFAULT_ACCOUNTS_URL, DEFAULT_APP_ID, ProofIssuers, WEBHOOK_TOLERANCE,
-    WebhookSettings, is_loopback_host,
+    AccountsSettings, DEFAULT_APP_ID, ProofIssuers, WEBHOOK_TOLERANCE, WebhookSettings,
+    is_loopback_host,
 };
 
 use std::{
@@ -20,6 +21,10 @@ use secrecy::{ExposeSecret as _, SecretString};
 use thiserror::Error;
 use url::Url;
 
+/// Least scratch space an API process may be given, in MiB: one part of four
+/// uploads at once.
+pub const MIN_TEMPORARY_MIB: u32 = 32;
+
 /// Fully validated API process configuration.
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -31,6 +36,8 @@ pub struct Settings {
     pub database: DatabaseSettings,
     /// Silicon Accounts integration.
     pub accounts: AccountsSettings,
+    /// The backends of the other apps Briefcase calls.
+    pub apps: endpoints::AppBackends,
     /// Platform-owned S3 storage defaults.
     pub s3: S3Settings,
     /// Silicon Accounts webhook verification settings.
@@ -52,6 +59,8 @@ pub struct WorkerProcessSettings {
     pub s3: S3Settings,
     /// Durable background worker policy.
     pub worker: WorkerSettings,
+    /// Where the worker answers `/healthz` and `/readyz`, when it should.
+    pub bind_addr: Option<SocketAddr>,
     /// Optional Gemini embeddings integration.
     pub gemini: GeminiSettings,
     /// Name or ARN of the function that reads documents, video and sound.
@@ -103,8 +112,11 @@ pub struct ServerSettings {
     pub max_concurrent_requests: NonZeroUsize,
     /// Maximum concurrently admitted restore requests per API process.
     pub max_concurrent_restores: NonZeroUsize,
-    /// Deadline for graceful process shutdown.
+    /// Deadline for graceful process shutdown, all of it.
     pub shutdown_timeout: Duration,
+    /// How long, from the signal, a stopping copy says so at `/readyz` and
+    /// still takes new connections.
+    pub shutdown_notice: Duration,
 }
 
 /// PostgreSQL pool and query-budget settings.
@@ -129,6 +141,9 @@ pub struct S3Settings {
     pub region: String,
     /// Platform-owned bucket name.
     pub bucket: String,
+    /// Bucket Briefcase's own files were in before, whose name saved rows still
+    /// carry. Its files are in `bucket` now, under the same keys.
+    pub former_bucket: Option<String>,
     /// Key prefix below which organization-scoped opaque keys are placed.
     pub key_prefix: String,
     /// Optional S3-compatible endpoint, primarily for local tests.
@@ -139,6 +154,9 @@ pub struct S3Settings {
     pub encryption: S3Encryption,
     /// Private directory used for bounded streaming temporary files.
     pub temporary_directory: PathBuf,
+    /// Most of that directory this process uses at once, in MiB. Uploads wait
+    /// for each other when it is full.
+    pub temporary_max_mib: NonZeroU32,
     /// Deadline for one S3 control- or data-plane operation.
     pub operation_timeout: Duration,
     /// Address of the CDN in front of the platform bucket, for direct downloads.
@@ -219,10 +237,11 @@ impl Settings {
         let server = server_settings()?;
         let database = database_settings("BRIEFCASE_DATABASE_URL", false)?;
         let accounts = accounts::accounts_settings()?;
+        let apps = endpoints::app_backends()?;
         let s3 = s3_settings()?;
         let webhook = accounts::webhook_settings()?;
         let gemini = gemini_settings()?;
-        validate_environment_safety(environment, &server, &database, &s3)?;
+        validate_environment_safety(environment, &server, &apps, &database, &s3)?;
         accounts::validate_accounts_environment(environment, &accounts)?;
 
         Ok(Self {
@@ -230,6 +249,7 @@ impl Settings {
             server,
             database,
             accounts,
+            apps,
             s3,
             webhook,
             gemini,
@@ -262,6 +282,9 @@ impl WorkerProcessSettings {
             database,
             s3,
             worker,
+            bind_addr: optional("BRIEFCASE_WORKER_BIND_ADDR")
+                .map(|value| parse("BRIEFCASE_WORKER_BIND_ADDR", &value))
+                .transpose()?,
             gemini,
             render_function: optional("BRIEFCASE_RENDER_FUNCTION"),
             log_filter: value_or("BRIEFCASE_LOG_FILTER", "silicon_briefcase=info"),
@@ -302,16 +325,23 @@ impl FromStr for RuntimeEnvironment {
     }
 }
 
+/// The versioned API under the backend's address.
+fn api_base(backend: &Url) -> Url {
+    let mut base = backend.clone();
+    base.set_path("/api/v1/");
+    base
+}
+
 fn server_settings() -> Result<ServerSettings, SettingsError> {
     let settings = ServerSettings {
         bind_addr: parse_or("BRIEFCASE_BIND_ADDR", "127.0.0.1:8080")?,
-        public_base_url: parse_or(
-            "BRIEFCASE_PUBLIC_BASE_URL",
-            "https://api.briefcase.teamofsilicons.com/api/v1/",
-        )?,
-        public_site_base_url: parse_or(
-            "BRIEFCASE_PUBLIC_SITE_BASE_URL",
-            "https://briefcase.teamofsilicons.com/",
+        public_base_url: api_base(&endpoints::address(
+            endpoints::BRIEFCASE_BACKEND_URL_VARIABLE,
+            endpoints::BRIEFCASE_BACKEND_URL,
+        )?),
+        public_site_base_url: endpoints::address(
+            endpoints::BRIEFCASE_URL_VARIABLE,
+            endpoints::BRIEFCASE_URL,
         )?,
         request_timeout: duration_secs("BRIEFCASE_REQUEST_TIMEOUT_SECONDS", 15)?,
         upload_timeout: duration_secs("BRIEFCASE_UPLOAD_TIMEOUT_SECONDS", 900)?,
@@ -319,7 +349,8 @@ fn server_settings() -> Result<ServerSettings, SettingsError> {
         max_json_body_bytes: parse_or("BRIEFCASE_MAX_JSON_BODY_BYTES", "1048576")?,
         max_concurrent_requests: parse_or("BRIEFCASE_MAX_CONCURRENT_REQUESTS", "1024")?,
         max_concurrent_restores: parse_or("BRIEFCASE_MAX_CONCURRENT_RESTORES", "2")?,
-        shutdown_timeout: duration_secs("BRIEFCASE_SHUTDOWN_TIMEOUT_SECONDS", 30)?,
+        shutdown_timeout: duration_secs("BRIEFCASE_SHUTDOWN_TIMEOUT_SECONDS", 24)?,
+        shutdown_notice: duration_secs("BRIEFCASE_SHUTDOWN_NOTICE_SECONDS", 5)?,
     };
     require_nonzero_duration(
         "BRIEFCASE_REQUEST_TIMEOUT_SECONDS",
@@ -334,22 +365,18 @@ fn server_settings() -> Result<ServerSettings, SettingsError> {
         "BRIEFCASE_SHUTDOWN_TIMEOUT_SECONDS",
         settings.shutdown_timeout,
     )?;
+    if settings.shutdown_notice >= settings.shutdown_timeout {
+        return Err(invalid(
+            "BRIEFCASE_SHUTDOWN_NOTICE_SECONDS",
+            "must be shorter than BRIEFCASE_SHUTDOWN_TIMEOUT_SECONDS",
+        ));
+    }
     if settings.max_concurrent_restores > settings.max_concurrent_requests {
         return Err(invalid(
             "BRIEFCASE_MAX_CONCURRENT_RESTORES",
             "must not exceed BRIEFCASE_MAX_CONCURRENT_REQUESTS",
         ));
     }
-    validate_service_url(
-        "BRIEFCASE_PUBLIC_BASE_URL",
-        &settings.public_base_url,
-        false,
-    )?;
-    validate_service_url(
-        "BRIEFCASE_PUBLIC_SITE_BASE_URL",
-        &settings.public_site_base_url,
-        false,
-    )?;
     Ok(settings)
 }
 
@@ -378,7 +405,7 @@ fn database_settings(
     } else {
         (
             "BRIEFCASE_DATABASE_MAX_CONNECTIONS",
-            "24",
+            "5",
             parse_or("BRIEFCASE_DATABASE_MIN_CONNECTIONS", "1")?,
             "BRIEFCASE_DATABASE_ACQUIRE_TIMEOUT_SECONDS",
             3,
@@ -441,6 +468,10 @@ fn s3_settings() -> Result<S3Settings, SettingsError> {
 
     let bucket = required("BRIEFCASE_S3_BUCKET")?;
     validate_bucket_name(&bucket)?;
+    let former_bucket = optional("BRIEFCASE_S3_FORMER_BUCKET");
+    if let Some(former_bucket) = &former_bucket {
+        validate_bucket_name(former_bucket)?;
+    }
     let raw_key_prefix = required_or("BRIEFCASE_S3_KEY_PREFIX", "organizations")?;
     let key_prefix = normalized_key_prefix(&raw_key_prefix)?;
     let endpoint_url = optional("BRIEFCASE_S3_ENDPOINT_URL")
@@ -460,17 +491,25 @@ fn s3_settings() -> Result<S3Settings, SettingsError> {
             &value_or("BRIEFCASE_S3_REGION", "us-east-1"),
         )?,
         bucket,
+        former_bucket,
         key_prefix,
         endpoint_url,
         force_path_style: parse_or("BRIEFCASE_S3_FORCE_PATH_STYLE", "false")?,
         encryption,
         temporary_directory,
+        temporary_max_mib: parse_or("BRIEFCASE_TEMPORARY_MAX_MIB", "256")?,
         operation_timeout: duration_secs("BRIEFCASE_S3_OPERATION_TIMEOUT_SECONDS", 1_800)?,
         files_url: optional("BRIEFCASE_FILES_URL")
             .map(|value| parse("BRIEFCASE_FILES_URL", &value))
             .transpose()?,
         accelerate: parse_or("BRIEFCASE_S3_ACCELERATE", "false")?,
     };
+    if settings.temporary_max_mib.get() < MIN_TEMPORARY_MIB {
+        return Err(invalid(
+            "BRIEFCASE_TEMPORARY_MAX_MIB",
+            format!("must be at least {MIN_TEMPORARY_MIB}"),
+        ));
+    }
     require_nonzero_duration(
         "BRIEFCASE_S3_OPERATION_TIMEOUT_SECONDS",
         settings.operation_timeout,
@@ -543,6 +582,7 @@ fn gemini_settings() -> Result<GeminiSettings, SettingsError> {
 fn validate_environment_safety(
     environment: RuntimeEnvironment,
     server: &ServerSettings,
+    apps: &endpoints::AppBackends,
     database: &DatabaseSettings,
     s3: &S3Settings,
 ) -> Result<(), SettingsError> {
@@ -552,10 +592,18 @@ fn validate_environment_safety(
 
     validate_database_transport(environment, database, "BRIEFCASE_DATABASE_URL")?;
     for (name, url) in [
-        ("BRIEFCASE_PUBLIC_BASE_URL", &server.public_base_url),
         (
-            "BRIEFCASE_PUBLIC_SITE_BASE_URL",
+            endpoints::BRIEFCASE_BACKEND_URL_VARIABLE,
+            &server.public_base_url,
+        ),
+        (
+            endpoints::BRIEFCASE_URL_VARIABLE,
             &server.public_site_base_url,
+        ),
+        (endpoints::CONTACTS_BACKEND_URL_VARIABLE, &apps.contacts),
+        (
+            endpoints::ORGANIZATIONS_BACKEND_URL_VARIABLE,
+            &apps.organizations,
         ),
     ] {
         require_https(name, url)?;

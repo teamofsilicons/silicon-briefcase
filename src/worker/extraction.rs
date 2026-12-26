@@ -53,7 +53,14 @@ pub(super) struct PendingDocument {
     storage_role_arn: Option<String>,
     storage_external_id: Option<String>,
     object_key: String,
-    pub(super) object_version_id: Option<String>,
+    object_version_id: Option<String>,
+}
+
+impl PendingDocument {
+    /// Whether Briefcase itself holds the file, not a bucket that an account brought.
+    pub(super) const fn is_in_our_bucket(&self) -> bool {
+        self.storage_role_arn.is_none()
+    }
 }
 
 /// Extracts text for one bounded batch of pending documents.
@@ -109,7 +116,7 @@ where
             stats.unsupported += 1;
             continue;
         }
-        let Some((target, key)) = storage_location(&document) else {
+        let Some((target, key, version)) = storage_location(objects, &document) else {
             warn!(
                 event = "extraction_descriptor_invalid",
                 error_code = "extraction_descriptor_invalid",
@@ -119,14 +126,7 @@ where
             stats.unsupported += 1;
             continue;
         };
-        match read_text(
-            objects,
-            &target,
-            &key,
-            document.object_version_id.as_deref(),
-        )
-        .await
-        {
+        match read_text(objects, &target, &key, version.as_deref()).await {
             Ok(Some(text)) => {
                 settle_indexed(&mut *pool.acquire().await?, &document, &text).await?;
                 stats.indexed += 1;
@@ -224,7 +224,14 @@ const fn object_error_code(error: &ObjectStoreError) -> &'static str {
     }
 }
 
-pub(super) fn storage_location(document: &PendingDocument) -> Option<(StorageTarget, ObjectKey)> {
+/// Where a document's object is now, and its version there when it is known.
+pub(super) fn storage_location<O>(
+    objects: &O,
+    document: &PendingDocument,
+) -> Option<(StorageTarget, ObjectKey, Option<String>)>
+where
+    O: ObjectStore + ?Sized,
+{
     let encryption = match document.storage_encryption_mode.as_str() {
         "sse_s3" if document.storage_kms_key_arn.is_none() => EncryptionMode::SseS3,
         "sse_kms" if document.storage_kms_key_arn.is_some() => EncryptionMode::SseKms,
@@ -241,7 +248,8 @@ pub(super) fn storage_location(document: &PendingDocument) -> Option<(StorageTar
         _ => return None,
     };
     let key = ObjectKey::new(document.object_key.clone()).ok()?;
-    Some((
+    let (target, version) = objects.present_location(
+        document.storage_config_id,
         StorageTarget {
             bucket: document.bucket_name.clone(),
             region: document.storage_region.clone(),
@@ -251,8 +259,9 @@ pub(super) fn storage_location(document: &PendingDocument) -> Option<(StorageTar
             encryption,
             kms_key_arn: document.storage_kms_key_arn.clone(),
         },
-        key,
-    ))
+        document.object_version_id.clone(),
+    );
+    Some((target, key, version))
 }
 
 /// Records the text the render function found in a document, or that there is none.
@@ -346,6 +355,7 @@ async fn settle_unsupported(
 #[cfg(test)]
 mod tests {
     use super::{PendingDocument, storage_location};
+    use crate::api::memory_store::MemoryStore;
 
     fn document(backend: &str, config: Option<uuid::Uuid>, role: Option<&str>) -> PendingDocument {
         PendingDocument {
@@ -368,8 +378,9 @@ mod tests {
 
     #[test]
     fn platform_storage_assumes_no_role() {
-        let (target, _) = storage_location(&document("platform", None, None))
-            .unwrap_or_else(|| panic!("platform descriptor must resolve"));
+        let (target, _, _) =
+            storage_location(&MemoryStore::default(), &document("platform", None, None))
+                .unwrap_or_else(|| panic!("platform descriptor must resolve"));
         assert!(target.role_arn.is_none());
         assert!(target.external_id.is_none());
     }
@@ -381,22 +392,32 @@ mod tests {
             Some(uuid::Uuid::now_v7()),
             Some("arn:aws:iam::1:role/briefcase"),
         );
-        let (target, _) =
-            storage_location(&source).unwrap_or_else(|| panic!("organization must resolve"));
+        let (target, _, _) = storage_location(&MemoryStore::default(), &source)
+            .unwrap_or_else(|| panic!("organization must resolve"));
         assert_eq!(
             target.role_arn.as_deref(),
             Some("arn:aws:iam::1:role/briefcase")
         );
         assert_eq!(target.external_id, Some("b".repeat(64)));
         source.storage_external_id = None;
-        assert!(storage_location(&source).is_none());
+        assert!(storage_location(&MemoryStore::default(), &source).is_none());
     }
 
     #[test]
     fn an_incoherent_descriptor_is_refused() {
-        assert!(storage_location(&document("organization", None, None)).is_none());
         assert!(
-            storage_location(&document("platform", Some(uuid::Uuid::now_v7()), None)).is_none()
+            storage_location(
+                &MemoryStore::default(),
+                &document("organization", None, None)
+            )
+            .is_none()
+        );
+        assert!(
+            storage_location(
+                &MemoryStore::default(),
+                &document("platform", Some(uuid::Uuid::now_v7()), None)
+            )
+            .is_none()
         );
     }
 }

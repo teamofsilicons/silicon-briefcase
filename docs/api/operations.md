@@ -47,6 +47,7 @@ Permanent addresses read `https://briefcase.teamofsilicons.com/{owner id}/{path}
 | `downloadEntry` | `GET /entries/{entry_id}/download` | 1.0.0 | bearer |
 | `uploadFile` | `POST /uploads` | 1.1.0 | bearer |
 | `uploadFileDirectly` | `POST /uploads/direct` | 1.0.0 | bearer |
+| `createUploadTicket` | `POST /uploads/tickets` | 1.0.0 | bearer |
 | `listPermissions` | `GET /entries/{entry_id}/permissions` | 1.0.0 | bearer |
 | `grantPermission` | `POST /entries/{entry_id}/permissions` | 1.3.0 | bearer |
 | `revokePermission` | `DELETE /entries/{entry_id}/permissions/{grant_id}` | 1.1.0 | bearer |

@@ -8,6 +8,10 @@ on:
         description: Build only the website candidate
         type: boolean
         default: false
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
@@ -21,8 +25,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(inputs.web_only && '[{"component":"web","dockerfile":"Dockerfile.browser"},{"component":"native"}]' || '[{"component":"backend","dockerfile":"Dockerfile"},{"component":"web","dockerfile":"Dockerfile.browser"},{"component":"docs","dockerfile":"Dockerfile.docs"},{"component":"native"}]') }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         if: matrix.component != 'backend'
         with:
           node-version: 24
@@ -36,7 +40,9 @@ jobs:
           COMPONENT: ${{ matrix.component }}
           DOCKERFILE: ${{ matrix.dockerfile }}
         run: |
-          docker build --label org.opencontainers.image.revision="$GITHUB_SHA" -f "$DOCKERFILE" -t "briefcase-$COMPONENT:candidate" .
+          # The backend's Dockerfile makes the pod by default. This candidate is for the host of today.
+          target=(); if [ "$COMPONENT" = backend ]; then target=(--target host); fi
+          docker build "${target[@]}" --label org.opencontainers.image.revision="$GITHUB_SHA" -f "$DOCKERFILE" -t "briefcase-$COMPONENT:candidate" .
           mkdir candidate
           docker image inspect "briefcase-$COMPONENT:candidate" > candidate/image.json
           printf '%s\n' "$GITHUB_SHA" > candidate/SOURCE_REVISION
@@ -52,7 +58,7 @@ jobs:
         run: |
           mkdir -p candidate native/node
           if [ "$WEB_ONLY" != true ]; then
-            docker build -t briefcase-backend .
+            docker build --target host -t briefcase-backend .
             docker create --name backend briefcase-backend
             mkdir native/bin
             for name in api worker migrate; do docker cp "backend:/usr/local/bin/briefcase-$name" native/bin/; done
@@ -72,7 +78,7 @@ jobs:
           (cd native && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > ../SHA256SUMS && mv ../SHA256SUMS .)
           tar -C native -czf candidate/briefcase-native-arm64.tar.gz .
           (cd candidate && sha256sum *.tar.gz > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         id: candidate-artifact
         continue-on-error: true
         with:

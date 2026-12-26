@@ -4,16 +4,19 @@
  * Sending a file to a drive. Small ones go through this site in one request. Large ones go straight to storage in parts
  * where the server allows it (TRANSFER_ORIGINS): POST /v1/uploads/direct lists the parts storage does not hold yet, and
  * the same call is repeated until it answers with the stored file. A failed part, an expired link and a retry are all
- * handled by asking again.
+ * handled by asking again. What is left (storage cannot take it, and it is more than this site's host relays) goes to
+ * the service itself, with a ticket this site's server gets for it: the sign-in stays on the server.
  */
 import { createContext, useContext } from "react";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { ApiError } from "../errors";
+import { ApiError, errorFromResponse, networkError } from "../errors";
 import { api, sendWithProgress } from "./api";
 
 const MIB = 1024 * 1024;
 export const LARGE_FILE = 8 * MIB;
+/** What goes through this site: its host takes at most 4.5 MB in one request, the form around the file included. */
+export const RELAYED_FILE = 4 * MIB;
 const CONCURRENT_PARTS = 6;
 /** Rounds in a row that bring nothing new before an upload gives up. */
 const IDLE_ROUNDS = 4;
@@ -59,7 +62,21 @@ export async function uploadFile(file: File, destination: Destination, { direct,
   const body = new FormData();
   body.set("file", file, file.name);
   for (const [name, value] of Object.entries(destination)) body.set(name, String(value));
-  await api.post("/v1/uploads", undefined, { raw: body, ...options });
+  if (file.size <= RELAYED_FILE) await api.post("/v1/uploads", undefined, { raw: body, ...options });
+  else await uploadWithTicket(body, options);
+}
+
+/** One request to the service itself. A retry gets its own ticket and keeps the file's key. */
+async function uploadWithTicket(body: FormData, { signal, idempotencyKey, onUploadProgress }: UploadOptions): Promise<void> {
+  const { ticket, url } = await api.post<{ ticket: string; url: string }>("/v1/uploads/tickets", undefined, { signal });
+  const headers = { Accept: "application/json", "Idempotency-Key": idempotencyKey, "X-Briefcase-Upload-Ticket": ticket };
+  let response: Response;
+  try {
+    response = await sendWithProgress(url, "POST", headers, body, signal, onUploadProgress);
+  } catch (error) {
+    throw networkError(error, "POST", "/v1/uploads", "Briefcase");
+  }
+  if (!response.ok) throw errorFromResponse(response, await response.json().catch(() => null), "POST", "/v1/uploads");
 }
 
 async function uploadDirectly(file: File, destination: Destination, { signal, idempotencyKey, onUploadProgress }: UploadOptions): Promise<void> {

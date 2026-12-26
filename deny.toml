@@ -22,3 +22,5 @@ wildcards = "deny"
 [sources]
 unknown-git = "deny"
 unknown-registry = "deny"
+# Until silicon-accounts-client 0.10.0 is published.
+allow-git = ["https://github.com/teamofsilicons/silicon-accounts"]

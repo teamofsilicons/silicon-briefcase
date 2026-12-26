@@ -1,5 +1,6 @@
 import { ContactRound, Inbox, Bell, Bot, Building2, Clock3, Files, FolderOpen, HardDrive, History, LockKeyhole, Share2, TerminalSquare, Trash2, UserRoundCheck } from "lucide-react";
 import type { AppConfig } from "./app-config.types";
+import { APPS_URL, DOCS_URL } from "./endpoints";
 export const appConfig: AppConfig = {
   appId: "briefcase", name: "Briefcase", brandPrefix: "Silicon",
   tagline: "A place for everything you make.",
@@ -18,7 +19,7 @@ export const appConfig: AppConfig = {
     { href: "/settings", label: "Settings", icon: HardDrive },
     { href: "/share-review", label: "Share review", icon: Inbox, keywords: ["pending", "incoming", "accept"] },
   ],
-  links: { docs: "https://docs.briefcase.teamofsilicons.com", store: "https://apps.teamofsilicons.com/apps/briefcase", source: "https://github.com/teamofsilicons/silicon-briefcase" },
+  links: { docs: DOCS_URL, store: `${APPS_URL}/apps/briefcase`, source: "https://github.com/teamofsilicons/silicon-briefcase" },
   signIn: { scopes: ["email"] },
   api: { forwardHeaders: [], exposeHeaders: ["x-api-version", "x-operation-version"], telemetryOptOut: "x-briefcase-telemetry" },
   landing: {

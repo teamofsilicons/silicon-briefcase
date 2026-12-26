@@ -221,6 +221,13 @@ impl ResponseMapper {
         }
     }
 
+    /// Where files are uploaded, as browsers reach it.
+    pub(crate) fn uploads_url(&self) -> Url {
+        let mut url = self.public_api_base.clone();
+        url.set_path("/api/v1/uploads");
+        url
+    }
+
     /// The same mapper naming drives by the given owner ids (drive key →
     /// current `c:`/`si:` id).
     pub(crate) fn with_labels(&self, labels: BTreeMap<String, String>) -> Self {

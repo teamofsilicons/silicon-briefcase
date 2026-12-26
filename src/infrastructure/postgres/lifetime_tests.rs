@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{PostgresContentRepository, PostgresRepository, TenantContext};
 use crate::{
     application::{
-        content::{ContentRepository, Prepared, SmallUploadCommand, StagedContent},
+        content::{ContentRepository, Prepared, SmallUploadCommand, StagedBytes, StagedContent},
         context::ExecutionContext,
         idempotency::IdempotencyKey,
         ports::{ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType, StoredObject},
@@ -82,11 +82,13 @@ fn storage_settings() -> S3Settings {
     S3Settings {
         region: "us-east-1".to_owned(),
         bucket: "briefcase-tests".to_owned(),
+        former_bucket: None,
         key_prefix: "orgs".to_owned(),
         endpoint_url: None,
         force_path_style: true,
         encryption: S3Encryption::SseS3,
         temporary_directory: PathBuf::from("/tmp"),
+        temporary_max_mib: std::num::NonZeroU32::MIN,
         operation_timeout: Duration::from_secs(10),
         files_url: None,
         accelerate: false,
@@ -216,8 +218,7 @@ impl Fixture {
             .map_err(|_| AppError::Internal { category: "test" })?;
         let digest: [u8; 32] = Sha256::digest(bytes).into();
         let payload = StagedContent {
-            path: staged.as_path(),
-            offset: 0,
+            bytes: StagedBytes::File(staged.as_path()),
             size: bytes.len() as u64,
             sha256: digest,
         };

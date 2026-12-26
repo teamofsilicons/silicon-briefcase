@@ -226,16 +226,14 @@ pub(crate) async fn transfer(
     if length != lease.size() {
         return Err(AppError::validation("delegated_upload_manifest_mismatch"));
     }
-    let staged = upload::stage_body(body, state.temporary_directory.clone(), length)
+    let staged = upload::stage_body(body, &state.staging, length)
         .await
         .map_err(extract::map_staging_error)?;
     // The bytes are here: a caller or CDN that stops waiting must not fail the transfer.
     // It finishes on its own and the app reads the outcome from the status route.
     let uploads = Arc::clone(&state.delegated_uploads);
     tokio::spawn(request_context::scope(scope.request_id, async move {
-        uploads
-            .store(lease, staged.path(), staged.size(), *staged.sha256())
-            .await
+        uploads.store(lease, staged.content()).await
     }))
     .await
     .map_err(|_| AppError::Internal {

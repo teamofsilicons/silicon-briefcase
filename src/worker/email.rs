@@ -4,6 +4,16 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use crate::config::endpoints;
+
+const KEY_MISSING: &str = "postmark_unconfigured";
+const KEY_REFUSED: &str = "postmark_key_refused";
+
+/// Whether an email waits for us to repair our own settings. Such a wait is not one of its tries.
+pub(super) fn waits_for_key(failure: &str) -> bool {
+    matches!(failure, KEY_MISSING | KEY_REFUSED)
+}
+
 pub(super) struct Sender {
     client: reqwest::Client,
     token: Option<SecretString>,
@@ -17,14 +27,7 @@ impl Sender {
             .ok()
             .filter(|v| !v.trim().is_empty())
             .map(SecretString::from);
-        let site = url::Url::parse(
-            &std::env::var("BRIEFCASE_PUBLIC_SITE_BASE_URL")
-                .unwrap_or_else(|_| "https://briefcase.teamofsilicons.com/".to_owned()),
-        )?;
-        anyhow::ensure!(
-            matches!(site.scheme(), "http" | "https"),
-            "invalid public site URL"
-        );
+        let site = endpoints::address(endpoints::BRIEFCASE_URL_VARIABLE, endpoints::BRIEFCASE_URL)?;
         Ok(Self {
             client: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(15))
@@ -43,7 +46,7 @@ impl Sender {
         id: uuid::Uuid,
         payload: &Value,
     ) -> Result<(), &'static str> {
-        let token = self.token.as_ref().ok_or("postmark_unconfigured")?;
+        let token = self.token.as_ref().ok_or(KEY_MISSING)?;
         let recipient_type = payload["recipient_type"]
             .as_str()
             .ok_or("invitation_payload_invalid")?;
@@ -124,6 +127,9 @@ impl Sender {
             .send()
             .await
             .map_err(|_| "postmark_unavailable")?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(KEY_REFUSED);
+        }
         if !response.status().is_success() {
             return Err("postmark_rejected");
         }

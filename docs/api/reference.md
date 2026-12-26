@@ -442,6 +442,17 @@ A request body is required.
 | 507 | The drive has no storage capacity left |
 | default | Error |
 
+## Get a ticket for one upload from a page of Briefcase's website
+
+`POST /uploads/tickets` · `createUploadTicket`
+
+For Briefcase's own website, whose server keeps the sign-in and cannot relay large files. The server asks for a ticket with the access token; the page then sends its file to `url` as `POST /uploads` describes, with the ticket in `X-Briefcase-Upload-Ticket` instead of an `Authorization` header. The page cannot read the token inside. A ticket starts uploads for five minutes, only while the sign-in lasts, and is good for no other operation. Only the website's own origin (`SILICON_BRIEFCASE_URL`) may use one from a browser.
+
+| Response | Meaning |
+| --- | --- |
+| 201 | The ticket and where to send the file |
+| default | Error |
+
 ## listPermissions
 
 `GET /entries/{entry_id}/permissions` · `listPermissions`

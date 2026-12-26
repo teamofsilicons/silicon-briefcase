@@ -125,8 +125,9 @@ fn write_state(home: &Path, server: &MockServer, credentials: &Value) {
             "current_profile": "work",
             "profiles": {
                 "work": {
-                    "url": format!("{}/api/v1/", server.uri()),
-                            }
+                    "briefcase_backend_url": server.uri(),
+                    "accounts_backend_url": server.uri(),
+                }
             }
         }))
         .unwrap(),

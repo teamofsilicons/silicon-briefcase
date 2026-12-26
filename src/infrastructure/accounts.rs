@@ -2,13 +2,14 @@
 //!
 //! - Access tokens are `EdDSA` JWTs verified locally against the cached JWKS:
 //!   signature, `exp`/`nbf`, `aud` = Briefcase's app id and `iss` = the
-//!   Silicon Accounts public URL. An unknown `kid` refetches the keys at most
+//!   issuer the Silicon Accounts backend names. An unknown `kid` refetches the keys at most
 //!   every 30 seconds.
 //! - Every bearer request is introspected online. Only active access tokens
 //!   issued to Briefcase are accepted; authorization answers are never cached.
 //! - Proofs (`sap_…`) are verified with Silicon Accounts on every use.
-//! - Account lookups spend a local budget kept inside Silicon Accounts' 600
-//!   lookups a minute per app; callers consult the account cache first.
+//! - Account lookups spend one budget, shared by every copy of the API, kept
+//!   inside Silicon Accounts' 600 lookups a minute per app; callers consult the
+//!   account cache first.
 
 use std::{sync::Arc, time::Duration};
 
@@ -17,6 +18,7 @@ use silicon_accounts_client::{
     AccountSummary, AccountsClient, AppClient, Claims, Error as ClientError, Jwks,
     ProofVerification, TokenError, UserInfo, VerifyOptions, verify_access_token,
 };
+use sqlx::PgPool;
 use thiserror::Error;
 
 use crate::{config::AccountsSettings, error::AppError};
@@ -27,7 +29,7 @@ mod jwks;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use budget::{ExpiringMap, LOOKUPS_PER_MINUTE, TokenBucket};
+pub use budget::{LOOKUPS_PER_MINUTE, SharedBudget, TokenBucket};
 pub use directory::{AccountDirectory, DriveOwner};
 pub use jwks::{JwksCache, MAX_AGE as JWKS_MAX_AGE, UNKNOWN_KEY_REFETCH_INTERVAL};
 
@@ -119,33 +121,33 @@ pub struct AccountsGateway {
     client: AccountsClient,
     app_id: String,
     app_secret: SecretString,
-    issuer: String,
     jwks: JwksCache,
     lookups: TokenBucket,
+    shared_lookups: Option<SharedBudget>,
 }
 
 impl std::fmt::Debug for AccountsGateway {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("AccountsGateway")
-            .field("api_url", &self.client.base_url().as_str())
+            .field("backend_url", &self.client.base_url().as_str())
             .field("app_id", &self.app_id)
-            .field("issuer", &self.issuer)
             .field("jwks", &self.jwks)
             .finish_non_exhaustive()
     }
 }
 
 impl AccountsGateway {
-    /// Builds the gateway. No request is sent until the first verification.
+    /// Builds the gateway for the configured Silicon Accounts. No request is
+    /// sent before the first use, so Briefcase starts while it does not answer.
     ///
     /// # Errors
     ///
     /// Returns [`AccountsError::Unavailable`] when the client cannot be built
-    /// for the configured URL.
+    /// for the configured address.
     pub fn new(settings: &AccountsSettings) -> Result<Self, AccountsError> {
         let client = AccountsClient::builder()
-            .base_url(settings.api_url.as_str())
+            .base_url(settings.backend_url.as_str())
             .timeout(settings.request_timeout)
             .connect_timeout(settings.request_timeout.min(Duration::from_secs(5)))
             .user_agent(format!("silicon-briefcase/{}", env!("CARGO_PKG_VERSION")))
@@ -155,10 +157,21 @@ impl AccountsGateway {
             client,
             app_id: settings.app_id.clone(),
             app_secret: settings.app_secret.clone(),
-            issuer: settings.issuer.clone(),
             jwks: JwksCache::default(),
             lookups: TokenBucket::per_minute(LOOKUPS_PER_MINUTE),
+            shared_lookups: None,
         })
+    }
+
+    /// Shares the lookup budget with every other copy, through the database.
+    #[must_use]
+    pub fn sharing_lookups(mut self, database: PgPool) -> Self {
+        self.shared_lookups = Some(SharedBudget::new(
+            database,
+            "accounts-lookups",
+            LOOKUPS_PER_MINUTE,
+        ));
+        self
     }
 
     /// Starts from a known key set instead of fetching one (tests, warm starts).
@@ -174,15 +187,22 @@ impl AccountsGateway {
         &self.app_id
     }
 
-    /// The exact issuer every accepted token carries.
-    #[must_use]
-    pub fn issuer(&self) -> &str {
-        &self.issuer
+    /// The issuer every accepted token carries: a name, never an address to
+    /// call. The Silicon Accounts backend says it once, and it is kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AccountsError::Unavailable`] while the backend has not said it.
+    pub async fn issuer(&self) -> Result<&str, AccountsError> {
+        self.client
+            .issuer()
+            .await
+            .map_err(|error| unavailable(&error))
     }
 
-    /// The server-to-server Silicon Accounts URL.
+    /// The Silicon Accounts backend this calls.
     #[must_use]
-    pub fn api_url(&self) -> &str {
+    pub fn backend_url(&self) -> &str {
         self.client.base_url().as_str()
     }
 
@@ -202,7 +222,8 @@ impl AccountsGateway {
     /// another app or by another issuer, or signed by an unknown key; and
     /// [`AccountsError::Unavailable`] when no key set could ever be fetched.
     pub async fn verify_access_token(&self, token: &str) -> Result<Claims, AccountsError> {
-        let mut options = VerifyOptions::for_app(&self.app_id).with_issuer(self.issuer.clone());
+        // The key set brings the issuer it belongs to, and tokens must name it.
+        let mut options = VerifyOptions::for_app(&self.app_id);
         options.leeway_seconds = 0;
         let jwks: Arc<Jwks> = self
             .jwks
@@ -320,7 +341,7 @@ impl AccountsGateway {
         &self,
         uuid: &str,
     ) -> Result<Option<(String, Option<String>)>, AccountsError> {
-        self.spend_lookup()?;
+        self.spend_lookup().await?;
         match self.app().user(uuid).await {
             Ok(member)
                 if member.uuid == uuid
@@ -342,7 +363,7 @@ impl AccountsGateway {
     /// Returns [`AccountsError::RateLimited`] when the lookup budget is spent,
     /// or a service error.
     pub async fn lookup(&self, uuid: &str) -> Result<Option<AccountSummary>, AccountsError> {
-        self.spend_lookup()?;
+        self.spend_lookup().await?;
         not_found_as_none(self.app().lookup(uuid).await)
     }
 
@@ -354,7 +375,7 @@ impl AccountsGateway {
     /// Returns [`AccountsError::RateLimited`] when the lookup budget is spent,
     /// or a service error.
     pub async fn lookup_by_id(&self, id: &str) -> Result<Option<AccountSummary>, AccountsError> {
-        self.spend_lookup()?;
+        self.spend_lookup().await?;
         not_found_as_none(self.app().lookup_by_id(id).await)
     }
 
@@ -380,12 +401,20 @@ impl AccountsGateway {
             })
     }
 
-    fn spend_lookup(&self) -> Result<(), AccountsError> {
-        self.lookups
-            .try_take()
-            .map_err(|wait| AccountsError::RateLimited {
-                retry_after_seconds: wait.as_secs().max(1),
-            })
+    async fn spend_lookup(&self) -> Result<(), AccountsError> {
+        let taken = match &self.shared_lookups {
+            Some(shared) => shared.try_take().await.map_err(|error| {
+                tracing::error!(event = "lookup_budget_failed", error = %error, "the lookup budget could not be read");
+                AccountsError::Unavailable {
+                    code: "lookup_budget".to_owned(),
+                    message: "Briefcase could not read its lookup budget.".to_owned(),
+                }
+            })?,
+            None => self.lookups.try_take(),
+        };
+        taken.map_err(|wait| AccountsError::RateLimited {
+            retry_after_seconds: wait.as_secs().max(1),
+        })
     }
 }
 
@@ -481,11 +510,8 @@ mod tests {
     use crate::config::{AccountsSettings, ProofIssuers};
 
     fn settings(server: &MockServer) -> anyhow::Result<AccountsSettings> {
-        let url = Url::parse(&server.uri())?;
         Ok(AccountsSettings {
-            public_url: url.clone(),
-            issuer: server.uri(),
-            api_url: url,
+            backend_url: Url::parse(&server.uri())?,
             app_id: "briefcase".to_owned(),
             app_secret: secrecy::SecretString::from(
                 "sa_app_briefcase_test_secret_0123456789".to_owned(),
@@ -504,9 +530,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_accounts_backend_names_its_own_issuer() -> anyhow::Result<()> {
+        let server = MockServer::start().await;
+        let gateway = AccountsGateway::new(&settings(&server)?)?;
+        // Not answering yet stops nothing for good: the next call asks again.
+        assert!(matches!(
+            gateway.issuer().await,
+            Err(AccountsError::Unavailable { .. })
+        ));
+        let backend = server.uri();
+        Mock::given(method("GET"))
+            .and(path("/.well-known/openid-configuration"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "issuer": "https://accounts.example",
+                "authorization_endpoint": "https://accounts.example/authorize",
+                "token_endpoint": format!("{backend}/v1/oauth/token"),
+                "jwks_uri": format!("{backend}/.well-known/jwks.json"),
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        // Asked once, then kept.
+        for _ in 0..2 {
+            assert_eq!(gateway.issuer().await?, "https://accounts.example");
+        }
+        assert_eq!(gateway.backend_url().trim_end_matches('/'), backend);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn tokens_verify_locally_and_every_rejection_is_named() -> anyhow::Result<()> {
         let server = MockServer::start().await;
         let issuer = TestIssuer::new(7, "k7", &server.uri());
+        issuer.names_itself(&server).await;
         Mock::given(method("GET"))
             .and(path("/.well-known/jwks.json"))
             .respond_with(ResponseTemplate::new(200).set_body_json(issuer.jwks_json()))
@@ -578,6 +634,7 @@ mod tests {
         let server = MockServer::start().await;
         let old = TestIssuer::new(7, "k-old", &server.uri());
         let rotated = TestIssuer::new(8, "k-new", &server.uri());
+        rotated.names_itself(&server).await;
         Mock::given(method("GET"))
             .and(path("/.well-known/jwks.json"))
             .respond_with(ResponseTemplate::new(200).set_body_json(rotated.jwks_json()))

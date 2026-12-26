@@ -30,15 +30,15 @@ use silicon_briefcase::{
     application::{
         content::{
             ContentRepository, ContentService, InitiateMultipartCommand, Prepared,
-            SmallUploadCommand, StagedContent, UploadCommand,
+            SmallUploadCommand, StagedBytes, StagedContent, UploadCommand,
         },
         context::ExecutionContext,
         idempotency::IdempotencyKey,
         ports::{
-            CopyObjectRequest, DownloadRangeRequest, ObjectChecksum, ObjectChecksumAlgorithm,
-            ObjectChecksumType, ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError,
-            OpenObject, OpenObjectRequest, StorageTarget, StorageValidation, StoredObject,
-            StoredPart, UploadPartRequest,
+            CopyObjectRequest, ObjectChecksum, ObjectChecksumAlgorithm, ObjectChecksumType,
+            ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, OpenObject,
+            OpenObjectRequest, StorageTarget, StorageValidation, StoredObject, StoredPart,
+            UploadPartRequest,
         },
         service::{
             ListBinQuery, ListVersionsQuery, MetadataRepository, MutationMetadata, PageRequest,
@@ -80,11 +80,13 @@ fn storage_settings() -> S3Settings {
     S3Settings {
         region: "us-east-1".to_owned(),
         bucket: "briefcase-tests".to_owned(),
+        former_bucket: None,
         key_prefix: "orgs".to_owned(),
         endpoint_url: None,
         force_path_style: true,
         encryption: S3Encryption::SseS3,
         temporary_directory: PathBuf::from("/tmp"),
+        temporary_max_mib: std::num::NonZeroU32::MIN,
         operation_timeout: Duration::from_secs(10),
         files_url: None,
         accelerate: false,
@@ -184,8 +186,7 @@ async fn publish_command(
     tokio::fs::write(staged.path(), bytes).await?;
     let digest: [u8; 32] = Sha256::digest(bytes).into();
     let payload = StagedContent {
-        path: staged.path(),
-        offset: 0,
+        bytes: StagedBytes::File(staged.path()),
         size: bytes.len() as u64,
         sha256: digest,
     };
@@ -245,6 +246,14 @@ impl ObjectStore for PartStore {
         self.sent.lock().await.push(request.part_number);
         let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_at_once.fetch_max(running, Ordering::SeqCst);
+        // The first part stays until another one arrives, however long this machine needs to
+        // read and hash it. Parts sent one after the other never meet: after a minute it goes on.
+        for _ in 0..3_000 {
+            if self.most_at_once.load(Ordering::SeqCst) > 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         tokio::time::sleep(Duration::from_millis(50)).await;
         self.running.fetch_sub(1, Ordering::SeqCst);
         if self.failing_part.compare_exchange(
@@ -314,23 +323,6 @@ impl ObjectStore for PartStore {
         Err(ObjectStoreError::Unavailable)
     }
 
-    async fn get_to_file(
-        &self,
-        _target: &StorageTarget,
-        _key: &ObjectKey,
-        _provider_version_id: Option<&str>,
-        _path: &Path,
-    ) -> Result<ObjectMetadata, ObjectStoreError> {
-        Err(ObjectStoreError::Unavailable)
-    }
-
-    async fn get_range_to_file(
-        &self,
-        _request: DownloadRangeRequest<'_>,
-    ) -> Result<(), ObjectStoreError> {
-        Err(ObjectStoreError::Unavailable)
-    }
-
     async fn head(
         &self,
         _target: &StorageTarget,
@@ -382,7 +374,6 @@ async fn a_large_upload_sends_parts_together_and_its_retries_resume_then_replay(
     let service = ContentService::new(
         Arc::new(PostgresContentRepository::new(metadata, storage_settings())),
         Arc::clone(&store),
-        std::env::temp_dir(),
     );
     let size = SINGLE_UPLOAD_MAX_BYTES + 1;
     let staged = tempfile::NamedTempFile::new()?;
@@ -396,8 +387,7 @@ async fn a_large_upload_sends_parts_together_and_its_retries_resume_then_replay(
         self_destruct: None,
     };
     let payload = StagedContent {
-        path: staged.path(),
-        offset: 0,
+        bytes: StagedBytes::File(staged.path()),
         size,
         sha256: [9; 32],
     };

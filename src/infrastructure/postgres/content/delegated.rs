@@ -21,11 +21,15 @@ use crate::{
             StoredObject,
         },
     },
+    config::S3Settings,
     domain::{
         account::storage_key, ids::EntryId, multipart::MAX_UPLOAD_BYTES, permission::Capability,
     },
     error::AppError,
-    infrastructure::postgres::{TenantContext, quota},
+    infrastructure::{
+        postgres::{TenantContext, quota},
+        s3::{is_former_location, present_location},
+    },
 };
 
 use super::{
@@ -102,16 +106,34 @@ impl UploadRow {
         })
     }
 
-    fn target(&self) -> Result<StorageTarget, AppError> {
-        Ok(StorageTarget {
-            bucket: self.bucket_name.clone(),
-            region: self.storage_region.clone(),
-            prefix: self.storage_prefix.clone(),
-            role_arn: self.storage_role_arn.clone(),
-            external_id: self.storage_external_id.clone(),
-            encryption: parse_encryption(&self.storage_encryption_mode)?,
-            kms_key_arn: self.storage_kms_key_arn.clone(),
-        })
+    /// Where its object is now, and the object's version there when it is known.
+    fn location(&self, platform: &S3Settings) -> Result<(StorageTarget, Option<String>), AppError> {
+        Ok(present_location(
+            platform,
+            self.storage_config_id,
+            StorageTarget {
+                bucket: self.bucket_name.clone(),
+                region: self.storage_region.clone(),
+                prefix: self.storage_prefix.clone(),
+                role_arn: self.storage_role_arn.clone(),
+                external_id: self.storage_external_id.clone(),
+                encryption: parse_encryption(&self.storage_encryption_mode)?,
+                kms_key_arn: self.storage_kms_key_arn.clone(),
+            },
+            self.object_version_id.clone(),
+        ))
+    }
+
+    /// Whether bytes of it were on their way to the former bucket, where nothing
+    /// can finish them any more.
+    fn is_out_of_reach(&self, platform: &S3Settings) -> bool {
+        self.status == "receiving"
+            && is_former_location(
+                platform,
+                self.storage_config_id,
+                self.storage_role_arn.as_deref(),
+                &self.bucket_name,
+            )
     }
 
     fn key(&self) -> Result<ObjectKey, AppError> {
@@ -125,7 +147,7 @@ impl UploadRow {
             .map_err(|_| internal_integrity())
     }
 
-    fn stored(&self) -> Result<StoredObject, AppError> {
+    fn stored(&self, platform: &S3Settings) -> Result<StoredObject, AppError> {
         let kind = match self.object_checksum_type.as_deref() {
             Some("full_object") => ObjectChecksumType::FullObject,
             Some("composite") => ObjectChecksumType::Composite,
@@ -142,7 +164,7 @@ impl UploadRow {
         Ok(StoredObject {
             key: self.key()?,
             etag: self.object_etag.clone(),
-            provider_version_id: self.object_version_id.clone(),
+            provider_version_id: self.location(platform)?.1,
             size: to_u64(self.size_bytes)?,
             checksum: Some(checksum),
         })
@@ -295,6 +317,13 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         {
             return Err(AppError::NotFound);
         }
+        if row.is_out_of_reach(&self.platform) {
+            return Err(AppError::Explained {
+                status: http::StatusCode::CONFLICT,
+                code: "delegated_upload_expired".into(),
+                message: "This upload has expired. Reserve it again as a new operation.".into(),
+            });
+        }
         self.expire(&mut transaction, &mut row).await?;
         if row.status != "reserved" {
             return Err(conflict("delegated_upload_not_reserved"));
@@ -315,7 +344,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
             upload_id,
             lease_token,
             lease_expires_at: deadline,
-            target: row.target()?,
+            target: row.location(&self.platform)?.0,
             key: row.key()?,
             content_type: row.content_type.clone(),
             size: to_u64(row.size_bytes)?,
@@ -345,6 +374,13 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         {
             return Err(AppError::NotFound);
         }
+        if row.is_out_of_reach(&self.platform) {
+            return Err(AppError::Explained {
+                status: http::StatusCode::CONFLICT,
+                code: "delegated_upload_expired".into(),
+                message: "This upload has expired. Reserve it again as a new operation.".into(),
+            });
+        }
         self.expire(&mut transaction, &mut row).await?;
         // Nothing below may refuse after the row changed: the plain route must stay open.
         direct_plan(to_u64(row.size_bytes)?, &row.sha256()?, part_sha256)?;
@@ -370,7 +406,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
             upload_id,
             lease_token,
             lease_expires_at,
-            target: row.target()?,
+            target: row.location(&self.platform)?.0,
             key: row.key()?,
             content_type: row.content_type.clone(),
             size: to_u64(row.size_bytes)?,
@@ -389,7 +425,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
     ) -> Result<(), AppError> {
         let mut transaction = self.scope_begin(&transfer.scope).await?;
         let row = self.require_writer(&mut transaction, transfer).await?;
-        validate_transfer(&row, transfer)?;
+        validate_transfer(&self.platform, &row, transfer)?;
         sqlx::query("UPDATE briefcase.delegated_uploads SET provider_write_started=true,capability_hash=NULL,provider_deadline_at=clock_timestamp()+($2::bigint * interval '1 millisecond') WHERE org_id=briefcase.current_org_id() AND upload_id=$1")
             .bind(transfer.upload_id).bind(self.provider_timeout_millis()?).execute(&mut *transaction).await.map_err(database_error)?;
         transaction
@@ -404,7 +440,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
     ) -> Result<(), AppError> {
         let mut transaction = self.scope_begin(&transfer.scope).await?;
         let row = self.require_writer(&mut transaction, transfer).await?;
-        validate_transfer(&row, transfer)?;
+        validate_transfer(&self.platform, &row, transfer)?;
         sqlx::query("UPDATE briefcase.delegated_uploads SET provider_write_started=true,provider_completion_started=true,capability_hash=CASE WHEN provider_upload_id IS NOT NULL THEN capability_hash END,provider_deadline_at=clock_timestamp()+($2::bigint * interval '1 millisecond') WHERE org_id=briefcase.current_org_id() AND upload_id=$1")
             .bind(transfer.upload_id).bind(self.provider_timeout_millis()?).execute(&mut *transaction).await.map_err(database_error)?;
         transaction
@@ -424,7 +460,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         }
         let mut transaction = self.scope_begin(&transfer.scope).await?;
         let row = self.require_writer(&mut transaction, transfer).await?;
-        validate_transfer(&row, transfer)?;
+        validate_transfer(&self.platform, &row, transfer)?;
         if !row.provider_write_started
             || row
                 .provider_upload_id
@@ -448,7 +484,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
     ) -> Result<DelegatedUploadStatus, AppError> {
         let mut transaction = self.scope_begin(&transfer.scope).await?;
         let mut row = self.require_writer(&mut transaction, transfer).await?;
-        validate_transfer(&row, transfer)?;
+        validate_transfer(&self.platform, &row, transfer)?;
         validate_object(&row, stored)?;
         if !row.provider_write_started || !row.provider_completion_started {
             return Err(conflict("delegated_upload_provider_not_started"));
@@ -482,7 +518,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         if row.status != "receiving" || row.lease_token != Some(transfer.lease_token) {
             return Ok(());
         }
-        validate_transfer(&row, transfer)?;
+        validate_transfer(&self.platform, &row, transfer)?;
         if let Some(stored) = stored {
             validate_stored(stored, &row.key()?, to_u64(row.size_bytes)?)?;
         }
@@ -544,8 +580,8 @@ impl DelegatedUploadRepository for PostgresContentRepository {
             authorize_destination(&mut request.transaction, context, &row).await?;
             PrepareDelegatedUploadCommit::Staged(Box::new(DelegatedUploadCommit {
                 status: row.status()?,
-                target: row.target()?,
-                stored: row.stored()?,
+                target: row.location(&self.platform)?.0,
+                stored: row.stored(&self.platform)?,
             }))
         } else {
             return Err(conflict("delegated_upload_not_staged"));
@@ -583,11 +619,11 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         if row.status != "staged" {
             return Err(conflict("delegated_upload_not_staged"));
         }
-        if row.stored()? != *stored {
+        if row.stored(&self.platform)? != *stored {
             return Err(conflict("delegated_upload_object_changed"));
         }
         let parent = authorize_destination(&mut request.transaction, context, &row).await?;
-        let target = row.target()?;
+        let target = row.location(&self.platform)?.0;
         let storage =
             identify_storage_target(&mut request.transaction, context, &target, &self.platform)
                 .await?;
@@ -726,7 +762,7 @@ impl PostgresContentRepository {
         row: &mut UploadRow,
     ) -> Result<(), AppError> {
         let now = database_now(transaction).await?;
-        if row.expires_at > now
+        if (row.expires_at > now && !row.is_out_of_reach(&self.platform))
             || !matches!(row.status.as_str(), "reserved" | "receiving" | "staged")
         {
             return Ok(());
@@ -821,9 +857,13 @@ fn validate_scope(row: &UploadRow, _scope: &DelegatedUploadScope) -> Result<(), 
     Ok(())
 }
 
-fn validate_transfer(row: &UploadRow, transfer: &DelegatedUploadTransfer) -> Result<(), AppError> {
+fn validate_transfer(
+    platform: &S3Settings,
+    row: &UploadRow,
+    transfer: &DelegatedUploadTransfer,
+) -> Result<(), AppError> {
     if row.operation_id != transfer.operation_id
-        || row.target()? != transfer.target
+        || row.location(platform)?.0 != transfer.target
         || row.key()? != transfer.key
         || row.content_type != transfer.content_type
         || to_u64(row.size_bytes)? != transfer.size

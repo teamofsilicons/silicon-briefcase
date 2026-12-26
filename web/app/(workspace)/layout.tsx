@@ -14,7 +14,7 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   const session = await requireSession();
   return (
     <Providers session={{ signedIn: true, account: session.account, expiresAt: session.expiresAt }} direct={serverEnv().transferOrigins.length > 0}>
-      <AppShell account={session.account} accountsUrl={accountsOrigin()}>
+      <AppShell account={session.account} accountsUrl={await accountsOrigin()}>
         {children}
       </AppShell>
     </Providers>

@@ -13,7 +13,7 @@ import { forwardRequestHeaders, relayResponseHeaders, upstreamPath } from "../li
 import { sealSession, type StoredSession } from "../lib/server/session";
 import { forgetRefreshes } from "../lib/server/tokens";
 import { proxy } from "../proxy";
-import { json, mockFetch, tokenBody, applyTestEnv } from "./env";
+import { DISCOVERY, applyTestEnv, json, mockFetch, tokenBody } from "./env";
 
 const ACCOUNT = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
 const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, at: "eyJ.live.sig", rt: "sar_live", ae: Date.now() + 20 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
@@ -38,6 +38,8 @@ test("forwarded: what describes the request; never cookies, the browser's Author
     // The site records no telemetry: the service's opt-out header always goes as "off".
     ...(appConfig.api?.telemetryOptOut ? { [appConfig.api.telemetryOptOut]: "off" } : {}),
   });
+  const country = forwardRequestHeaders(new Headers({ "x-vercel-ip-country": "US", "cloudfront-viewer-country": "FR" }), "t", {}, []);
+  assert.equal(country.get("cloudfront-viewer-country"), "US", "the host's own word on where the browser is");
   const extra = forwardRequestHeaders(incoming, "t", {}, ["X-Custom", "cookie", "authorization"]);
   assert.equal(extra.get("x-custom"), "no", "appConfig.api.forwardHeaders adds names");
   assert.equal(extra.get("cookie"), null, "never cookies, even if listed");
@@ -80,7 +82,7 @@ test("a GET reaches the service with the bearer token, the query as sent, and th
   assert.equal(response.headers.get("etag"), '"a"');
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal(mock.calls.length, 1);
-  assert.equal(mock.calls[0]!.url, "http://127.0.0.1:4261/v1/items?q=a%20b&status=done");
+  assert.equal(mock.calls[0]!.url, "http://127.0.0.1:4261/api/v1/items?q=a%20b&status=done");
   const headers = new Headers(mock.calls[0]!.init.headers);
   assert.equal(headers.get("authorization"), "Bearer eyJ.live.sig");
   assert.equal(headers.get("cookie"), null);
@@ -106,8 +108,8 @@ test("both relays hand the browser a redirect to storage, a 304 and the service'
     assert.deepEqual([unchanged.status, unchanged.headers.get("etag"), unchanged.headers.get("cache-control"), await unchanged.text()], [304, '"v1"', "private, no-cache", ""]);
   }
   assert.deepEqual(mock.calls.map(call => call.url), [
-    ...Array(2).fill("http://127.0.0.1:4261/v1/entries/e1/content?direct=true"),
-    ...Array(2).fill("http://127.0.0.1:4261/v1/public/c:ada/film.mp4?view=inline&direct=true"),
+    ...Array(2).fill("http://127.0.0.1:4261/api/v1/entries/e1/content?direct=true"),
+    ...Array(2).fill("http://127.0.0.1:4261/api/v1/public/c:ada/film.mp4?view=inline&direct=true"),
   ], "nothing here follows the redirect");
   for (const { init } of mock.calls) {
     const sent = new Headers(init.headers);
@@ -115,20 +117,22 @@ test("both relays hand the browser a redirect to storage, a 304 and the service'
   }
 });
 
-test("the page may reach TRANSFER_ORIGINS for images, media and uploads, and nothing more without it", async () => {
+test("the page may reach the service with files, TRANSFER_ORIGINS for images, media and uploads, and nothing more", async () => {
+  restore = mockFetch(() => json(200, DISCOVERY)).restore;
   const policy = async () => {
     const response = await proxy(new NextRequest("http://127.0.0.1:4260/sign-in"));
     // Without script-src, whose nonce is new each time.
     return Object.fromEntries(response.headers.get("content-security-policy")!.split("; ").filter(line => !line.startsWith("script-src")).map(line => [line.split(" ")[0], line.split(" ").slice(1).join(" ")]));
   };
   const before = await policy();
-  assert.equal(before["connect-src"], "'self'");
+  assert.equal(before["connect-src"], "'self' http://127.0.0.1:4261");
+  assert.equal(before["img-src"], "'self' data: blob: http://localhost:9590 https://iris.teamofsilicons.com");
   assert.equal(before["media-src"], "'self' blob:");
   applyTestEnv({ TRANSFER_ORIGINS: "https://d1.cloudfront.net,https://bucket.test" });
   assert.deepEqual(await policy(), {
     ...before,
     "img-src": `${before["img-src"]} https://d1.cloudfront.net https://bucket.test`,
-    "connect-src": "'self' https://d1.cloudfront.net https://bucket.test",
+    "connect-src": "'self' http://127.0.0.1:4261 https://d1.cloudfront.net https://bucket.test",
     "media-src": "'self' blob: https://d1.cloudfront.net https://bucket.test",
   });
 });
@@ -157,7 +161,7 @@ test("an access token in its last 30 seconds is refreshed first, and the new ses
   restore = mock.restore;
   const response = await GET(new NextRequest("http://127.0.0.1:4260/api/v1/me", { headers: { cookie: cookieFor(session({ ae: Date.now() + 10_000, rt: "sar_due" })) } }));
   assert.equal(response.status, 200);
-  assert.deepEqual(mock.calls.map(call => call.url), ["http://127.0.0.1:9589/v1/oauth/token", "http://127.0.0.1:4261/v1/me"]);
+  assert.deepEqual(mock.calls.map(call => call.url), ["http://127.0.0.1:9589/v1/oauth/token", "http://127.0.0.1:4261/api/v1/me"]);
   assert.equal(new Headers(mock.calls[1]!.init.headers).get("authorization"), "Bearer eyJ.access-2.sig");
   assert.match(response.headers.get("set-cookie") ?? "", /^briefcase_session=v1\./);
 });

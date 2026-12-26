@@ -13,13 +13,11 @@ use secrecy::{ExposeSecret as _, SecretString};
 use url::Url;
 
 use super::{
-    RuntimeEnvironment, SettingsError, duration_millis, duration_secs, invalid, optional, parse_or,
-    required_secret,
+    RuntimeEnvironment, SettingsError, duration_millis, duration_secs, endpoints, invalid,
+    optional, parse_or, required_secret,
 };
 use crate::domain::{actor::is_canonical_iam_application_id, delegation::DELEGATED_SCOPES};
 
-/// Production Silicon Accounts origin.
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
 /// Briefcase's app id at Silicon Accounts and Silicon Apps.
 pub const DEFAULT_APP_ID: &str = "briefcase";
 /// Allowed clock difference for a webhook delivery's timestamp.
@@ -31,15 +29,9 @@ const WEBHOOK_SECRET_PREFIX: &str = "whsec_";
 /// Silicon Accounts endpoints, Briefcase's app credentials and delegation policy.
 #[derive(Clone, Debug)]
 pub struct AccountsSettings {
-    /// Public Silicon Accounts origin (`ACCOUNTS_URL`). Access tokens carry it
-    /// as their issuer.
-    pub public_url: Url,
-    /// Exact `iss` value accepted on access tokens: the public origin without
-    /// a trailing slash.
-    pub issuer: String,
-    /// Origin Briefcase calls server to server (`ACCOUNTS_API_URL`, defaulting
-    /// to the public origin).
-    pub api_url: Url,
+    /// Origin of the Silicon Accounts Briefcase calls and trusts
+    /// (`SILICON_ACCOUNTS_BACKEND_URL`).
+    pub backend_url: Url,
     /// Briefcase's app id: the `aud` of every access token it accepts.
     pub app_id: String,
     /// Briefcase's app secret, used only for server-to-server calls.
@@ -186,13 +178,10 @@ impl ProofIssuers {
 }
 
 pub(super) fn accounts_settings() -> Result<AccountsSettings, SettingsError> {
-    let raw_public = optional("ACCOUNTS_URL").unwrap_or_else(|| DEFAULT_ACCOUNTS_URL.to_owned());
-    let public_url = accounts_origin("ACCOUNTS_URL", &raw_public)?;
-    let issuer = raw_public.trim().trim_end_matches('/').to_owned();
-    let api_url = match optional("ACCOUNTS_API_URL") {
-        Some(raw) => accounts_origin("ACCOUNTS_API_URL", &raw)?,
-        None => public_url.clone(),
-    };
+    let backend_url = endpoints::address(
+        endpoints::ACCOUNTS_BACKEND_URL_VARIABLE,
+        endpoints::ACCOUNTS_BACKEND_URL,
+    )?;
     let app_id = optional("BRIEFCASE_APP_ID").unwrap_or_else(|| DEFAULT_APP_ID.to_owned());
     if !is_canonical_iam_application_id(&app_id) {
         return Err(invalid(
@@ -233,9 +222,7 @@ pub(super) fn accounts_settings() -> Result<AccountsSettings, SettingsError> {
         None => proof_issuers,
     };
     Ok(AccountsSettings {
-        public_url,
-        issuer,
-        api_url,
+        backend_url,
         app_id,
         app_secret,
         request_timeout,
@@ -280,13 +267,11 @@ pub(super) fn validate_accounts_environment(
     if environment != RuntimeEnvironment::Production {
         return Ok(());
     }
-    for (name, url) in [
-        ("ACCOUNTS_URL", &accounts.public_url),
-        ("ACCOUNTS_API_URL", &accounts.api_url),
-    ] {
-        if url.scheme() != "https" {
-            return Err(invalid(name, "must use https in production"));
-        }
+    if accounts.backend_url.scheme() != "https" {
+        return Err(invalid(
+            endpoints::ACCOUNTS_BACKEND_URL_VARIABLE,
+            "must use https in production",
+        ));
     }
     Ok(())
 }
@@ -303,36 +288,6 @@ pub fn is_loopback_host(url: &Url) -> bool {
         Some(url::Host::Ipv6(address)) => IpAddr::V6(address).is_loopback(),
         None => false,
     }
-}
-
-fn accounts_origin(name: &'static str, raw: &str) -> Result<Url, SettingsError> {
-    let url = Url::parse(raw.trim()).map_err(|_| {
-        invalid(
-            name,
-            "must be an absolute URL such as https://accounts.teamofsilicons.com",
-        )
-    })?;
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(invalid(name, "must not contain embedded credentials"));
-    }
-    if url.query().is_some() || url.fragment().is_some() {
-        return Err(invalid(name, "must not contain a query or fragment"));
-    }
-    match url.scheme() {
-        "https" => {}
-        "http" if is_loopback_host(&url) => {}
-        "http" => {
-            return Err(invalid(
-                name,
-                "uses plain http for a host that is not this machine; use https, or http only for localhost, 127.0.0.1 or ::1",
-            ));
-        }
-        _ => return Err(invalid(name, "must use https (or http for this machine)")),
-    }
-    if url.host_str().is_none() {
-        return Err(invalid(name, "must include a host"));
-    }
-    Ok(url)
 }
 
 fn validate_prefixed_secret(
@@ -364,7 +319,7 @@ mod tests {
     use secrecy::SecretString;
     use url::Url;
 
-    use super::{ProofIssuers, accounts_origin, is_loopback_host, validate_prefixed_secret};
+    use super::{ProofIssuers, is_loopback_host, validate_prefixed_secret};
 
     #[test]
     fn proof_issuers_are_scope_scoped_and_deny_by_default() -> Result<(), String> {
@@ -435,22 +390,8 @@ mod tests {
             "http://accounts.localhost",
         ] {
             assert!(is_loopback_host(&Url::parse(loopback)?), "{loopback}");
-            assert!(
-                accounts_origin("ACCOUNTS_URL", loopback).is_ok(),
-                "{loopback}"
-            );
         }
-        let remote = accounts_origin("ACCOUNTS_URL", "http://accounts.teamofsilicons.com");
-        assert_eq!(
-            remote.err().map(|error| error.to_string()).as_deref(),
-            Some(
-                "invalid environment variable ACCOUNTS_URL: uses plain http for a host that is not this machine; use https, or http only for localhost, 127.0.0.1 or ::1"
-            )
-        );
-        assert!(accounts_origin("ACCOUNTS_URL", "https://accounts.teamofsilicons.com").is_ok());
-        assert!(accounts_origin("ACCOUNTS_URL", "https://user:pw@accounts.example").is_err());
-        assert!(accounts_origin("ACCOUNTS_URL", "https://accounts.example/?x=1").is_err());
-        assert!(accounts_origin("ACCOUNTS_URL", "ftp://accounts.example").is_err());
+        assert!(!is_loopback_host(&Url::parse("http://accounts.example")?));
         Ok(())
     }
 

@@ -8,7 +8,7 @@ use briefcase_client::{Client, Config, EnvironmentKey, ListEntries};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let base = std::env::var("BRIEFCASE_URL")?;
+    let base = briefcase_client::endpoints::api_url(&std::env::var("SILICON_BRIEFCASE_BACKEND_URL")?);
     let org = std::env::var("BRIEFCASE_ORG")?;
     let root = EnvironmentKey::new(std::env::var("BRIEFCASE_APP_SECRET")?)?;
     let bearer = std::env::var("BRIEFCASE_TEST_BEARER")?;

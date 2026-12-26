@@ -53,7 +53,7 @@ test("cookies are httpOnly, SameSite=Lax, named after the app, and __Host- over 
   clearSession(cleared);
   assert.match(cleared.headers.get("set-cookie") ?? "", /briefcase_session=;.*Max-Age=0/i);
 
-  applyTestEnv({ PUBLIC_URL: "https://briefcase.example" });
+  applyTestEnv({ SILICON_BRIEFCASE_URL: "https://briefcase.example" });
   try {
     assert.equal(sessionCookieName(), "__Host-briefcase_session");
     const secure = NextResponse.next();
@@ -75,6 +75,20 @@ test("up to three sign-ins wait at once, each for ten minutes", () => {
   writePending(old, [{ s: "stale", v: "v", r: "/", t: now - 11 * 60_000 }]);
   const stale = /briefcase_signin=([^;]+)/.exec(old.headers.get("set-cookie") ?? "")![1]!;
   assert.deepEqual(readPending(new NextRequest("http://127.0.0.1:4260/auth/callback", { headers: { cookie: `briefcase_signin=${stale}` } })), []);
+});
+
+test("a sign-in goes only to the Silicon Accounts that issued it", () => {
+  const sealed = sealSession(session());
+  assert.equal(sessionFromCookie(sealed)?.rt, "sar_1");
+  applyTestEnv({ SILICON_ACCOUNTS_BACKEND_URL: "https://backend.accounts.example" });
+  try {
+    assert.equal(sessionFromCookie(sealed), null, "another address: sign in again");
+    assert.equal(sessionFromCookie(seal(session(), "session", SECRET)), null, "one from before the address was kept is Team of Silicons'");
+    applyTestEnv({ SILICON_ACCOUNTS_BACKEND_URL: undefined });
+    assert.equal(sessionFromCookie(seal(session(), "session", SECRET))?.rt, "sar_1", "and still good there");
+  } finally {
+    applyTestEnv();
+  }
 });
 
 test("state-changing requests must come from this site", () => {

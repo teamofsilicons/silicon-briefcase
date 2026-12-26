@@ -25,6 +25,7 @@ struct Job {
     org_id: String,
     upload_id: Uuid,
     size_bytes: i64,
+    storage_config_id: Option<Uuid>,
     bucket_name: String,
     storage_region: String,
     storage_prefix: String,
@@ -124,7 +125,7 @@ async fn claim(pool: &PgPool, token: Uuid, lease_millis: i64) -> Result<Option<J
                 cleanup_lease_expires_at = clock_timestamp() + $2 * interval '1 millisecond', \
                 cleanup_attempts = LEAST(cleanup_attempts::bigint + 1, 2147483647)::integer \
            FROM candidate WHERE upload.org_id = candidate.org_id AND upload.upload_id = candidate.upload_id \
-         RETURNING upload.org_id, upload.upload_id, upload.size_bytes, upload.bucket_name, \
+         RETURNING upload.org_id, upload.upload_id, upload.size_bytes, upload.storage_config_id, upload.bucket_name, \
             upload.storage_region, upload.storage_prefix, upload.storage_role_arn, \
             upload.storage_external_id, upload.storage_encryption_mode, upload.storage_kms_key_arn, \
             upload.object_key, upload.object_version_id, upload.object_etag, upload.object_checksum_value, \
@@ -137,15 +138,21 @@ type CleanupResult = Result<(), &'static str>;
 /// CAS checks precede external calls; `cleanup_pending` never transitions back to
 /// publishable state. A stale worker may at most repeat an exact idempotent
 /// cleanup, and cannot discard another worker's descriptor or finish a commit.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one order of checks and deletions, read top to bottom"
+)]
 async fn clean<O: ObjectStore + ?Sized>(
     pool: &PgPool,
     objects: &O,
     job: &Job,
     token: Uuid,
 ) -> Result<CleanupResult, sqlx::Error> {
-    let Ok((target, key)) = target(job) else {
+    let Ok((target, key, version)) = target(objects, job) else {
         return Ok(Err("invalid_provider_descriptor"));
     };
+    // Its upload was to the former bucket, so nothing of it can still arrive in this one.
+    let moved = target.bucket != job.bucket_name;
     if !owns_claim(pool, job, token).await? {
         return Ok(Err("cleanup_lease_lost"));
     }
@@ -199,21 +206,18 @@ async fn clean<O: ObjectStore + ?Sized>(
     let evidence_known = job.object_version_id.is_some()
         || job.object_etag.is_some()
         || job.object_checksum_value.is_some();
-    match objects
-        .head(&target, &key, job.object_version_id.as_deref())
-        .await
-    {
+    match objects.head(&target, &key, version.as_deref()).await {
         Ok(metadata) => {
             // Persist the provider's exact version BEFORE deletion. A lost DB
             // response retains the ledger and a future worker can repeat it.
-            if !record_version(pool, job, token, &metadata).await? {
+            if !moved && !record_version(pool, job, token, &metadata).await? {
                 return Ok(Err("cleanup_lease_lost"));
             }
             let version = metadata
                 .provider_version_id
                 .as_deref()
-                .or(job.object_version_id.as_deref());
-            if objects.delete(&target, &key, version).await.is_err() {
+                .or(version.as_deref());
+            if objects.erase(&target, &key, version).await.is_err() {
                 return Ok(Err("object_delete_unavailable"));
             }
             match objects.head(&target, &key, version).await {
@@ -223,7 +227,13 @@ async fn clean<O: ObjectStore + ?Sized>(
             }
         }
         Err(ObjectStoreError::NotFound)
-            if evidence_known || (!job.provider_completion_started && multipart_known) => {}
+            if moved || evidence_known || (!job.provider_completion_started && multipart_known) =>
+        {
+            // Hidden older versions, in storage of our own, would outlive the row that names them.
+            if target.role_arn.is_none() && objects.erase(&target, &key, None).await.is_err() {
+                return Ok(Err("object_delete_unavailable"));
+            }
+        }
         // A provider PUT/completion with a lost acknowledgement may still
         // produce an object. Absence alone cannot prove that attempt failed.
         // Keep the descriptor AND staging allocation for later reconciliation.
@@ -278,14 +288,18 @@ async fn record_version(
     Ok(updated == 1)
 }
 
-fn target(job: &Job) -> Result<(StorageTarget, ObjectKey), ()> {
+fn target<O>(objects: &O, job: &Job) -> Result<(StorageTarget, ObjectKey, Option<String>), ()>
+where
+    O: ObjectStore + ?Sized,
+{
     let encryption = match job.storage_encryption_mode.as_str() {
         "sse_s3" => EncryptionMode::SseS3,
         "sse_kms" => EncryptionMode::SseKms,
         _ => return Err(()),
     };
     let key = ObjectKey::new(job.object_key.clone()).map_err(|_| ())?;
-    Ok((
+    let (target, version) = objects.present_location(
+        job.storage_config_id,
         StorageTarget {
             bucket: job.bucket_name.clone(),
             region: job.storage_region.clone(),
@@ -295,6 +309,7 @@ fn target(job: &Job) -> Result<(StorageTarget, ObjectKey), ()> {
             encryption,
             kms_key_arn: job.storage_kms_key_arn.clone(),
         },
-        key,
-    ))
+        job.object_version_id.clone(),
+    );
+    Ok((target, key, version))
 }

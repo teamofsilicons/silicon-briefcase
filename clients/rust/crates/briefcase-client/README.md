@@ -13,7 +13,7 @@ briefcase-client = { version = "5.5.0", features = ["accounts"] }
 use briefcase_client::{Client, Config, Destination, ListEntries, Upload};
 # async fn example() -> briefcase_client::Result<()> {
 let client = Client::connect(
-    Config::new("https://api.briefcase.teamofsilicons.com/api/v1/")?
+    Config::new(briefcase_client::DEFAULT_API_URL)?
         .with_token(std::env::var("BRIEFCASE_TOKEN").unwrap_or_default()),
 ).await?;
 let entries = client.list_entries(&ListEntries::default()).await?;
@@ -30,14 +30,14 @@ println!("{}", file.id);
 
 | Path | What |
 | --- | --- |
-| `src/client.rs`, `src/config.rs` | The client, its address and its time limits |
+| `src/client.rs`, `src/config.rs`, `src/endpoints.rs` | The client, its time limits and the hosted addresses |
 | `src/api/` | One method for each operation, by subject: `entries.rs`, `content.rs`, `sharing.rs`, `delegated.rs` and so on |
 | `src/api/direct.rs` | Large files, straight to and from storage |
 | `src/contract.rs` | The operations this version needs, checked against the server |
 | `src/accounts.rs` | Signing in at Silicon Accounts (feature `accounts`) |
 | `src/models.rs`, `src/requests.rs`, `src/error.rs` | What goes in and out, and errors |
 
-It reads no settings and saves nothing. The hosted address is `DEFAULT_API_URL`. Test it from `clients/rust` with `cargo test -p briefcase-client --all-features`.
+It reads no settings and saves nothing. `src/endpoints.rs` has the hosted addresses. Test it from `clients/rust` with `cargo test -p briefcase-client --all-features`.
 
 ## Sign-in
 

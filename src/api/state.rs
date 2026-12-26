@@ -1,6 +1,6 @@
 //! Cloneable dependencies shared by HTTP handlers.
 
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 use crate::{
     application::{
@@ -10,11 +10,12 @@ use crate::{
         service::MetadataService,
     },
     config::WebhookSettings,
-    infrastructure::accounts::AccountDirectory,
+    infrastructure::{accounts::AccountDirectory, staging::UploadStaging},
+    shutdown::Stopping,
 };
 use sqlx::PgPool;
 
-use super::mapping::ResponseMapper;
+use super::{mapping::ResponseMapper, upload_ticket::UploadTickets};
 
 pub(crate) type ContentUseCases = ContentService<dyn ContentRepository, dyn ObjectStore>;
 pub(crate) type DelegatedUploadUseCases =
@@ -32,9 +33,11 @@ pub(crate) struct AppState {
     pub(crate) content_adapter: Arc<crate::infrastructure::postgres::PostgresContentRepository>,
     pub(crate) delegated_uploads: Arc<DelegatedUploadUseCases>,
     pub(crate) database: PgPool,
+    pub(crate) stopping: Stopping,
     pub(crate) contract_database: Option<PgPool>,
     pub(crate) mapper: ResponseMapper,
-    pub(crate) temporary_directory: PathBuf,
+    pub(crate) upload_tickets: UploadTickets,
+    pub(crate) staging: UploadStaging,
     pub(crate) webhook_settings: WebhookSettings,
     pub(crate) gemini: Option<Arc<crate::infrastructure::gemini::GeminiEmbeddingService>>,
 }

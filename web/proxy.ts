@@ -8,21 +8,23 @@
  * - Sends `/` to the workspace (appConfig.home) when signed in, and a workspace address to the hosted sign-in when not.
  * - A fresh CSP nonce per request and the security headers: script-src 'self' 'nonce-…' 'strict-dynamic' (Next adds the
  *   nonce to its own scripts, the root layout to the theme boot script), img-src for Silicon Accounts and Iris profile
- *   photos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only, except for large files:
- *   TRANSFER_ORIGINS, also in img-src and media-src), frame-ancestors 'none'.
+ *   photos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only, except to send large files
+ *   to the service with an upload ticket, or to storage: TRANSFER_ORIGINS, also in img-src and media-src),
+ *   frame-ancestors 'none'.
  *   X-Frame-Options DENY, nosniff, a strict referrer policy, HSTS in production over https.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { appConfig } from "./lib/app.config";
+import { IRIS_URL } from "./lib/endpoints";
+import { accountsPages } from "./lib/server/accounts-pages";
 import { EnvError, serverEnv, type ServerEnv } from "./lib/server/env";
 import { freshSession } from "./lib/server/fresh";
 import { clearSession, clientHeaders, readSession, sealSession, sessionCookieName, writeSession } from "./lib/server/session";
 
 const isDev = process.env.NODE_ENV === "development";
-const IRIS = "https://iris.teamofsilicons.com";
 
-function contentSecurityPolicy(nonce: string, env: ServerEnv): string {
-  const images = [...new Set([env.accountsUrl, IRIS, ...env.extraImgOrigins, ...env.transferOrigins])].join(" ");
+function contentSecurityPolicy(nonce: string, env: ServerEnv, accounts: string | undefined): string {
+  const images = [...new Set([...(accounts ? [accounts] : []), IRIS_URL, ...env.extraImgOrigins, ...env.transferOrigins])].join(" ");
   const transfers = env.transferOrigins.map(origin => ` ${origin}`).join("");
   return [
     "default-src 'self'",
@@ -30,7 +32,7 @@ function contentSecurityPolicy(nonce: string, env: ServerEnv): string {
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${images}`,
     "font-src 'self' data:",
-    `connect-src 'self'${transfers}`,
+    `connect-src 'self' ${env.backendUrl}${transfers}`,
     `media-src 'self' blob:${transfers}`,
     "object-src 'none'",
     "frame-ancestors 'none'",
@@ -69,7 +71,7 @@ export async function proxy(request: NextRequest) {
     response = NextResponse.redirect(new URL(`/auth/sign-in?return_to=${encodeURIComponent(here)}`, request.url), 307);
   } else {
     const nonce = btoa(crypto.randomUUID());
-    const csp = contentSecurityPolicy(nonce, env);
+    const csp = contentSecurityPolicy(nonce, env, (await accountsPages().catch(() => null))?.origin);
     // The render sees the refreshed (or cleared) session as if the browser had sent it.
     if (state.kind === "fresh" && state.rotated) request.cookies.set(sessionCookieName(), sealSession(state.session));
     if (state.kind === "signed_out" && state.clear) request.cookies.delete(sessionCookieName());

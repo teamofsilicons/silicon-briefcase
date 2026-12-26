@@ -12,6 +12,7 @@ use axum::{
 };
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -19,7 +20,7 @@ use crate::{
         content::{
             ConfigureStorageCommand, ContentDelivery, ContentIntent, ContentRepository as _,
             DirectUpload, DirectUploadCommand, DownloadTarget, InitiateMultipartCommand,
-            RestoreVersionCommand, StagedContent, UploadCommand,
+            RestoreVersionCommand, UploadCommand,
         },
         context::ExecutionContext,
         idempotency::{upload_fingerprint, with_self_destruct},
@@ -33,7 +34,10 @@ use crate::{
         storage::EncryptionMode,
     },
     error::AppError,
-    infrastructure::postgres::TenantContext,
+    infrastructure::{
+        postgres::TenantContext,
+        staging::{StagedUpload, UploadStaging},
+    },
 };
 
 use super::super::{
@@ -42,11 +46,13 @@ use super::super::{
     dto::{
         BucketConfigurationDto, BucketConfigurationStateDto, BucketConfigurationStatusDto,
         DirectUploadDto, EncryptionModeDto, EntryDto, FileVersionPageDto, PageQuery,
+        UploadTicketDto,
     },
     extract,
     mapping::metadata_error,
     state::AppState,
-    upload::{self, StagedUpload},
+    upload,
+    upload_ticket::LIFETIME,
     validation,
 };
 
@@ -258,13 +264,15 @@ pub(crate) async fn upload(
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<(StatusCode, Json<EntryDto>), AppError> {
+    let headers = state.upload_tickets.redeem(headers)?;
     // Verify the credential shape before admitting a single byte of body.
     auth::require_bearer_shape(&headers)?;
     let idempotency_key = extract::required_idempotency_key(&headers)?;
     let context = extract::authenticate(&state, &headers, Action::UploadFile, "uploads").await?;
     let parts = parse_upload(
         extract::multipart(multipart)?,
-        state.temporary_directory.clone(),
+        &state.staging,
+        upload::announced_length(&headers),
     )
     .await?;
     let context = match &parts.destination {
@@ -296,18 +304,33 @@ pub(crate) async fn upload(
         request_hash,
         self_destruct: parts.self_destruct,
     };
-    let staged = StagedContent {
-        path: parts.file.path(),
-        offset: 0,
-        size: parts.file.size(),
-        sha256: *parts.file.sha256(),
-    };
+    let staged = parts.file.content();
     let entry_id =
         extract::scoped(&context, state.content.upload(&context, &command, staged)).await?;
     let entry = extract::scoped(&context, state.metadata.get_entry(&context, entry_id))
         .await
         .map_err(metadata_error)?;
     Ok((StatusCode::CREATED, Json(state.entry_dto(entry).await?)))
+}
+
+/// Gives Briefcase's website a ticket its page can send one file with, straight
+/// to this service (see the `upload_ticket` module).
+pub(crate) async fn upload_ticket(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<UploadTicketDto>), AppError> {
+    let (_, token) =
+        extract::authenticate_with_token(&state, &headers, Action::UploadFile, "upload_ticket")
+            .await?;
+    let expires_at = OffsetDateTime::now_utc() + LIFETIME;
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadTicketDto {
+            ticket: state.upload_tickets.seal(&token, expires_at)?,
+            url: state.mapper.uploads_url(),
+            expires_at,
+        }),
+    ))
 }
 
 /// Moves an upload its sender stores straight in the bucket on by one step:
@@ -554,7 +577,8 @@ async fn destination_folder(
 
 async fn parse_upload(
     mut multipart: Multipart,
-    temporary_directory: std::path::PathBuf,
+    staging: &UploadStaging,
+    announced: Option<u64>,
 ) -> Result<UploadParts, AppError> {
     let mut destination = None;
     let mut drive = None;
@@ -615,13 +639,10 @@ async fn parse_upload(
                 }
                 let name =
                     EntryName::new(name).map_err(|_| AppError::validation("invalid_name"))?;
-                let staged = upload::stage_multipart_field(
-                    field,
-                    temporary_directory.clone(),
-                    MAX_UPLOAD_BYTES,
-                )
-                .await
-                .map_err(extract::map_staging_error)?;
+                let staged =
+                    upload::stage_multipart_field(field, staging, MAX_UPLOAD_BYTES, announced)
+                        .await
+                        .map_err(extract::map_staging_error)?;
                 file = Some((name, content_type, staged));
             }
             "self_destruct_minutes" => {
