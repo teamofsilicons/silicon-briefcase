@@ -1,6 +1,6 @@
 // The row rules of the database, with the user the API really has: one account does not see, change or list another's
 // rows, and the same question gives the owner its own. A superuser would see both, which is what makes this a test.
-import { check, end, file, folder, call, one, part, people, sql, start, upload, webhook, randomUUID } from './kit.mjs';
+import { PRESENT, call, check, end, file, folder, objects, one, part, people, randomUUID, s3, sql, start, until, upload, versions, webhook } from './kit.mjs';
 
 const user = 'briefcase_api';
 const as = (who) => `SELECT set_config('briefcase.org_id', '${people[who]}', true), set_config('briefcase.actor_type', 'carbon', true), set_config('briefcase.actor_id', '${people[who]}', true),
@@ -71,16 +71,19 @@ await part('the worker finishes for good, with its own user, as Postgres 18 does
   check('to the bin again', (await call('DELETE', `/entries/${entry.id}`, { as: 'ben' })).status === 204);
   await sql(`UPDATE briefcase.entries SET purge_after = clock_timestamp() - interval '1 second' WHERE entry_id = '${entry.id}'`);
   await start('worker1');
-  const { until } = await import('./kit.mjs');
   await until('the entry is gone', 60, async () => await one(`SELECT count(*) FROM briefcase.entries WHERE entry_id = '${entry.id}'`) === '0');
   check('no version is left', await one(`SELECT count(*) FROM briefcase.entry_versions WHERE entry_id = '${entry.id}'`) === '0');
   // An account that is deleted at Accounts loses everything, the one place where an owner's function changes files.
-  const used = Number(await one(`SELECT count(*) FROM briefcase.entries WHERE org_id = '${people.scout}'`));
-  await folder('scout', 'Mine'); await file('scout', 'mine.txt', Buffer.from('mine'));
+  await folder('scout', 'Mine');
+  const mine = await file('scout', 'mine.txt', Buffer.from('mine'));
+  const [{ name: held }] = await objects(mine.id);
+  const count = () => one(`SELECT count(*) FROM briefcase.entries WHERE org_id = '${people.scout}'`).then(Number);
+  const there = await count();
+  check('it has files', there >= 3 && (await s3('HEAD', PRESENT, held)).ok, there);
   const told = await webhook('account.deleted', { uuid: people.scout, membership_id: `briefcase:${people.scout}` }, { id: randomUUID() });
-  check('the message is taken', told.status < 300, told.status);
-  await until('its files are gone', 60, async () => await one(`SELECT count(*) FROM briefcase.entries WHERE org_id = '${people.scout}' AND deleted_at IS NULL AND parent_id IS NOT NULL`) === '0');
-  check('they were there', used >= 0);
+  check('the message is taken', told.status === 204, told.status);
+  await until('its files are gone', 90, async () => await count() === 0).catch(() => undefined);
+  check('they are gone', await count() === 0 && (await versions(PRESENT, held)).length === 0, [await count(), await versions(PRESENT, held)]);
 });
 
 function attemptCount(answer) { return typeof answer === 'string' ? (/permission denied/.test(answer) ? 'denied' : answer) : Number(answer[0].n); }
