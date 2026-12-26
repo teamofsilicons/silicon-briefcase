@@ -3,15 +3,15 @@
 # docker build .                 the pod: our programs and nothing else (deploy/pods/README.md)
 # docker build --target host .   the same programs for the production host of today (deploy/base-tier/README.md)
 
-# Debian 13 is the pod baseline. Keep the builder and runtime together because a program built on 13 does not start on 12.
-FROM rust:1-trixie AS host-builder
+# Debian 11: these programs also run on the production host itself, which has glibc 2.34. Built on 13 they need 2.39.
+FROM rust:1.98.0-bullseye AS host-builder
 ARG CARGO_BUILD_JOBS=2
 WORKDIR /workspace
 COPY rust-toolchain.toml .
 RUN rustup toolchain install --no-self-update
 COPY . .
 RUN --mount=type=cache,id=silicon-briefcase-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=silicon-briefcase-target-trixie,target=/workspace/target,sharing=locked \
+    --mount=type=cache,id=silicon-briefcase-target-bullseye,target=/workspace/target,sharing=locked \
     cargo build --locked --release --bins --jobs "$CARGO_BUILD_JOBS" \
     && install -D -m 0755 target/release/briefcase-api /opt/silicon-briefcase/briefcase-api \
     && install -D -m 0755 target/release/briefcase-worker /opt/silicon-briefcase/briefcase-worker \
@@ -41,6 +41,7 @@ STOPSIGNAL SIGTERM
 # choice and pass the name to the API as an argument instead.
 CMD ["briefcase-api"]
 
+# Debian 13 for the pod, in both stages: a program built on 13 does not start on 12.
 FROM rust:1-trixie AS pod-builder
 WORKDIR /src
 COPY rust-toolchain.toml .
