@@ -90,10 +90,12 @@ This is first-time provisioning only. The hosted secret already exists; use
 passwords and unrelated fields. Updating Secrets Manager does not itself reload
 running processes: deploy/restart in a planned sequence.
 
-Plain (non-secret) settings: `ACCOUNTS_URL=https://accounts.teamofsilicons.com`
-(the public Silicon Accounts origin, which is also the `iss` of every access
-token), `BRIEFCASE_APP_ID=briefcase`, and optionally `ACCOUNTS_API_URL` when
-Briefcase should reach Silicon Accounts at another origin than the public one.
+Plain (non-secret) settings: `BRIEFCASE_APP_ID=briefcase`, and the addresses, which
+all have a default (`src/config/endpoints.rs`): `SILICON_BRIEFCASE_BACKEND_URL`,
+`SILICON_BRIEFCASE_URL`, `SILICON_ACCOUNTS_BACKEND_URL`,
+`SILICON_CONTACTS_BACKEND_URL` and `SILICON_ORGANIZATIONS_BACKEND_URL`. For another
+Silicon Accounts its backend address is enough: the issuer (`iss`) of its access
+tokens is read from its `/.well-known/openid-configuration` when the API starts.
 Plain http is refused except for this machine (`localhost`, `127.0.0.1`, `::1`),
 and production requires https.
 

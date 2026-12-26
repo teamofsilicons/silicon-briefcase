@@ -135,8 +135,8 @@ deploy_stack() {
     "PublicHostName=$PUBLIC_HOST"
     "ListenerRulePriority=$LISTENER_RULE_PRIORITY"
   )
-  [ -n "${BRIEFCASE_PUBLIC_SITE_BASE_URL:-}" ] &&
-    parameters+=("PublicSiteBaseUrl=$BRIEFCASE_PUBLIC_SITE_BASE_URL")
+  [ -n "${SILICON_BRIEFCASE_URL:-}" ] &&
+    parameters+=("PublicSiteBaseUrl=$SILICON_BRIEFCASE_URL")
   [ -n "${BRIEFCASE_IAM_BASE_URL:-}" ] &&
     parameters+=("IamBaseUrl=$BRIEFCASE_IAM_BASE_URL")
 

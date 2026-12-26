@@ -129,7 +129,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Env { .. } => Err(CliError::retired(
             "`briefcase env`",
             "Testing environments no longer exist. Test against a local Briefcase and a local Silicon Accounts: \
-             `briefcase --url http://127.0.0.1:4101/api/v1/ --accounts-url http://localhost:9590 login --save-as local`.",
+             `briefcase --briefcase-backend-url http://127.0.0.1:4101 --accounts-backend-url http://localhost:9589 login --save-as local`.",
         )),
         Command::System { .. } => Err(CliError::retired(
             "`briefcase system`",
@@ -197,7 +197,7 @@ fn refuse_retired(cli: &Cli) -> Result<()> {
         return Err(CliError::retired(
             "`--test` / `--app-secret`",
             "Testing environments no longer exist. Test against a local Briefcase and a local Silicon Accounts \
-             with their own profile (`--url`, `--accounts-url`, `login --save-as local`).",
+             with their own profile (`--briefcase-backend-url`, `--accounts-backend-url`, `login --save-as local`).",
         ));
     }
     let testing = std::env::var("BRIEFCASE_TEST").is_ok_and(|value| !value.trim().is_empty());
@@ -210,7 +210,7 @@ fn refuse_retired(cli: &Cli) -> Result<()> {
             "testing_environments_retired",
             "BRIEFCASE_TEST is set, but testing environments no longer exist; refusing to run against a real deployment in its place.",
             Some(
-                "Unset BRIEFCASE_TEST. Test against a local Briefcase with its own profile (`--url`, `--accounts-url`)."
+                "Unset BRIEFCASE_TEST. Test against a local Briefcase with its own profile (`--briefcase-backend-url`, `--accounts-backend-url`)."
                     .to_owned(),
             ),
             2,
@@ -1666,7 +1666,15 @@ fn configure(global: &GlobalArgs, command: &ConfigCommand, output: Output) -> Re
                 println!("profile     {profile}");
                 println!("state       {}", state.path().display());
                 for (name, saved) in &configuration.profiles {
-                    println!("  {name:<10} {}", saved.url);
+                    let (api_url, accounts_url) = session::addresses(
+                        &GlobalArgs {
+                            briefcase_backend_url: None,
+                            accounts_backend_url: None,
+                            ..global.clone()
+                        },
+                        Some(saved),
+                    );
+                    println!("  {name:<10} {api_url} (sign-in: {accounts_url})");
                 }
             }
         }
@@ -1680,20 +1688,55 @@ fn configure(global: &GlobalArgs, command: &ConfigCommand, output: Output) -> Re
                 output.note(TELEMETRY_REMOVED);
             }
         }
-        ConfigCommand::Set { key, .. } | ConfigCommand::Unset { key } => {
+        ConfigCommand::Set { key, value } => {
+            let address = crate::cli::parse_backend(value).map_err(CliError::usage)?;
+            save_address(global, key, Some(&address), output)?;
+        }
+        ConfigCommand::Unset { key } => save_address(global, key, None, output)?,
+    }
+    Ok(())
+}
+
+/// Saves one of the profile's addresses, or goes back to the hosted one.
+fn save_address(
+    global: &GlobalArgs,
+    key: &str,
+    address: Option<&str>,
+    output: Output,
+) -> Result<()> {
+    let state = StateDirectory::locate()?;
+    let _lock = state.lock_credentials()?;
+    let mut configuration = state.configuration()?;
+    let name = global
+        .profile
+        .clone()
+        .unwrap_or_else(|| configuration.current_profile.clone());
+    let profile = configuration.profiles.entry(name.clone()).or_default();
+    let saved = match key.trim().to_ascii_lowercase().as_str() {
+        "accounts-backend-url" => &mut profile.accounts_backend_url,
+        "briefcase-backend-url" => &mut profile.briefcase_backend_url,
+        _ => {
             return Err(CliError::usage(format!(
-                "unknown setting `{key}`; Briefcase has no settings to change (Silicon Apps keeps briefcase up to date)"
+                "unknown setting `{key}`; use `accounts-backend-url` or `briefcase-backend-url`"
             )));
         }
+    };
+    *saved = address.map(str::to_owned);
+    state.save_configuration(&configuration)?;
+    if output.is_json() {
+        output.json(&serde_json::json!({"profile": name, "setting": key.trim(), "value": address}));
+    } else {
+        output.note(&format!(
+            "Profile {name} now uses {} for {}. Sign in again if you were signed in with another address.",
+            address.unwrap_or("the default"),
+            key.trim()
+        ));
     }
     Ok(())
 }
 
 async fn version(global: &GlobalArgs, output: Output) -> Result<()> {
-    let api_url = session::select(global).map_or_else(
-        |_| session::normalize_api_url(global.url.as_deref().unwrap_or(session::DEFAULT_API_URL)),
-        |selection| selection.api_url,
-    );
+    let api_url = session::selected_api_url(global);
     let served = match briefcase_client::Config::new(&api_url).and_then(Client::new_unchecked) {
         Ok(client) => client.version().await.ok(),
         Err(_) => None,

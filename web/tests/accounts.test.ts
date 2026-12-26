@@ -10,12 +10,12 @@ import {
   type OtherAccount, type StoredSession,
 } from "../lib/server/session";
 import { seal } from "../lib/server/seal";
-import { SECRET, applyTestEnv, json, mockFetch } from "./env";
+import { SECRET, applyTestEnv, json, mockFetch, TEST_ENV } from "./env";
 
 const BASE = "http://127.0.0.1:4260";
 const person = (n: number, id = `c:p${n}`) => ({ uuid: `uuid-${n}`, kind: "carbon" as const, id, display_name: `Person ${n}`, pfp_url: null, custodian: null });
 const other = (n: number, sid = `sid-${n}`, re = Date.now() + 86_400_000): OtherAccount => ({ sid, re, acct: person(n), org: null });
-const stored = (n: number, id?: string): StoredSession => ({ v: 1, at: `local-at-${n}`, rt: `sar_${n}`, ae: Date.now() + 30 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: person(n, id) });
+const stored = (n: number, id?: string): StoredSession => ({ v: 1, accounts: TEST_ENV.SILICON_ACCOUNTS_BACKEND_URL, at: `local-at-${n}`, rt: `sar_${n}`, ae: Date.now() + 30 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: person(n, id) });
 const cookieOf = (response: Response, name: string) => /=([^;]*)/.exec((response.headers.getSetCookie?.() ?? []).find(line => line.startsWith(`${name}=`)) ?? "")?.[1];
 
 let restore = () => {};
@@ -84,7 +84,7 @@ test("the menu lists the other accounts without a token", async () => {
 test("switching makes the other account current and keeps the last one, with its organization", async () => {
   const { ada, grace, cookie } = await signedIn();
   const calls = mockFetch(url => {
-    assert.equal(url, "http://127.0.0.1:4261/v1/organizations", "only the service is asked, for the organization");
+    assert.equal(url, "http://127.0.0.1:4261/api/v1/organizations", "only the service is asked, for the organization");
     return json(200, { organizations: [{ name: "Example Studio", logo_url: null }] });
   });
   restore = calls.restore;

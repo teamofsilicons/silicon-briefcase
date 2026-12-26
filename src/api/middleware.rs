@@ -10,7 +10,7 @@ use axum::{
 use tracing::{Instrument as _, info, info_span};
 use uuid::Uuid;
 
-use crate::{error::AppError, request_context};
+use crate::{config::endpoints::VERSION_POLICY_URL, error::AppError, request_context};
 
 /// Negotiates and enforces the contract on every versioned request.
 pub(crate) async fn contract(
@@ -58,14 +58,17 @@ pub(crate) async fn contract(
         response
             .headers_mut()
             .insert("deprecation", axum::http::HeaderValue::from_static("true"));
-        response.headers_mut().append(
-            axum::http::header::LINK,
-            axum::http::HeaderValue::from_static(
-                "<https://docs.briefcase.teamofsilicons.com/version-policy/>; rel=\"deprecation\"",
-            ),
-        );
+        response
+            .headers_mut()
+            .append(axum::http::header::LINK, deprecation_link());
     }
     response
+}
+
+fn deprecation_link() -> axum::http::HeaderValue {
+    format!("<{VERSION_POLICY_URL}>; rel=\"deprecation\"")
+        .parse()
+        .unwrap_or_else(|_| axum::http::HeaderValue::from_static(""))
 }
 
 /// Runs one request inside a validated request-ID scope and tracing span.

@@ -7,7 +7,7 @@ Description: >-
 Parameters:
   HostName:
     Type: String
-    Description: Public name to serve, such as api.briefcase.teamofsilicons.com.
+    Description: Public name to serve, such as backend.briefcase.teamofsilicons.com.
   OriginDomain:
     Type: String
     Description: A name whose record points straight at the server. Never HostName itself, which would loop.

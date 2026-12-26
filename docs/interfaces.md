@@ -7,8 +7,8 @@ required. Briefcase remains responsible for storage and authorization.
 
 | Resource | Address |
 | --- | --- |
-| API base | `https://api.briefcase.teamofsilicons.com/api/v1` |
-| Contract and operation revisions | `GET https://api.briefcase.teamofsilicons.com/api/version` |
+| API base | `https://backend.briefcase.teamofsilicons.com/api/v1` |
+| Contract and operation revisions | `GET https://backend.briefcase.teamofsilicons.com/api/version` |
 | Machine-readable API | [OpenAPI](../openapi.yaml) |
 | All supported operations | [Operation inventory](api/operations.md) and [reference](api/reference.md) |
 | Sign-in provider | [Silicon Accounts](https://developers.teamofsilicons.com/docs/accounts/) |
@@ -26,7 +26,7 @@ including when Accounts issues it through an Interface or Cell:
 
 ```http
 GET /api/v1/me HTTP/1.1
-Host: api.briefcase.teamofsilicons.com
+Host: backend.briefcase.teamofsilicons.com
 Authorization: Bearer <briefcase-access-token>
 Briefcase-Supported-API-Versions: v1
 ```
@@ -164,7 +164,7 @@ From your backend, a multipart upload can be sent with standard fetch:
 const body = new FormData();
 body.set("parent_id", folder.id);
 body.set("file", new Blob(["Project roadmap\n"], { type: "text/plain" }), "roadmap.txt");
-const response = await fetch("https://api.briefcase.teamofsilicons.com/api/v1/uploads", {
+const response = await fetch("https://backend.briefcase.teamofsilicons.com/api/v1/uploads", {
   method: "POST",
   headers: {
     Authorization: `Bearer ${accessToken}`,

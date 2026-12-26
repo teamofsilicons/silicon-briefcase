@@ -75,14 +75,19 @@ pub enum StateError {
     },
 }
 
-/// One saved deployment.
+/// One saved deployment. An address that is not saved is the hosted one, so a
+/// later build can move it.
+///
+/// The addresses older releases saved with every sign-in (`url`,
+/// `accounts_url`) are ignored when read and dropped on the next write.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Profile {
-    /// Versioned API base URL.
-    pub url: String,
-    /// The Silicon Accounts URL this profile signs in at.
+    /// The Briefcase backend this profile uses (`briefcase-backend-url`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accounts_url: Option<String>,
+    pub briefcase_backend_url: Option<String>,
+    /// The Silicon Accounts backend this profile signs in at (`accounts-backend-url`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounts_backend_url: Option<String>,
 }
 
 /// Every saved profile and which one is current.
@@ -833,8 +838,8 @@ mod tests {
         configuration.profiles.insert(
             "work".to_owned(),
             Profile {
-                url: "https://briefcase.example/api/v1/".to_owned(),
-                accounts_url: Some("https://accounts.example".to_owned()),
+                briefcase_backend_url: Some("https://backend.briefcase.example".to_owned()),
+                accounts_backend_url: Some("https://backend.accounts.example".to_owned()),
             },
         );
         state.save_configuration(&configuration).unwrap();
@@ -844,29 +849,47 @@ mod tests {
 
         let read = state.configuration().unwrap();
         assert_eq!(read.current_profile, "work");
+        let saved = &read.profiles["work"];
+        assert_eq!(
+            saved.briefcase_backend_url.as_deref(),
+            Some("https://backend.briefcase.example")
+        );
+        assert_eq!(
+            saved.accounts_backend_url.as_deref(),
+            Some("https://backend.accounts.example")
+        );
         let credentials = state.credentials().unwrap();
         assert_eq!(credentials.format, 2);
         assert_eq!(credentials.session("work").unwrap().account.uuid, "zQo");
     }
 
     #[test]
-    fn configuration_from_before_silicon_accounts_keeps_its_profiles_and_drops_the_organization() {
+    fn configuration_of_older_releases_keeps_its_profiles_and_drops_what_they_saved() {
         let directory = tempfile::tempdir().unwrap();
         std::fs::write(
             directory.path().join("config.json"),
             r#"{"auto_update":false,"telemetry":false,"current_profile":"work",
-                "profiles":{"work":{"url":"https://briefcase.example/api/v1/","org":"tos"}}}"#,
+                "profiles":{"work":{"url":"https://api.briefcase.example/api/v1/",
+                    "accounts_url":"https://accounts.example","org":"tos"}}}"#,
         )
         .unwrap();
         let state = StateDirectory::at(directory.path());
         let configuration = state.configuration().unwrap();
-        assert_eq!(
-            configuration.profiles["work"].url,
-            "https://briefcase.example/api/v1/"
+        assert!(
+            configuration.profiles["work"]
+                .briefcase_backend_url
+                .is_none()
+        );
+        assert!(
+            configuration.profiles["work"]
+                .accounts_backend_url
+                .is_none()
         );
         state.save_configuration(&configuration).unwrap();
         let written = std::fs::read_to_string(directory.path().join("config.json")).unwrap();
+        assert!(written.contains("\"work\""), "{written}");
         assert!(!written.contains("\"org\""), "{written}");
+        assert!(!written.contains("example"), "{written}");
         assert!(!written.contains("auto_update"), "{written}");
         assert!(!written.contains("telemetry"), "{written}");
     }

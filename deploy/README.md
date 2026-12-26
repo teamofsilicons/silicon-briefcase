@@ -48,4 +48,4 @@ Names and rights are in PostgreSQL, and files in S3, both outside the host. Webs
 - Going back does not undo migrations. Check first that the older programs can use the newer tables.
 - A change in the AWS secret does not reach the host by itself. Make the same change in the settings files, then run the same release again.
 - `/tmp` on the host is in memory. Copy a release to a folder on disk.
-- `backend.nginx.conf` is the old address of the backend. On the host it answers 410.
+- The website is ready to run on Vercel (`web/vercel.json`). Until its name points there, this host serves it.

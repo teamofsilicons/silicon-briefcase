@@ -56,7 +56,10 @@ later. The containers are stopped and disabled, never deleted.
 also copy the AWS secret into the settings files, which `install-native.sh` does not:
 after a change in the secret, make the same change in the settings files.
 
-`accounts-api.nginx.conf` and `accounts-browser.nginx.conf` are the public ingress.
+`accounts-api.nginx.conf` (the backend, `backend.briefcase.teamofsilicons.com`) and
+`accounts-browser.nginx.conf` (the website) are the public ingress. The website is to
+run on Vercel (`web/vercel.json`); once `briefcase.teamofsilicons.com` points there and
+its sign-ins have been checked, remove its service, files and settings from this host.
 Nginx compresses text answers of 1 KB or more. A compressed file download has a weak
 `ETag` (`W/"..."`) and no `Content-Length`; part of a file (206) is never compressed.
 The website on port **4319** is the only public Briefcase UI. IAM callbacks are
@@ -69,14 +72,14 @@ deploy the Briefcase API/worker, web, and matching CLI/client. Follow the concre
 migration history; removing IAM authentication does not authorize deleting files.
 
 The following host notes describe the historical runtime. Do not install its
-`backend.nginx.conf` or `browser.nginx.conf` over the Accounts ingress. The host still
-has `backend.nginx.conf`, for the old backend address only: it answers 410.
+`browser.nginx.conf` over the Accounts ingress. The host may still have a
+`base-tier.conf` that answers 410 for `backend.briefcase.teamofsilicons.com`; remove
+it when `accounts-api.nginx.conf` takes that name, or Nginx may keep using it.
 
 ## Ingress and uploads
 
-Install `backend.nginx.conf` as `/etc/nginx/conf.d/base-tier.conf` and
-`browser.nginx.conf` as `/etc/nginx/conf.d/briefcase-web.conf`. Existing Certbot
-certificates remain at the paths in these files. Back up both configurations,
+Install `browser.nginx.conf` as `/etc/nginx/conf.d/briefcase-web.conf`. Existing
+Certbot certificates remain at the paths in it. Back up the configuration,
 run `nginx -t`, and reload Nginx only after validation succeeds. A reload keeps
 existing connections alive.
 
@@ -106,7 +109,7 @@ only `/_next/static/*` is cached. Use one stack per name, so each moves alone.
    ```sh
    aws cloudformation deploy --stack-name briefcase-cdn-api \
      --template-file deploy/aws/cloudfront.yaml --parameter-overrides \
-     HostName=api.briefcase.teamofsilicons.com OriginDomain=docs.briefcase.teamofsilicons.com CertificateArn=ARN
+     HostName=backend.briefcase.teamofsilicons.com OriginDomain=docs.briefcase.teamofsilicons.com CertificateArn=ARN
    ```
 
 3. Test it before any DNS change, with the real name and certificate:

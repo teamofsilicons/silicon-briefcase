@@ -8,6 +8,6 @@ export default defineConfig({
   use: { baseURL: "http://127.0.0.1:4190", viewport: { width: 1440, height: 1000 }, bypassCSP: true, contextOptions: { reducedMotion: "reduce" }, trace: "retain-on-failure" },
   webServer: [
     { command: "node e2e/fixtures/organizations-server.mjs", url: "http://127.0.0.1:4191/health", reuseExistingServer: false },
-    { command: "pnpm exec next dev --port 4190", url: "http://127.0.0.1:4190/robots.txt", timeout: 120_000, reuseExistingServer: false, env: { APP_ID: "briefcase", APP_SECRET: "sa_app_local_ui_fixture_only", SESSION_SECRET: secret, PUBLIC_URL: "http://127.0.0.1:4190", APP_API_URL: "http://127.0.0.1:4191/api", ACCOUNTS_URL: "http://127.0.0.1:4191", NEXT_DIST_DIR: ".next-organizations" } },
+    { command: "pnpm exec next dev --port 4190", url: "http://127.0.0.1:4190/robots.txt", timeout: 120_000, reuseExistingServer: false, env: { APP_ID: "briefcase", APP_SECRET: "sa_app_local_ui_fixture_only", SESSION_SECRET: secret, SILICON_BRIEFCASE_URL: "http://127.0.0.1:4190", SILICON_BRIEFCASE_BACKEND_URL: "http://127.0.0.1:4191", SILICON_ACCOUNTS_BACKEND_URL: "http://127.0.0.1:4191", NEXT_DIST_DIR: ".next-organizations" } },
   ],
 });

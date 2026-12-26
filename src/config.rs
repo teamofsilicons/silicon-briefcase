@@ -1,10 +1,11 @@
 //! Typed, validated runtime configuration loaded from environment variables.
 
 mod accounts;
+pub mod endpoints;
 
 pub use accounts::{
-    AccountsSettings, DEFAULT_ACCOUNTS_URL, DEFAULT_APP_ID, ProofIssuers, WEBHOOK_TOLERANCE,
-    WebhookSettings, is_loopback_host,
+    AccountsSettings, DEFAULT_APP_ID, ProofIssuers, WEBHOOK_TOLERANCE, WebhookSettings,
+    is_loopback_host,
 };
 
 use std::{
@@ -31,6 +32,8 @@ pub struct Settings {
     pub database: DatabaseSettings,
     /// Silicon Accounts integration.
     pub accounts: AccountsSettings,
+    /// The backends of the other apps Briefcase calls.
+    pub apps: endpoints::AppBackends,
     /// Platform-owned S3 storage defaults.
     pub s3: S3Settings,
     /// Silicon Accounts webhook verification settings.
@@ -219,10 +222,11 @@ impl Settings {
         let server = server_settings()?;
         let database = database_settings("BRIEFCASE_DATABASE_URL", false)?;
         let accounts = accounts::accounts_settings()?;
+        let apps = endpoints::app_backends()?;
         let s3 = s3_settings()?;
         let webhook = accounts::webhook_settings()?;
         let gemini = gemini_settings()?;
-        validate_environment_safety(environment, &server, &database, &s3)?;
+        validate_environment_safety(environment, &server, &apps, &database, &s3)?;
         accounts::validate_accounts_environment(environment, &accounts)?;
 
         Ok(Self {
@@ -230,6 +234,7 @@ impl Settings {
             server,
             database,
             accounts,
+            apps,
             s3,
             webhook,
             gemini,
@@ -302,16 +307,23 @@ impl FromStr for RuntimeEnvironment {
     }
 }
 
+/// The versioned API under the backend's address.
+fn api_base(backend: &Url) -> Url {
+    let mut base = backend.clone();
+    base.set_path("/api/v1/");
+    base
+}
+
 fn server_settings() -> Result<ServerSettings, SettingsError> {
     let settings = ServerSettings {
         bind_addr: parse_or("BRIEFCASE_BIND_ADDR", "127.0.0.1:8080")?,
-        public_base_url: parse_or(
-            "BRIEFCASE_PUBLIC_BASE_URL",
-            "https://api.briefcase.teamofsilicons.com/api/v1/",
-        )?,
-        public_site_base_url: parse_or(
-            "BRIEFCASE_PUBLIC_SITE_BASE_URL",
-            "https://briefcase.teamofsilicons.com/",
+        public_base_url: api_base(&endpoints::address(
+            endpoints::BRIEFCASE_BACKEND_URL_VARIABLE,
+            endpoints::BRIEFCASE_BACKEND_URL,
+        )?),
+        public_site_base_url: endpoints::address(
+            endpoints::BRIEFCASE_URL_VARIABLE,
+            endpoints::BRIEFCASE_URL,
         )?,
         request_timeout: duration_secs("BRIEFCASE_REQUEST_TIMEOUT_SECONDS", 15)?,
         upload_timeout: duration_secs("BRIEFCASE_UPLOAD_TIMEOUT_SECONDS", 900)?,
@@ -340,16 +352,6 @@ fn server_settings() -> Result<ServerSettings, SettingsError> {
             "must not exceed BRIEFCASE_MAX_CONCURRENT_REQUESTS",
         ));
     }
-    validate_service_url(
-        "BRIEFCASE_PUBLIC_BASE_URL",
-        &settings.public_base_url,
-        false,
-    )?;
-    validate_service_url(
-        "BRIEFCASE_PUBLIC_SITE_BASE_URL",
-        &settings.public_site_base_url,
-        false,
-    )?;
     Ok(settings)
 }
 
@@ -543,6 +545,7 @@ fn gemini_settings() -> Result<GeminiSettings, SettingsError> {
 fn validate_environment_safety(
     environment: RuntimeEnvironment,
     server: &ServerSettings,
+    apps: &endpoints::AppBackends,
     database: &DatabaseSettings,
     s3: &S3Settings,
 ) -> Result<(), SettingsError> {
@@ -552,10 +555,18 @@ fn validate_environment_safety(
 
     validate_database_transport(environment, database, "BRIEFCASE_DATABASE_URL")?;
     for (name, url) in [
-        ("BRIEFCASE_PUBLIC_BASE_URL", &server.public_base_url),
         (
-            "BRIEFCASE_PUBLIC_SITE_BASE_URL",
+            endpoints::BRIEFCASE_BACKEND_URL_VARIABLE,
+            &server.public_base_url,
+        ),
+        (
+            endpoints::BRIEFCASE_URL_VARIABLE,
             &server.public_site_base_url,
+        ),
+        (endpoints::CONTACTS_BACKEND_URL_VARIABLE, &apps.contacts),
+        (
+            endpoints::ORGANIZATIONS_BACKEND_URL_VARIABLE,
+            &apps.organizations,
         ),
     ] {
         require_https(name, url)?;

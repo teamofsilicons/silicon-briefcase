@@ -12,6 +12,7 @@ use axum::{
 };
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -42,11 +43,13 @@ use super::super::{
     dto::{
         BucketConfigurationDto, BucketConfigurationStateDto, BucketConfigurationStatusDto,
         DirectUploadDto, EncryptionModeDto, EntryDto, FileVersionPageDto, PageQuery,
+        UploadTicketDto,
     },
     extract,
     mapping::metadata_error,
     state::AppState,
     upload::{self, StagedUpload},
+    upload_ticket::LIFETIME,
     validation,
 };
 
@@ -258,6 +261,7 @@ pub(crate) async fn upload(
     headers: HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Result<(StatusCode, Json<EntryDto>), AppError> {
+    let headers = state.upload_tickets.redeem(headers)?;
     // Verify the credential shape before admitting a single byte of body.
     auth::require_bearer_shape(&headers)?;
     let idempotency_key = extract::required_idempotency_key(&headers)?;
@@ -308,6 +312,26 @@ pub(crate) async fn upload(
         .await
         .map_err(metadata_error)?;
     Ok((StatusCode::CREATED, Json(state.entry_dto(entry).await?)))
+}
+
+/// Gives Briefcase's website a ticket its page can send one file with, straight
+/// to this service (see the `upload_ticket` module).
+pub(crate) async fn upload_ticket(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<UploadTicketDto>), AppError> {
+    let (_, token) =
+        extract::authenticate_with_token(&state, &headers, Action::UploadFile, "upload_ticket")
+            .await?;
+    let expires_at = OffsetDateTime::now_utc() + LIFETIME;
+    Ok((
+        StatusCode::CREATED,
+        Json(UploadTicketDto {
+            ticket: state.upload_tickets.seal(&token, expires_at)?,
+            url: state.mapper.uploads_url(),
+            expires_at,
+        }),
+    ))
 }
 
 /// Moves an upload its sender stores straight in the bucket on by one step:

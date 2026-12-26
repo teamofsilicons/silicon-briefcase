@@ -44,7 +44,7 @@ pub struct OperationVersion {
 }
 
 /// Every contracted operation, with the revision this build serves.
-pub const OPERATIONS: [OperationVersion; 75] = [
+pub const OPERATIONS: [OperationVersion; 76] = [
     operation(
         "listShareReview",
         "1.0.0",
@@ -192,6 +192,7 @@ pub const OPERATIONS: [OperationVersion; 75] = [
     ),
     operation("uploadFile", "1.1.0", "POST", "/uploads"),
     operation("uploadFileDirectly", "1.0.0", "POST", "/uploads/direct"),
+    operation("createUploadTicket", "1.0.0", "POST", "/uploads/tickets"),
     operation("createFileOnBehalfOfMember", "3.0.0", "POST", "/obo/files"),
     operation(
         "createFolderOnBehalfOfMember",

@@ -20,17 +20,16 @@ export const TEST_ENV: Record<string, string> = {
   NODE_ENV: "test",
   APP_ID: "briefcase",
   APP_SECRET: "sa_app_briefcase_testtesttesttesttesttest",
-  ACCOUNTS_URL: "http://localhost:9590",
-  ACCOUNTS_API_URL: "http://127.0.0.1:9589",
-  APP_API_URL: "http://127.0.0.1:4261",
+  SILICON_ACCOUNTS_BACKEND_URL: "http://127.0.0.1:9589",
+  SILICON_BRIEFCASE_BACKEND_URL: "http://127.0.0.1:4261",
   SESSION_SECRET: SECRET,
-  PUBLIC_URL: "http://127.0.0.1:4260",
+  SILICON_BRIEFCASE_URL: "http://127.0.0.1:4260",
 };
 
 /** Puts the test environment in place (call before the code under test reads it). */
 export function applyTestEnv(overrides: Record<string, string | undefined> = {}): void {
   const env = process.env as Record<string, string | undefined>;
-  for (const key of ["APP_ID", "APP_SECRET", "ACCOUNTS_URL", "ACCOUNTS_API_URL", "APP_API_URL", "SESSION_SECRET", "PUBLIC_URL", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS", "TRANSFER_ORIGINS"]) delete env[key];
+  for (const key of ["APP_ID", "APP_SECRET", "SILICON_ACCOUNTS_BACKEND_URL", "SILICON_BRIEFCASE_BACKEND_URL", "SILICON_BRIEFCASE_URL", "SESSION_SECRET", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS", "TRANSFER_ORIGINS"]) delete env[key];
   Object.assign(env, TEST_ENV);
   setRefreshStoreForTests(memoryRefreshStore());
   for (const [key, value] of Object.entries(overrides)) {
@@ -53,6 +52,14 @@ export function mockFetch(handler: (url: string, init: RequestInit) => Promise<R
 
 export const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+
+/** What the Silicon Accounts of TEST_ENV says about itself: its pages are on another address than its backend. */
+export const DISCOVERY = {
+  issuer: "http://localhost:9590",
+  authorization_endpoint: "http://localhost:9590/authorize",
+  token_endpoint: "http://127.0.0.1:9589/v1/oauth/token",
+  jwks_uri: "http://127.0.0.1:9589/.well-known/jwks.json",
+};
 
 /** A token response from Silicon Accounts. */
 export function tokenBody(n: number, account: Record<string, unknown> = {}) {

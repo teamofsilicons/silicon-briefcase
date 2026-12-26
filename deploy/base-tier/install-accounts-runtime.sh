@@ -62,7 +62,7 @@ for k in required[:2]:
 retired=[k for k in values if k.startswith('BRIEFCASE_TELEMETRY')]
 for k in retired:del values[k]
 if retired:print('Ignoring retired secret keys (remove them from the secret): '+', '.join(sorted(retired)))
-worker={k:v for k,v in values.items() if k.startswith(('BRIEFCASE_S3_','BRIEFCASE_WORKER_','BRIEFCASE_DATABASE_','BRIEFCASE_GEMINI_')) or k in ['AWS_REGION','BRIEFCASE_ENVIRONMENT','BRIEFCASE_TEMPORARY_DIRECTORY','BRIEFCASE_LOG_FILTER','BRIEFCASE_POSTMARK_SERVER_TOKEN','BRIEFCASE_PUBLIC_SITE_BASE_URL']}
+worker={k:v for k,v in values.items() if k.startswith(('BRIEFCASE_S3_','BRIEFCASE_WORKER_','BRIEFCASE_DATABASE_','BRIEFCASE_GEMINI_')) or k in ['AWS_REGION','BRIEFCASE_ENVIRONMENT','BRIEFCASE_TEMPORARY_DIRECTORY','BRIEFCASE_LOG_FILTER','BRIEFCASE_POSTMARK_SERVER_TOKEN','SILICON_BRIEFCASE_URL']}
 worker.pop('BRIEFCASE_DATABASE_URL',None);worker['BRIEFCASE_DATABASE_MAX_CONNECTIONS']='2'
 api={k:v for k,v in values.items() if not k.startswith('BRIEFCASE_WORKER_')}
 for name,settings in [('api',api),('worker',worker)]:

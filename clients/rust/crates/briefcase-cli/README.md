@@ -45,14 +45,14 @@ cargo test -p briefcase-cli
 
 ## Settings and addresses
 
-| What | Flag | Environment |
-| --- | --- | --- |
-| Briefcase | `--url` | `BRIEFCASE_URL` |
-| Silicon Accounts | `--accounts-url` | `ACCOUNTS_URL` |
-| Which saved sign-in | `--profile` | `BRIEFCASE_PROFILE` |
-| A token for one run, never saved | `--token` | `BRIEFCASE_TOKEN` |
+| What | Flag | Environment | Saved setting |
+| --- | --- | --- | --- |
+| Briefcase's backend | `--briefcase-backend-url` | `SILICON_BRIEFCASE_BACKEND_URL` | `briefcase-backend-url` |
+| Silicon Accounts' backend | `--accounts-backend-url` | `SILICON_ACCOUNTS_BACKEND_URL` | `accounts-backend-url` |
+| Which saved sign-in | `--profile` | `BRIEFCASE_PROFILE` | |
+| A token for one run, never saved | `--token` | `BRIEFCASE_TOKEN` | |
 
-Without them, the saved profile is used, and then the hosted addresses. `briefcase config show` says what is in use.
+The flag wins, then the environment, then the saved setting of the profile, then the hosted address. `briefcase config show` says what is in use.
 
 ## Where data is kept
 

@@ -16,7 +16,7 @@
 //!
 //! # async fn example() -> briefcase_client::Result<()> {
 //! let client = Client::connect(
-//!     Config::new("https://api.briefcase.teamofsilicons.com/api/v1/")?
+//!     Config::new(briefcase_client::DEFAULT_API_URL)?
 //!         .with_token(std::env::var("BRIEFCASE_TOKEN").unwrap_or_default()),
 //! )
 //! .await?;
@@ -86,6 +86,7 @@ mod api;
 mod client;
 mod config;
 mod contract;
+pub mod endpoints;
 mod error;
 mod media;
 pub mod models;

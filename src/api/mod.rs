@@ -12,7 +12,7 @@ use axum::{
 use tower::limit::ConcurrencyLimitLayer;
 use tower_http::{
     catch_panic::CatchPanicLayer,
-    cors::{Any, CorsLayer},
+    cors::{AllowOrigin, Any, CorsLayer},
     sensitive_headers::{SetSensitiveRequestHeadersLayer, SetSensitiveResponseHeadersLayer},
     set_header::SetResponseHeaderLayer,
 };
@@ -24,7 +24,7 @@ use crate::{
         ports::ObjectStore,
         service::{MetadataRepository, MetadataService},
     },
-    config::{ServerSettings, Settings, WebhookSettings},
+    config::{ServerSettings, Settings, WebhookSettings, endpoints::ACCOUNTS_BACKEND_URL_VARIABLE},
     infrastructure::{
         accounts::{AccountDirectory, AccountsGateway},
         gemini::GeminiEmbeddingService,
@@ -44,6 +44,7 @@ pub(crate) mod mapping;
 mod middleware;
 mod state;
 pub mod upload;
+mod upload_ticket;
 pub mod validation;
 pub mod versioning;
 
@@ -93,8 +94,14 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         Arc::clone(&object_store),
         settings.s3.temporary_directory.clone(),
     ));
-    let gateway = AccountsGateway::new(&settings.accounts)
-        .map_err(|error| anyhow::anyhow!("Silicon Accounts client: {error}"))?;
+    let gateway = AccountsGateway::connect(&settings.accounts)
+        .await
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "Silicon Accounts at {} ({ACCOUNTS_BACKEND_URL_VARIABLE}): {error}",
+                settings.accounts.backend_url
+            )
+        })?;
     let accounts = AccountDirectory::new(
         Arc::new(gateway),
         AccountStore::new(database.clone()),
@@ -108,19 +115,15 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     }
     let state = AppState {
         contacts: Some(Arc::new(
-            crate::infrastructure::contacts::ContactsGateway::new(
-                &std::env::var("BRIEFCASE_CONTACTS_URL")
-                    .unwrap_or_else(|_| "https://contacts.teamofsilicons.com".into()),
-            )
-            .map_err(|_| anyhow::anyhow!("Invalid BRIEFCASE_CONTACTS_URL"))?,
+            crate::infrastructure::contacts::ContactsGateway::new(settings.apps.contacts.as_str())
+                .map_err(|_| anyhow::anyhow!("the Silicon Contacts client could not be built"))?,
         )),
         accounts: Arc::new(accounts),
         organizations: Some(Arc::new(
             crate::infrastructure::organizations::OrganizationsGateway::new(
-                &std::env::var("BRIEFCASE_ORGANIZATIONS_URL")
-                    .unwrap_or_else(|_| "https://organizations.teamofsilicons.com".into()),
+                settings.apps.organizations.as_str(),
             )
-            .map_err(|_| anyhow::anyhow!("Invalid BRIEFCASE_ORGANIZATIONS_URL"))?,
+            .map_err(|_| anyhow::anyhow!("the Silicon Organizations client could not be built"))?,
         )),
         metadata: MetadataService::new(metadata_repository),
         content,
@@ -132,6 +135,8 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
             &settings.server.public_base_url,
             settings.server.public_site_base_url.clone(),
         ),
+        upload_tickets: upload_ticket::UploadTickets::new(&settings.accounts.app_secret)
+            .map_err(|error| anyhow::anyhow!("upload ticket key: {error}"))?,
         temporary_directory: settings.s3.temporary_directory.clone(),
         webhook_settings: settings.webhook.clone(),
         gemini,
@@ -227,7 +232,10 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
     // rather than an HTTP one.
     let uploads = with_deadline(
         Router::new()
-            .route("/api/v1/uploads", post(content::upload))
+            .route(
+                "/api/v1/uploads",
+                post(content::upload).layer(website_page(&server.public_site_base_url)),
+            )
             .route(obo::CREATE_FILE_PATH, post(obo::create_file))
             .merge(
                 Router::new()
@@ -485,6 +493,7 @@ fn upload_control_routes() -> Router<AppState> {
             put(content::configure_storage),
         )
         .route("/api/v1/uploads/direct", post(content::direct_upload))
+        .route("/api/v1/uploads/tickets", post(content::upload_ticket))
         .merge(
             Router::new()
                 .route(delegated_upload::PARTS_PATH, post(delegated_upload::parts))
@@ -505,19 +514,37 @@ fn any_page() -> CorsLayer {
         .max_age(Duration::from_hours(24))
 }
 
+/// Lets the pages of Briefcase's own website, and no other origin, send a file
+/// here with an upload ticket. No cookie or access token is asked for or allowed.
+fn website_page(website: &url::Url) -> CorsLayer {
+    let website = website.origin().ascii_serialization();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(move |origin, _| {
+            origin.as_bytes() == website.as_bytes()
+        }))
+        .allow_methods([Method::POST])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static(upload_ticket::TICKET_HEADER),
+        ])
+        .max_age(Duration::from_hours(24))
+}
+
 fn with_deadline(routes: Router<AppState>, timeout: Duration) -> Router<AppState> {
     routes.layer(axum_middleware::from_fn(move |request, next| async move {
         middleware::enforce_timeout(timeout, request, next).await
     }))
 }
 
-fn sensitive_request_headers() -> [HeaderName; 5] {
+fn sensitive_request_headers() -> [HeaderName; 6] {
     [
         header::AUTHORIZATION,
         header::COOKIE,
         HeaderName::from_static("x-accounts-signature"),
         HeaderName::from_static("idempotency-key"),
         HeaderName::from_static("x-briefcase-upload-capability"),
+        HeaderName::from_static(upload_ticket::TICKET_HEADER),
     ]
 }
 

@@ -385,3 +385,96 @@ async fn an_apps_page_sends_the_parts_itself() -> anyhow::Result<()> {
     assert_eq!(status, StatusCode::NOT_FOUND);
     Ok(())
 }
+
+/// One file as a browser's form sends it.
+fn form(name: &str, bytes: &[u8]) -> Vec<u8> {
+    [
+        format!(
+            "--edge\r\ncontent-disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
+             content-type: video/mp4\r\n\r\n"
+        )
+        .as_bytes(),
+        bytes,
+        b"\r\n--edge--\r\n",
+    ]
+    .concat()
+}
+
+#[tokio::test]
+async fn a_page_of_the_website_sends_a_file_with_a_ticket_and_no_sign_in() -> anyhow::Result<()> {
+    let store = MemoryStore::default();
+    let Some(w) = World::with_store(Arc::new(store.clone())).await? else {
+        return Ok(());
+    };
+    let site = "https://briefcase.example";
+    let bearer = format!("Bearer {}", w.ada.token);
+    let tickets = "/api/v1/uploads/tickets";
+    let (status, _, _) = send(&w, Method::POST, tickets, &[], None).await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let signed_in = [("authorization", bearer.as_str())];
+    let (status, headers, body) = send(&w, Method::POST, tickets, &signed_in, None).await?;
+    assert_eq!(status, StatusCode::CREATED);
+    // Only the website's server asks for one: no page may read the answer.
+    assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+    let body: Value = serde_json::from_slice(&body)?;
+    let ticket = body["ticket"].as_str().unwrap_or_default().to_owned();
+    assert!(!body.to_string().contains(&w.ada.token));
+    assert_eq!(body["url"], format!("{site}/api/v1/uploads"));
+
+    // The browser asks first. The website's pages may send a file; no other page may.
+    let allowed = async |origin: &str| {
+        let preflight = [
+            ("origin", origin),
+            ("access-control-request-method", "POST"),
+            (
+                "access-control-request-headers",
+                "idempotency-key,x-briefcase-upload-ticket",
+            ),
+        ];
+        let uri = "/api/v1/uploads";
+        let (_, headers, _) = send(&w, Method::OPTIONS, uri, &preflight, None).await?;
+        assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS));
+        anyhow::Ok(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).cloned())
+    };
+    assert_eq!(
+        allowed(site).await?,
+        Some(http::HeaderValue::from_static(site))
+    );
+    for other in [
+        "https://dm.briefcase.example",
+        "https://briefcase.example.evil.example",
+        "http://briefcase.example",
+        "null",
+    ] {
+        assert_eq!(allowed(other).await?, None, "{other}");
+    }
+
+    let upload = async |ticket: &str, name: &str| {
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/uploads")
+            .header(header::ORIGIN, site)
+            .header("x-briefcase-upload-ticket", ticket)
+            .header("idempotency-key", Uuid::now_v7().to_string())
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=edge")
+            .body(Body::from(form(name, b"moving pictures")))?;
+        let response = w.f.router.clone().oneshot(request).await?;
+        let (parts, body) = response.into_parts();
+        let body = axum::body::to_bytes(body, 1 << 20).await?;
+        assert_eq!(parts.headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], site);
+        anyhow::Ok((parts.status, serde_json::from_slice::<Value>(&body)?))
+    };
+    let (status, body) = upload(&ticket, "film.mp4").await?;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["name"], "film.mp4");
+    assert_eq!(body["size_bytes"], 15, "{body}");
+    let (status, body) = upload("bm90IGEgdGlja2V0IG9mIG91cnMgYXQgYWxs", "other.mp4").await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(code(&body), "upload_ticket_invalid");
+
+    // It opens no other route.
+    let header = [("x-briefcase-upload-ticket", ticket.as_str())];
+    let (status, _, _) = send(&w, Method::GET, "/api/v1/me", &header, None).await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    Ok(())
+}

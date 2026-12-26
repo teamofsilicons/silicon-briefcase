@@ -4,6 +4,8 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use crate::config::endpoints;
+
 pub(super) struct Sender {
     client: reqwest::Client,
     token: Option<SecretString>,
@@ -17,14 +19,7 @@ impl Sender {
             .ok()
             .filter(|v| !v.trim().is_empty())
             .map(SecretString::from);
-        let site = url::Url::parse(
-            &std::env::var("BRIEFCASE_PUBLIC_SITE_BASE_URL")
-                .unwrap_or_else(|_| "https://briefcase.teamofsilicons.com/".to_owned()),
-        )?;
-        anyhow::ensure!(
-            matches!(site.scheme(), "http" | "https"),
-            "invalid public site URL"
-        );
+        let site = endpoints::address(endpoints::BRIEFCASE_URL_VARIABLE, endpoints::BRIEFCASE_URL)?;
         Ok(Self {
             client: reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(15))

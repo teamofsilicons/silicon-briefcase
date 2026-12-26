@@ -51,14 +51,14 @@ Tests that need a database run only when `BRIEFCASE_TEST_DATABASE_URL` is set. T
 
 ## Settings and addresses
 
-`config.rs` and `config/accounts.rs` read and check every setting when a program starts. [.env.example](../.env.example) has each one with a comment. The addresses are settings too:
+`config.rs` and `config/` read and check every setting when a program starts. [.env.example](../.env.example) has each one with a comment. `config/endpoints.rs` has every address and its default. Each can be changed without a new build:
 
 | Setting | What it is |
 | --- | --- |
-| `BRIEFCASE_PUBLIC_BASE_URL` | This API's own address |
-| `BRIEFCASE_PUBLIC_SITE_BASE_URL` | The website. Permanent file addresses start with it. |
-| `ACCOUNTS_URL`, `ACCOUNTS_API_URL` | Silicon Accounts, and where to call it when that is another address |
-| `BRIEFCASE_ORGANIZATIONS_URL`, `BRIEFCASE_CONTACTS_URL` | Silicon Organizations and Silicon Contacts |
+| `SILICON_BRIEFCASE_BACKEND_URL` | This API's own address |
+| `SILICON_BRIEFCASE_URL` | The website. Share links and permanent file addresses start with it. |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts |
+| `SILICON_ORGANIZATIONS_BACKEND_URL`, `SILICON_CONTACTS_BACKEND_URL` | Silicon Organizations and Silicon Contacts |
 | `BRIEFCASE_FILES_URL` | The address in front of storage that large downloads use |
 
 ## Where data is kept

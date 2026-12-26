@@ -275,6 +275,18 @@ pub struct PathContentQuery {
     pub direct: bool,
 }
 
+/// Lets a page of Briefcase's website send one file straight to this service.
+#[derive(Debug, Serialize)]
+pub struct UploadTicketDto {
+    /// Goes in `X-Briefcase-Upload-Ticket`, instead of a credential.
+    pub ticket: String,
+    /// Where the file goes (`POST`).
+    pub url: Url,
+    /// When the ticket stops starting uploads.
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+}
+
 /// A file its sender stores straight in Briefcase's bucket.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

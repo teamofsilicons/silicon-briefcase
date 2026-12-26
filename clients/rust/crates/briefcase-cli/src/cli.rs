@@ -2,7 +2,10 @@
 
 use std::{path::PathBuf, str::FromStr};
 
-use briefcase_client::{AccessRight, ActorRef, EncryptionMode};
+use briefcase_client::{
+    AccessRight, ActorRef, EncryptionMode,
+    endpoints::{BRIEFCASE_BACKEND_URL, BRIEFCASE_URL},
+};
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use uuid::Uuid;
 
@@ -49,19 +52,21 @@ pub struct Cli {
 /// Options accepted by every command.
 #[derive(Args, Clone, Debug)]
 pub struct GlobalArgs {
-    /// Briefcase API URL, for a local or private deployment.
+    /// Address of the Briefcase backend, for a local or private deployment.
     ///
-    /// Default: the saved profile's, else <https://api.briefcase.teamofsilicons.com/api/v1/>.
-    /// A saved sign-in is never sent to another URL than the one it was made for.
-    #[arg(long, global = true, env = "BRIEFCASE_URL", value_name = "URL")]
-    pub url: Option<String>,
+    /// Default: the saved setting `briefcase-backend-url`, else
+    /// <https://backend.briefcase.teamofsilicons.com>. A saved sign-in is never sent to another
+    /// backend than the one it was made for.
+    #[arg(long, global = true, env = "SILICON_BRIEFCASE_BACKEND_URL", value_name = "URL", value_parser = parse_backend)]
+    pub briefcase_backend_url: Option<String>,
 
-    /// Silicon Accounts URL to sign in at, for a local or private deployment.
+    /// Address of the Silicon Accounts backend to sign in at, for a local or private deployment.
     ///
-    /// Default: the saved profile's, else <https://accounts.teamofsilicons.com>. Plain http is
-    /// accepted only for this machine (`localhost`, `127.0.0.1`, `::1`).
-    #[arg(long, global = true, env = "ACCOUNTS_URL", value_name = "URL")]
-    pub accounts_url: Option<String>,
+    /// Default: the saved setting `accounts-backend-url`, else
+    /// <https://backend.accounts.teamofsilicons.com>. Plain http is accepted only for this machine
+    /// (`localhost`, `127.0.0.1`, `::1`).
+    #[arg(long, global = true, env = "SILICON_ACCOUNTS_BACKEND_URL", value_name = "URL", value_parser = parse_backend)]
+    pub accounts_backend_url: Option<String>,
 
     /// Use this Briefcase access token instead of the saved sign-in (for scripts).
     ///
@@ -1021,19 +1026,20 @@ pub enum ConfigCommand {
         /// Existing directory to use as the configured home.
         location: PathBuf,
     },
-    /// Retired: the only setting was `telemetry`, which was removed. Kept so
-    /// older scripts that turn it on or off still succeed.
-    #[command(hide = true)]
+    /// Save a setting for the current profile (or `--profile`).
+    ///
+    /// `accounts-backend-url` and `briefcase-backend-url` are the addresses this profile uses
+    /// instead of the hosted ones. After changing one, sign in again: a sign-in is only ever used
+    /// with the addresses it was made for.
     Set {
-        /// Setting name.
+        /// Setting name: `accounts-backend-url` or `briefcase-backend-url`.
         key: String,
         /// New value.
         value: String,
     },
-    /// Retired companion of `set`.
-    #[command(hide = true)]
+    /// Go back to the default of a setting.
     Unset {
-        /// Setting name.
+        /// Setting name: `accounts-backend-url` or `briefcase-backend-url`.
         key: String,
     },
 }
@@ -1192,7 +1198,47 @@ impl FromStr for Target {
 }
 
 /// The host of the hosted website, whose addresses are always Briefcase's.
-const WEB_HOST: &str = "briefcase.teamofsilicons.com";
+/// The host of Briefcase's pages: `SILICON_BRIEFCASE_URL`, else the hosted website's.
+fn web_host() -> String {
+    std::env::var("SILICON_BRIEFCASE_URL")
+        .ok()
+        .and_then(|address| url::Url::parse(address.trim()).ok())
+        .or_else(|| url::Url::parse(BRIEFCASE_URL).ok())
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// Checks the address of a backend and drops its trailing slash: the address
+/// alone, over https, or over http on this machine.
+///
+/// # Errors
+///
+/// Says what is wrong with it.
+pub fn parse_backend(value: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    let url = url::Url::parse(trimmed).map_err(|error| {
+        format!("`{trimmed}` is not an address such as {BRIEFCASE_BACKEND_URL} ({error})")
+    })?;
+    match url.scheme() {
+        "https" => {}
+        "http" if briefcase_client::accounts::is_loopback(&url) => {}
+        "http" => {
+            return Err(
+                "plain http is allowed only for localhost, 127.0.0.1 or ::1; use https".to_owned(),
+            );
+        }
+        _ => return Err("use an https address".to_owned()),
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("remove the user name and password from the address".to_owned());
+    }
+    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return Err(format!(
+            "use the address alone, without a path, such as {BRIEFCASE_BACKEND_URL}"
+        ));
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
 
 fn parse_address(value: &str) -> Result<Target, String> {
     let url = url::Url::parse(value)
@@ -1202,7 +1248,7 @@ fn parse_address(value: &str) -> Result<Target, String> {
     // Briefcase address; a uuid-looking word (`/about`) could be anything.
     let known_host = match url.host() {
         Some(url::Host::Domain(domain)) => {
-            domain.eq_ignore_ascii_case(WEB_HOST) || domain.eq_ignore_ascii_case("localhost")
+            domain.eq_ignore_ascii_case(&web_host()) || domain.eq_ignore_ascii_case("localhost")
         }
         Some(url::Host::Ipv4(address)) => address.is_loopback(),
         Some(url::Host::Ipv6(address)) => address.is_loopback(),
@@ -1233,8 +1279,9 @@ fn parse_address(value: &str) -> Result<Target, String> {
             })
         }
         _ => Err(format!(
-            "`{value}` is not a Briefcase permanent address: those look like https://{WEB_HOST}/<owner id>/<path>; \
-             for another deployment, write @<owner id>/<path>"
+            "`{value}` is not a Briefcase permanent address: those look like https://{}/<owner id>/<path>; \
+             for another deployment, write @<owner id>/<path>",
+            web_host()
         )),
     }
 }

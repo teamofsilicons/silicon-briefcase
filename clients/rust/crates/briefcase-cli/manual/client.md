@@ -11,7 +11,7 @@ briefcase-client = { version = "5.5.0", features = ["accounts"] }
 use briefcase_client::{Client, Config, Destination, ListEntries, Upload};
 # async fn example() -> briefcase_client::Result<()> {
 let client = Client::connect(
-    Config::new("https://api.briefcase.teamofsilicons.com/api/v1/")?
+    Config::new(briefcase_client::DEFAULT_API_URL)?
         .with_token(std::env::var("BRIEFCASE_TOKEN").unwrap_or_default()),
 ).await?;
 let entries = client.list_entries(&ListEntries::default()).await?;

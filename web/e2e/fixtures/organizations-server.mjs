@@ -21,6 +21,7 @@ createServer(async (req, res) => {
   const body = bytes ? JSON.parse(bytes) : {};
   const reply = (value, status = 200) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(value)); };
   if (url.pathname === "/health") return reply({ ok: true });
+  if (url.pathname === "/.well-known/openid-configuration") return reply({ issuer: url.origin, authorization_endpoint: `${url.origin}/authorize` });
   if (url.pathname === "/__reset") { reset(); return reply({ ok: true }); }
   if (url.pathname === "/__mode") { mode = body.mode; return reply({ ok: true }); }
   if (url.pathname === "/__requests") return reply(requests);

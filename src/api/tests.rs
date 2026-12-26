@@ -37,7 +37,7 @@ pub(crate) const TEST_APP_SECRET: &str = "sa_app_briefcase_test_secret_012345678
 /// A well-formed webhook signing secret for tests.
 pub(crate) const TEST_WEBHOOK_SECRET: &str = "whsec_briefcase_test_signing_secret_0123456789";
 
-const CONTRACT: [(&str, &str, &str); 75] = [
+const CONTRACT: [(&str, &str, &str); 76] = [
     ("/accounts/{account}/share-review", "get", "200"),
     ("/accounts/{account}/share-review/{id}", "post", "204"),
     (
@@ -78,6 +78,7 @@ const CONTRACT: [(&str, &str, &str); 75] = [
     ("/entries/{entry_id}/archive", "get", "200"),
     ("/uploads", "post", "201"),
     ("/uploads/direct", "post", "201"),
+    ("/uploads/tickets", "post", "201"),
     ("/obo/files", "post", "410"),
     ("/obo/uploads/reserve", "post", "200"),
     ("/obo/uploads/commit", "post", "200"),
@@ -444,11 +445,9 @@ pub(crate) fn test_accounts_settings(
     accounts_url: &str,
     proof_issuers: &str,
 ) -> anyhow::Result<AccountsSettings> {
-    let url = Url::parse(accounts_url)?;
     Ok(AccountsSettings {
-        public_url: url.clone(),
-        issuer: accounts_url.trim_end_matches('/').to_owned(),
-        api_url: url,
+        backend_url: Url::parse(accounts_url)?,
+        issuer: Some(accounts_url.trim_end_matches('/').to_owned()),
         app_id: "briefcase".to_owned(),
         app_secret: SecretString::from(TEST_APP_SECRET.to_owned()),
         request_timeout: Duration::from_secs(2),
@@ -524,7 +523,7 @@ pub(crate) fn test_state_with_store(
         122,
         s3.operation_timeout,
     ));
-    let mut gateway = AccountsGateway::new(accounts)?;
+    let mut gateway = AccountsGateway::new(accounts, accounts.issuer.clone().unwrap_or_default())?;
     if let Some(jwks) = jwks {
         gateway = gateway.with_jwks(jwks);
     }
@@ -562,6 +561,8 @@ pub(crate) fn test_state_with_store(
         database,
         contract_database: None,
         mapper: ResponseMapper::new(&server.public_base_url, server.public_site_base_url.clone()),
+        upload_tickets: super::upload_ticket::UploadTickets::new(&accounts.app_secret)
+            .map_err(|error| anyhow::anyhow!("{error}"))?,
         temporary_directory: s3.temporary_directory,
         webhook_settings: webhook.clone(),
         gemini: None,
