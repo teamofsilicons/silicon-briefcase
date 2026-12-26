@@ -144,7 +144,10 @@ async function answer(request, body) {
     if (org !== 'example') return [404, { error: { message: 'No such organization.' } }];
     if (person !== people.ada) return [403, { error: { message: 'Only its members see this organization.' } }];
     if (!action) return [200, { id: 'example', name: 'Example' }];
-    return json().action ? [200, { done: json().action }] : [422, { error: { message: 'Say what to do.' } }];
+    const wish = json();
+    return wish.action && (wish.action !== 'team_create' || typeof wish.name === 'string' && wish.name.length > 0)
+      ? [200, { done: wish.action }]
+      : [422, { error: { message: 'Say what to do.' } }];
   }
 
   // Contacts

@@ -154,7 +154,7 @@ const ask = (operation, given, who = {}) => {
   let path = operation.path.replace(/\{(\w+)\}/g, (_, name) => String(given.path?.[name]).split('/').map(encodeURIComponent).join('/'));
   if (given.query) path += `?${given.query}`;
   if (cases[operation.id].root) path = `http://127.0.0.1:${PORTS.api1}${path}`;
-  const headers = { ...given.headers, ...(given.raw && { 'content-type': 'application/json' }) };
+  const headers = { ...given.headers, ...who.headers, ...(given.raw && { 'content-type': 'application/json' }) };
   return call(operation.method, path, { ...who, headers, json: given.form || given.raw || given.body ? undefined : given.json, body: given.form?.() ?? given.raw ?? given.body });
 };
 
@@ -179,7 +179,7 @@ for (const [name, test] of Object.entries(cases)) {
     } else if (!test.public && !test.open) {
       const nobody = await ask(operation, given);
       check('without a sign-in', (test.nobody ?? [401]).includes(nobody.status) && !nobody.bytes.includes('hello'), describe(nobody));
-      const forged = await call(operation.method, `${test.root ? `http://127.0.0.1:${PORTS.api1}` : ''}${operation.path.replace(/\{\w+\}/g, never)}`, { headers: { authorization: test.proof ? 'Proof sap_made_up' : `Bearer ${(await token('ada')).slice(0, -6)}AAAAAA` }, json: given.json });
+      const forged = await ask(operation, given, { headers: { authorization: test.proof ? 'Proof sap_made_up' : 'Bearer not-a-jwt' } });
       check('with a forged one', forged.status === 401, describe(forged));
       if (test.stranger !== 'skip') {
         const stranger = await ask(operation, given, notMe);

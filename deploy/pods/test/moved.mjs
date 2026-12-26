@@ -239,7 +239,7 @@ await part('nothing happened to the rows and to the former bucket', async () => 
   check('it was not asked for anything', asked.length > 50 && asked.every((c) => c.bucket !== FORMER), asked.filter((c) => c.bucket === FORMER).slice(0, 5));
   check('every call named the region of the present bucket', asked.every((c) => c.region === 'ap-south-1'), asked.find((c) => c.region !== 'ap-south-1'));
   const lists = asked.filter((c) => c.op === 'ListObjectVersions').map((c) => new URLSearchParams(c.query).get('prefix'));
-  check('versions are listed by one full name only', lists.length > 0 && lists.every((prefix) => prefix && /[0-9a-f-]{36}(\.light\.ogg)?$/.test(prefix)), lists.slice(0, 3));
+  check('versions are listed by one full name only', lists.length > 0 && lists.every((prefix) => prefix && /\/(?:object|(?:initial|[0-9a-f-]{36})(?:\.light\.ogg)?)$/.test(prefix)), lists.slice(0, 3));
 });
 
 await part('a bucket that keeps no versions works the same', async () => {
