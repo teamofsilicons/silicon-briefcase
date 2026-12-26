@@ -100,7 +100,7 @@ const cases = {
   grantPermission: { make: async () => ({ ...id((await newFile()).id), json: { principal: { type: 'silicon', id: people.scout }, access: ['read'] } }),
     wrong: [{ json: { principal: { type: 'carbon', id: 'nobody' }, access: ['read'] } }, { json: { principal: { type: 'carbon', id: people.ben }, access: ['own'] } }] },
   revokePermission: { make: async () => { const f = await newFile(); const grant = await share('ada', f.id, 'scout'); return { path: { entry_id: f.id, grant_id: grant.json.id } }; }, wrong: [{ path: { entry_id: doc.id, grant_id: never } }] },
-  inspectEffectivePermissions: { make: () => ({ json: { entry_ids: [doc.id], paths: ['Api'] } }), stranger: 'own', wrong: [{ json: { entry_ids: ['x'] } }] },
+  inspectEffectivePermissions: { make: () => ({ json: { entry_ids: [doc.id], paths: ['Api'] } }), stranger: 'own', theirs: (answer) => answer.status === 200 && answer.json.items.length === 0, wrong: [{ json: { entry_ids: ['x'] } }] },
   searchFiles: { make: () => ({ query: 'q=hello' }), stranger: 'own', wrong: [{ query: '' }] },
   submitReport: { make: () => ({ json: { message: 'only a test' } }), stranger: 'own', wrong: [{ json: { message: '' } }] },
   listNotifications: { stranger: 'own' },
@@ -184,7 +184,7 @@ for (const [name, test] of Object.entries(cases)) {
       if (test.stranger !== 'skip') {
         const stranger = await ask(operation, given, notMe);
         const text = stranger.bytes.toString();
-        if (test.stranger === 'own') check('somebody else gets only their own', stranger.status < 500 && !text.includes(doc.id) && !text.includes('hello') && !text.includes(top.id), describe(stranger));
+        if (test.stranger === 'own') check('somebody else gets only their own', test.theirs ? test.theirs(stranger) : stranger.status < 500 && !text.includes(doc.id) && !text.includes('hello') && !text.includes(top.id), describe(stranger));
         else check('somebody else gets nothing', hidden.includes(stranger.status), describe(stranger));
       }
     }
