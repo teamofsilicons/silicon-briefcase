@@ -2,7 +2,7 @@
 // rows, and the same question gives the owner its own. A superuser would see both, which is what makes this a test.
 import { PRESENT, call, check, end, file, folder, objects, one, part, people, randomUUID, s3, sql, start, until, upload, versions, webhook } from './kit.mjs';
 
-const user = 'briefcase_api';
+const user = 'briefcase_accounts_api';
 const as = (who) => `SELECT set_config('briefcase.org_id', '${people[who]}', true), set_config('briefcase.actor_type', 'carbon', true), set_config('briefcase.actor_id', '${people[who]}', true),
   set_config('briefcase.origin_app_id', '', true), set_config('briefcase.testing_environment_id', '', true), set_config('briefcase.request_id', 'rows', true);`;
 const attempt = (text, more) => sql(text, more).then((rows) => rows.did, (error) => error.message);

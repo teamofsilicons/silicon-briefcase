@@ -45,13 +45,16 @@ setup() {
 set -e
 install -m 600 /server.key "$PGDATA/server.key"; install -m 600 /server.crt "$PGDATA/server.crt"
 printf "ssl = on\nfsync = off\nlog_min_messages = warning\n" >> "$PGDATA/postgresql.conf"
-psql -v ON_ERROR_STOP=1 -U postgres -f /users.sql -c "create role briefcase login nosuperuser nocreatedb nocreaterole nobypassrls password 'owner-of-no-use'" \
+psql -v ON_ERROR_STOP=1 -U postgres \
+  -c "create role briefcase_accounts_api login nosuperuser nocreatedb nocreaterole nobypassrls password 'briefcase-api-local-only'" \
+  -c "create role briefcase_accounts_worker login nosuperuser nocreatedb nocreaterole bypassrls password 'briefcase-worker-local-only'" \
+  -c "create role briefcase login nosuperuser nocreatedb nocreaterole nobypassrls password 'owner-of-no-use'" \
   -c "create database briefcase owner briefcase template template0" -c "revoke all on database briefcase from public" \
-  -c "grant connect on database briefcase to briefcase_api, briefcase_worker"
+  -c "grant connect on database briefcase to briefcase_accounts_api, briefcase_accounts_worker"
 IN
   chmod 644 "$scratch/first.sh"
   docker cp -q "$scratch/server.key" "$P-db:/server.key" && docker cp -q "$scratch/server.crt" "$P-db:/server.crt" \
-    && docker cp -q "$here/../postgres/001_runtime_roles.sql" "$P-db:/users.sql" && docker cp -q "$scratch/first.sh" "$P-db:/docker-entrypoint-initdb.d/first.sh" \
+    && docker cp -q "$scratch/first.sh" "$P-db:/docker-entrypoint-initdb.d/first.sh" \
     && docker start "$P-db" >/dev/null || stop_here "the database could not be made"
   docker run -d --name "$P-s3" --label "$label" --network "container:$P" "$S3" >/dev/null || stop_here "no $S3"
   wait_for "the database" docker exec "$P-db" psql -h 127.0.0.1 -U postgres -d briefcase -c 'select 1'
@@ -66,7 +69,7 @@ IN
 }
 
 url() { echo "postgres://$1:$2@127.0.0.1:5432/briefcase?sslmode=verify-full&sslrootcert=/certificates/rds.pem"; }
-api_url=$(url briefcase_api briefcase-api-local-only); worker_url=$(url briefcase_worker briefcase-worker-local-only); owner_url=$(url briefcase owner-of-no-use)
+api_url=$(url briefcase_accounts_api briefcase-api-local-only); worker_url=$(url briefcase_accounts_worker briefcase-worker-local-only); owner_url=$(url briefcase owner-of-no-use)
 # like the pod: read-only disk, /tmp in memory, its user, its memory limit, no rights of any kind
 pod=(--label "$label" --network "container:$P" --read-only --tmpfs /tmp:size=300m,mode=1777 --user 65532:65532 --memory 512m --memory-swap 512m
   --cap-drop ALL --security-opt no-new-privileges -v "$P-certificates:/certificates:ro")
