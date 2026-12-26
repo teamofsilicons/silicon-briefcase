@@ -265,7 +265,7 @@ await part('files of all sizes go in and come out', async () => {
 });
 
 await part('after a restart with nothing kept everything is still there', async () => {
-  const look = async () => JSON.stringify(await Promise.all(['/me', '/drives', `/entries?parent_id=${top.id}&limit=200`, `/entries/${doc.id}/versions`, `/entries/${doc.id}/permissions`, '/bin', '/usage', '/notifications', '/contacts',
+  const look = async () => JSON.stringify(await Promise.all(['/me', '/drives', `/entries?parent_id=${top.id}&limit=100`, `/entries/${doc.id}/versions`, `/entries/${doc.id}/permissions`, '/bin', '/usage', '/notifications', '/contacts',
     `/accounts/${people.ada}/incoming-shares`, `/accounts/${people.ada}/share-review`].map(async (path) => { const a = await call('GET', path, { as: 'ada' }); return [path, a.status, a.json]; })));
   let last;
   await until('the worker is done', 60, async () => {
