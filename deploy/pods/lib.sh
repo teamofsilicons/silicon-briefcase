@@ -31,7 +31,7 @@ setup() {
   certificates
   docker volume create --label "$label" "$P-certificates" >/dev/null || stop_here "Docker does not work"
   # the stand-ins for our other projects, the guard of the storage, and the place where the tests run
-  docker run -d --name "$P" --label "$label" -v "$P-certificates:/certificates" -e BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET="$WEBHOOK_SECRET" \
+  docker run -d --name "$P" --label "$label" -v "$P-certificates:/certificates" -e BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET="$WEBHOOK_SECRET" -e REGIONS=strict \
     "$NODE" sh -c 'until [ -f /test/ready ]; do sleep 0.1; done; node /test/s3-guard.mjs & exec node /test/neighbours.mjs' >/dev/null || stop_here "no $NODE"
   docker cp -q "$here/test/." "$P:/test" && docker cp -q "$scratch/rds.pem" "$P:/certificates/" && docker cp -q "$scratch/pod-identity" "$P:/certificates/" || stop_here "files could not be copied"
   inside touch /test/ready
@@ -69,13 +69,13 @@ pod=(--label "$label" --network "container:$P" --read-only --tmpfs /tmp:size=300
 settings=(-e BRIEFCASE_ENVIRONMENT=development -e SILICON_BRIEFCASE_BACKEND_URL=http://127.0.0.1:8081 -e SILICON_BRIEFCASE_URL=http://localhost:4100
   -e SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9589 -e SILICON_ORGANIZATIONS_BACKEND_URL=http://127.0.0.1:9589 -e SILICON_CONTACTS_BACKEND_URL=http://127.0.0.1:9589
   -e BRIEFCASE_APP_SECRET="$APP_SECRET" -e BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET="$WEBHOOK_SECRET"
-  -e BRIEFCASE_S3_REGION=us-east-1 -e BRIEFCASE_S3_ENDPOINT_URL=http://127.0.0.1:9000 -e BRIEFCASE_S3_FORCE_PATH_STYLE=true
+  -e BRIEFCASE_S3_ENDPOINT_URL=http://127.0.0.1:9000 -e BRIEFCASE_S3_FORCE_PATH_STYLE=true
   -e "BRIEFCASE_PROOF_ISSUERS=briefcase.uploads.reserve=waveform|scribe briefcase.uploads.commit=waveform|scribe briefcase.uploads.status=waveform|scribe briefcase.uploads.cancel=waveform|scribe briefcase.folders.create=waveform|scribe briefcase.entries.list=waveform|scribe|interface briefcase.entries.trash=waveform|scribe|interface briefcase.files.read=waveform|scribe|interface briefcase.invitations.create=waveform|scribe|interface briefcase.link_access.update=waveform|scribe|interface"
   -e BRIEFCASE_PROOF_FIRST_PARTY_ISSUERS=interface -e BRIEFCASE_WORKER_MAINTENANCE_INTERVAL_SECONDS=2 -e BRIEFCASE_LOG_FILTER=silicon_briefcase=info)
 # the rights at the storage come like in EKS: from an address that hands them out against the pod's token
-present=(-e BRIEFCASE_S3_BUCKET=briefcase-present -e BRIEFCASE_S3_FORMER_BUCKET=briefcase-former
+present=(-e BRIEFCASE_S3_REGION=ap-south-1 -e BRIEFCASE_S3_BUCKET=briefcase-present -e BRIEFCASE_S3_FORMER_BUCKET=briefcase-former
   -e AWS_CONTAINER_CREDENTIALS_FULL_URI=http://127.0.0.1:9589/aws/credentials -e AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE=/certificates/pod-identity)
-former=(-e BRIEFCASE_S3_BUCKET=briefcase-former -e AWS_ACCESS_KEY_ID=host -e AWS_SECRET_ACCESS_KEY=host-secret)
+former=(-e BRIEFCASE_S3_REGION=us-east-1 -e BRIEFCASE_S3_BUCKET=briefcase-former -e AWS_ACCESS_KEY_ID=host -e AWS_SECRET_ACCESS_KEY=host-secret)
 
 # What the tests may ask for: start NAME [SETTING=VALUE...], and term, kill, wait, remove, logs, watch, peak, idle NAME.
 start() {

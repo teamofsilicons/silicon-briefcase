@@ -7,5 +7,5 @@
 setup
 echo "== migrate"
 migrate && migrate || stop_here "the migrations failed"          # the second time there is nothing to do
-run start; run rows
+run start; run moved; run rows
 finish

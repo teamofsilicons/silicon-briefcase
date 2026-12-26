@@ -11,6 +11,8 @@ const STORAGE = { host: '127.0.0.1', port: 9090 };
 const FORMER = 'briefcase-former', PRESENT = 'briefcase-present', PLAIN = 'briefcase-plain';
 // Who may use which bucket. The pods get nothing in the former one, not even reading.
 const RIGHTS = { host: [FORMER], pods: [PRESENT, PLAIN] };
+// A signature for another region than the bucket's is refused, as S3 does. The service's own tests use several.
+const REGIONS = process.env.REGIONS === 'strict' ? { [FORMER]: 'us-east-1', [PRESENT]: 'ap-south-1', [PLAIN]: 'ap-south-1' } : {};
 const SECRETS = { host: 'host-secret', pods: 'pods-secret' };
 
 const calls = [];
@@ -34,7 +36,7 @@ function operation(method, query, headers) {
 
 const hmac = (key, text) => createHmac('sha256', key).update(text).digest();
 
-/** The access key of a call whose signature is right, and otherwise nothing (AWS Signature Version 4). */
+/** The access key and region of a call whose signature is right, and otherwise nothing (AWS Signature Version 4). */
 function signer(request) {
   const [path, query = ''] = request.url.split('?');
   const pairs = query.split('&').filter(Boolean).map((pair) => (pair.includes('=') ? pair : `${pair}=`));
@@ -43,7 +45,7 @@ function signer(request) {
   const shown = (name) => new RegExp(`${name}=([^,\\s]+)`).exec(request.headers.authorization ?? '')?.[1];
   const [key, date, region, service] = ((linked ? inLink.get('X-Amz-Credential') : shown('Credential')) ?? '').split('/');
   const names = ((linked ? inLink.get('X-Amz-SignedHeaders') : shown('SignedHeaders')) ?? '').split(';');
-  if (!SECRETS[key]) return undefined;
+  if (!SECRETS[key]) return [];
   const canonical = [request.method, path, pairs.filter((pair) => !pair.startsWith('X-Amz-Signature=')).sort().join('&'),
     ...names.map((name) => `${name}:${(request.headers[name] ?? '').trim().replace(/ +/g, ' ')}`), '', names.join(';'),
     linked ? 'UNSIGNED-PAYLOAD' : request.headers['x-amz-content-sha256']].join('\n');
@@ -51,7 +53,7 @@ function signer(request) {
   const scope = `${date}/${region}/${service}/aws4_request`;
   const text = `AWS4-HMAC-SHA256\n${time}\n${scope}\n${createHash('sha256').update(canonical).digest('hex')}`;
   const secret = [date, region, service, 'aws4_request'].reduce(hmac, `AWS4${SECRETS[key]}`);
-  return hmac(secret, text).toString('hex') === (linked ? inLink.get('X-Amz-Signature') : shown('Signature')) ? key : undefined;
+  return hmac(secret, text).toString('hex') === (linked ? inLink.get('X-Amz-Signature') : shown('Signature')) ? [key, region] : [];
 }
 
 const refusal = (code) => `<?xml version="1.0"?><Error><Code>${code}</Code><Message>${code}</Message></Error>`;
@@ -68,9 +70,9 @@ createServer(async (request, response) => {
   const url = new URL(request.url, 'http://storage');
   const [, bucket, ...rest] = url.pathname.split('/');
   const name = decodeURIComponent(rest.join('/'));
-  const key = signer(request) ?? 'nobody';
+  const [key = 'nobody', region] = signer(request);
   const op = operation(request.method, url.searchParams, request.headers);
-  const call = { key, op, bucket, name, query: url.search.replace(/X-Amz-[^&]*&?/g, ''), status: 0 };
+  const call = { key, region, op, bucket, name, query: url.search.replace(/X-Amz-[^&]*&?/g, ''), status: 0 };
   calls.push(call);
   const refuse = (status, code) => {
     call.status = status;
@@ -79,6 +81,7 @@ createServer(async (request, response) => {
   };
   const from = (request.headers['x-amz-copy-source'] ?? '').replace(/^\//, '').split('/')[0];
   if (key === 'nobody') return refuse(403, 'SignatureDoesNotMatch');
+  if (REGIONS[bucket] && region !== REGIONS[bucket]) return refuse(400, 'AuthorizationHeaderMalformed');
   if (!RIGHTS[key]?.includes(bucket) || (from && !RIGHTS[key].includes(from))) return refuse(403, 'AccessDenied');
 
   const failure = failures.find((f) => f.times > 0 && f.op === op && (!f.name || name.includes(f.name)));
