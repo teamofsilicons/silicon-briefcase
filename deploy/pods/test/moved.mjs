@@ -195,7 +195,7 @@ await part('an upload that was open at the stop says: start again', async () => 
 /** Puts a file in the bin and lets the worker delete it for good now, not after its days in the bin. */
 async function gone(id, bin = true) {
   if (bin) check('in the bin', (await call('DELETE', `/entries/${id}`, { as: 'ada' })).status === 204);
-  await sql(bin ? `UPDATE briefcase.entries SET purge_after = clock_timestamp() - interval '1 second' WHERE entry_id = '${id}'`
+  await sql(bin ? `UPDATE briefcase.entries SET purge_after = clock_timestamp() WHERE entry_id = '${id}'`
     : `UPDATE briefcase.entries SET self_destruct_at = clock_timestamp() - interval '1 second' WHERE entry_id = '${id}'`);
   await until('the file is gone for good', 90, async () => await one(`SELECT count(*) FROM briefcase.entries WHERE entry_id = '${id}'`) === '0');
 }
