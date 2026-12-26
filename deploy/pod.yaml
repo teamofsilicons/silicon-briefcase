@@ -17,7 +17,7 @@ needs:
   files:
     # A new bucket of our own. What it needs besides being private:
     # - Versioning on. Versions that are no longer the newest are removed after 30 days. A file somebody deletes for
-    #   good does not wait for that: the worker removes every version of it (the two rights under `aws`).
+    #   good does not wait for that: the worker removes every version of it (the last two rights under `aws`).
     # - Unfinished uploads in parts are removed after 7 days.
     # - Files move to Glacier Instant Retrieval after 3 days.
     # - CORS: PUT and GET from the website's address, the header ETag readable, so browsers send files here themselves.
@@ -30,6 +30,7 @@ needs:
       browser: true
   aws:
     - "lambda:InvokeFunction"      # only the function that makes previews (deploy/render), only the worker calls it
+    - "s3:GetObjectVersion"        # only on our own bucket: every file saved there is read by its exact version
     - "s3:ListBucketVersions"      # only on our own bucket: finds every version of one name
     - "s3:DeleteObjectVersion"     # only on our own bucket: removes them, when a file is deleted for good
   valkey: false                    # what copies share is in Postgres
