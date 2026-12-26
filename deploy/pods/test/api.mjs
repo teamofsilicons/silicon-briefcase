@@ -51,7 +51,7 @@ const appFile = async (issuer = app, name = fresh()) => {
 };
 const review = async () => {
   await call('PUT', `/accounts/${people.ada}/incoming-shares`, { as: 'ada', json: { allow_from_anyone: false } });
-  const entry = await newFile({}, 'ben'); const asked = await share('ben', entry.id, 'ada');
+  const entry = await newFile({}, 'eve'); const asked = await share('eve', entry.id, 'ada');
   if (asked.status !== 202) throw new Error(`no review: ${describe(asked)}`);
   const list = await call('GET', `/accounts/${people.ada}/share-review`, { as: 'ada' });
   return list.json.items[0].id;
