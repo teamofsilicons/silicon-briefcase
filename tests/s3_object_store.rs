@@ -6,7 +6,7 @@
 //! set; the AWS credential chain and endpoint come from the same
 //! `BRIEFCASE_S3_*` variables the services use.
 //!
-//! `.github/workflows/pod.yml` runs them against S3Mock behind
+//! `.github/workflows/pod.yml` runs them against `S3Mock` behind
 //! `deploy/pods/test/s3-guard.mjs`, which checks signatures like S3 does.
 
 use std::time::Duration;
@@ -421,7 +421,7 @@ async fn bytes_move_through_memory_and_vanish_with_every_version() -> anyhow::Re
         content_type: "text/plain",
     };
     store.relay_object(relay).await?;
-    assert!(read(&whole).await? == bytes);
+    assert_eq!(read(&whole).await?, bytes);
     // Neither a wrong digest nor a source that changed gets through.
     let refused = new_key()?;
     let wrong = store.relay_object(RelayObjectRequest {
@@ -475,7 +475,7 @@ async fn bytes_move_through_memory_and_vanish_with_every_version() -> anyhow::Re
         store
             .complete_multipart(destination, &key, &session, &parts, size)
             .await?;
-        assert!(read(&key).await? == bytes);
+        assert_eq!(read(&key).await?, bytes);
         store.erase(&stored, &key, None).await?;
         assert_eq!(held(&settings, &stored, &key).await?, 0);
     }
@@ -505,7 +505,7 @@ async fn bytes_move_through_memory_and_vanish_with_every_version() -> anyhow::Re
             Err(ObjectStoreError::NotFound)
         ));
     }
-    assert!(read(&neighbour).await? == bytes);
+    assert_eq!(read(&neighbour).await?, bytes);
     store.erase(&stored, &neighbour, None).await?;
     store.erase(&waiting, &source_key, None).await?;
     tokio::fs::remove_file(scratch).await?;
