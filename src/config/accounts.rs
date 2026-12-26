@@ -319,7 +319,7 @@ mod tests {
     use secrecy::SecretString;
     use url::Url;
 
-    use super::{ProofIssuers, is_loopback_host, known_issuer, validate_prefixed_secret};
+    use super::{ProofIssuers, is_loopback_host, validate_prefixed_secret};
 
     #[test]
     fn proof_issuers_are_scope_scoped_and_deny_by_default() -> Result<(), String> {
