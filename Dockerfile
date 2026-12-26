@@ -1,7 +1,10 @@
 # syntax=docker/dockerfile:1.7
+#
+# docker build .                 the pod: three small programs and nothing else (deploy/pods/README.md)
+# docker build --target host .   the same programs for the production host of today (deploy/base-tier/README.md)
 
 # Debian 11: programs built here also run on the production host itself, which has glibc 2.34.
-FROM rust:1.98.0-bullseye AS builder
+FROM rust:1.98.0-bullseye AS host-builder
 ARG CARGO_BUILD_JOBS=2
 WORKDIR /workspace
 COPY . .
@@ -12,16 +15,16 @@ RUN --mount=type=cache,id=silicon-briefcase-cargo-registry,target=/usr/local/car
     && install -D -m 0755 target/release/briefcase-worker /opt/silicon-briefcase/briefcase-worker \
     && install -D -m 0755 target/release/briefcase-migrate /opt/silicon-briefcase/briefcase-migrate
 
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim AS host
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 briefcase \
     && useradd --system --uid 10001 --gid briefcase --no-create-home --home-dir /nonexistent briefcase
 
-COPY --from=builder /opt/silicon-briefcase/briefcase-api /usr/local/bin/briefcase-api
-COPY --from=builder /opt/silicon-briefcase/briefcase-worker /usr/local/bin/briefcase-worker
-COPY --from=builder /opt/silicon-briefcase/briefcase-migrate /usr/local/bin/briefcase-migrate
+COPY --from=host-builder /opt/silicon-briefcase/briefcase-api /usr/local/bin/briefcase-api
+COPY --from=host-builder /opt/silicon-briefcase/briefcase-worker /usr/local/bin/briefcase-worker
+COPY --from=host-builder /opt/silicon-briefcase/briefcase-migrate /usr/local/bin/briefcase-migrate
 
 USER 10001:10001
 
@@ -35,3 +38,20 @@ STOPSIGNAL SIGTERM
 # immutable image it serves the API from. An ENTRYPOINT would swallow that
 # choice and pass the name to the API as an argument instead.
 CMD ["briefcase-api"]
+
+FROM rust:1.98.0-bookworm AS pod-builder
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,id=silicon-briefcase-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=silicon-briefcase-target-bookworm,target=/src/target,sharing=locked \
+    cargo build --locked --release --bins \
+    && install -D -m 0755 -t /out target/release/briefcase-api target/release/briefcase-worker target/release/briefcase-migrate
+
+# No shell, no package manager, no website. The disk can be read-only except /tmp.
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=pod-builder /out/ /
+ENV BRIEFCASE_BIND_ADDR=0.0.0.0:8080 \
+    BRIEFCASE_WORKER_BIND_ADDR=0.0.0.0:8080 \
+    BRIEFCASE_TEMPORARY_DIRECTORY=/tmp/silicon-briefcase
+EXPOSE 8080
+CMD ["/briefcase-api"]

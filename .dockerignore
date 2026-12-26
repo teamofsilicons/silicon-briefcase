@@ -6,8 +6,7 @@ deploy/aws/production.env
 **/secrets
 target
 **/target
-web/node_modules
-docs-site/node_modules
+**/node_modules
 docs-site/dist
 dist
 web/dist/*

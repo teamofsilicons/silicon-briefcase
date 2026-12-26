@@ -109,6 +109,7 @@ build_and_push() {
   # rather than the laptop's.
   docker buildx build \
     --platform linux/arm64 \
+    --target host \
     --tag "$uri" \
     --file "$REPOSITORY_ROOT/Dockerfile" \
     --provenance false \

@@ -1,0 +1,98 @@
+// Stands between the pods and the storage of the tests (S3Mock), which accepts everybody. It checks the signature of
+// every call like S3 does, refuses what that access key may not do, writes down every call, and can fail one on request.
+//
+//   GET  /__calls        [{key, op, bucket, name, query, status}]
+//   POST /__fail         {op, times, when: "before" | "after", name}   answer 500, without or with doing the work
+import { createHash, createHmac } from 'node:crypto';
+import { createServer, request as ask } from 'node:http';
+
+const PORT = 9000;
+const STORAGE = { host: '127.0.0.1', port: 9090 };
+const FORMER = 'briefcase-former', PRESENT = 'briefcase-present', PLAIN = 'briefcase-plain';
+// Who may use which bucket. The pods get nothing in the former one, not even reading.
+const RIGHTS = { host: [FORMER], pods: [PRESENT, PLAIN] };
+const SECRETS = { host: 'host-secret', pods: 'pods-secret' };
+
+const calls = [];
+let failures = [];
+
+function operation(method, query, headers) {
+  const has = (name) => query.has(name);
+  if (method === 'PUT') {
+    const copy = 'x-amz-copy-source' in headers;
+    if (has('partNumber')) return copy ? 'UploadPartCopy' : 'UploadPart';
+    return copy ? 'CopyObject' : 'PutObject';
+  }
+  if (method === 'POST') return has('uploads') ? 'CreateMultipartUpload' : has('delete') ? 'DeleteObjects' : 'CompleteMultipartUpload';
+  if (method === 'DELETE') return has('uploadId') ? 'AbortMultipartUpload' : has('versionId') ? 'DeleteObjectVersion' : 'DeleteObject';
+  if (method === 'HEAD') return 'HeadObject';
+  if (has('uploads')) return 'ListMultipartUploads';
+  if (has('uploadId')) return 'ListParts';
+  if (has('versions')) return 'ListObjectVersions';
+  return has('list-type') ? 'ListObjects' : 'GetObject';
+}
+
+const hmac = (key, text) => createHmac('sha256', key).update(text).digest();
+
+/** The access key of a call whose signature is right, and otherwise nothing (AWS Signature Version 4). */
+function signer(request) {
+  const [path, query = ''] = request.url.split('?');
+  const pairs = query.split('&').filter(Boolean).map((pair) => (pair.includes('=') ? pair : `${pair}=`));
+  const inLink = new URLSearchParams(query);
+  const linked = inLink.has('X-Amz-Signature');
+  const shown = (name) => new RegExp(`${name}=([^,\\s]+)`).exec(request.headers.authorization ?? '')?.[1];
+  const [key, date, region, service] = ((linked ? inLink.get('X-Amz-Credential') : shown('Credential')) ?? '').split('/');
+  const names = ((linked ? inLink.get('X-Amz-SignedHeaders') : shown('SignedHeaders')) ?? '').split(';');
+  if (!SECRETS[key]) return undefined;
+  const canonical = [request.method, path, pairs.filter((pair) => !pair.startsWith('X-Amz-Signature=')).sort().join('&'),
+    ...names.map((name) => `${name}:${(request.headers[name] ?? '').trim().replace(/ +/g, ' ')}`), '', names.join(';'),
+    linked ? 'UNSIGNED-PAYLOAD' : request.headers['x-amz-content-sha256']].join('\n');
+  const time = linked ? inLink.get('X-Amz-Date') : request.headers['x-amz-date'];
+  const scope = `${date}/${region}/${service}/aws4_request`;
+  const text = `AWS4-HMAC-SHA256\n${time}\n${scope}\n${createHash('sha256').update(canonical).digest('hex')}`;
+  const secret = [date, region, service, 'aws4_request'].reduce(hmac, `AWS4${SECRETS[key]}`);
+  return hmac(secret, text).toString('hex') === (linked ? inLink.get('X-Amz-Signature') : shown('Signature')) ? key : undefined;
+}
+
+const refusal = (code) => `<?xml version="1.0"?><Error><Code>${code}</Code><Message>${code}</Message></Error>`;
+
+createServer(async (request, response) => {
+  if (request.url === '/__calls') return response.end(JSON.stringify(calls));
+  if (request.url === '/__fail') {
+    let text = '';
+    for await (const part of request) text += part;
+    const wish = JSON.parse(text);
+    failures = wish.op ? [...failures, { times: 1, when: 'before', ...wish }] : [];
+    return response.end('{}');
+  }
+  const url = new URL(request.url, 'http://storage');
+  const [, bucket, ...rest] = url.pathname.split('/');
+  const name = decodeURIComponent(rest.join('/'));
+  const key = signer(request) ?? 'nobody';
+  const op = operation(request.method, url.searchParams, request.headers);
+  const call = { key, op, bucket, name, query: url.search.replace(/X-Amz-[^&]*&?/g, ''), status: 0 };
+  calls.push(call);
+  const refuse = (status, code) => {
+    call.status = status;
+    request.resume();
+    response.writeHead(status, { 'content-type': 'application/xml', connection: 'close' }).end(request.method === 'HEAD' ? undefined : refusal(code));
+  };
+  const from = (request.headers['x-amz-copy-source'] ?? '').replace(/^\//, '').split('/')[0];
+  if (key === 'nobody') return refuse(403, 'SignatureDoesNotMatch');
+  if (!RIGHTS[key]?.includes(bucket) || (from && !RIGHTS[key].includes(from))) return refuse(403, 'AccessDenied');
+
+  const failure = failures.find((f) => f.times > 0 && f.op === op && (!f.name || name.includes(f.name)));
+  if (failure) failure.times -= 1;
+  if (failure?.when === 'before') return refuse(500, 'InternalError');
+
+  const passed = ask({ ...STORAGE, method: request.method, path: request.url, headers: request.headers }, (answer) => {
+    if (failure) { answer.resume(); return refuse(500, 'InternalError'); }
+    call.status = answer.statusCode;
+    response.writeHead(answer.statusCode, answer.headers);
+    answer.pipe(response);
+  });
+  passed.on('error', () => { if (!response.headersSent) refuse(502, 'InternalError'); else response.destroy(); });
+  request.on('error', () => passed.destroy());
+  response.on('close', () => { if (!response.writableFinished) passed.destroy(); });
+  request.pipe(passed);
+}).listen(PORT, '127.0.0.1');
