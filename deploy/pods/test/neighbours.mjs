@@ -136,7 +136,7 @@ async function answer(request, body) {
   }
 
   // Organizations
-  if (path.startsWith('/v1/integrations/briefcase/')) {
+  if (path.startsWith('/v1/integrations/briefcase/') && path !== '/v1/integrations/briefcase/share-check') {
     const person = personOf(credential ?? '');
     if (!person) return [401, { error: { message: 'Sign in again.' } }];
     const [what, org, action] = path.slice('/v1/integrations/briefcase/'.length).split('/');
