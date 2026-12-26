@@ -3,19 +3,21 @@
 # docker build .                 the pod: our programs and nothing else (deploy/pods/README.md)
 # docker build --target host .   the same programs for the production host of today (deploy/base-tier/README.md)
 
-# Debian 11: programs built here also run on the production host itself, which has glibc 2.34.
-FROM rust:1.98.0-bullseye AS host-builder
+# Debian 13 is the pod baseline. Keep the builder and runtime together because a program built on 13 does not start on 12.
+FROM rust:1-trixie AS host-builder
 ARG CARGO_BUILD_JOBS=2
 WORKDIR /workspace
+COPY rust-toolchain.toml .
+RUN rustup toolchain install --no-self-update
 COPY . .
 RUN --mount=type=cache,id=silicon-briefcase-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=silicon-briefcase-target-bullseye,target=/workspace/target,sharing=locked \
+    --mount=type=cache,id=silicon-briefcase-target-trixie,target=/workspace/target,sharing=locked \
     cargo build --locked --release --bins --jobs "$CARGO_BUILD_JOBS" \
     && install -D -m 0755 target/release/briefcase-api /opt/silicon-briefcase/briefcase-api \
     && install -D -m 0755 target/release/briefcase-worker /opt/silicon-briefcase/briefcase-worker \
     && install -D -m 0755 target/release/briefcase-migrate /opt/silicon-briefcase/briefcase-migrate
 
-FROM debian:bookworm-slim AS host
+FROM debian:13-slim AS host
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
@@ -39,17 +41,19 @@ STOPSIGNAL SIGTERM
 # choice and pass the name to the API as an argument instead.
 CMD ["briefcase-api"]
 
-FROM rust:1.98.0-bookworm AS pod-builder
+FROM rust:1-trixie AS pod-builder
 WORKDIR /src
+COPY rust-toolchain.toml .
+RUN rustup toolchain install --no-self-update
 COPY . .
 RUN --mount=type=cache,id=silicon-briefcase-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=silicon-briefcase-target-bookworm,target=/src/target,sharing=locked \
+    --mount=type=cache,id=silicon-briefcase-target-trixie,target=/src/target,sharing=locked \
     cargo build --locked --release --bins \
     && install -D -m 0755 -t /out target/release/briefcase-api target/release/briefcase-worker \
        target/release/briefcase-migrate target/release/briefcase-check-files
 
 # No shell, no package manager, no website. The disk can be read-only except /tmp.
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=pod-builder /out/ /
 ENV BRIEFCASE_BIND_ADDR=0.0.0.0:8080 \
     BRIEFCASE_WORKER_BIND_ADDR=0.0.0.0:8080 \
