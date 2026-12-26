@@ -1,5 +1,5 @@
 // The programs start with the settings of deploy/pod.yaml, say whether they are well, and write logs a machine can read.
-import { check, end, host, part, one, ready, sql, start, until, PORTS } from './kit.mjs';
+import { check, checkFiles, end, host, part, one, ready, sql, start, until, PORTS } from './kit.mjs';
 
 const live = ['BRIEFCASE_ENVIRONMENT=production', 'BRIEFCASE_S3_ENDPOINT_URL=', 'BRIEFCASE_S3_FORCE_PATH_STYLE=', 'BRIEFCASE_PROOF_ISSUERS=', 'BRIEFCASE_PROOF_FIRST_PARTY_ISSUERS=',
   'SILICON_BRIEFCASE_BACKEND_URL=https://backend.briefcase.example', 'SILICON_BRIEFCASE_URL=https://briefcase.example', 'SILICON_ACCOUNTS_BACKEND_URL=https://accounts.example',
@@ -26,6 +26,13 @@ await part('nothing runs with more rights in the database than it needs', async 
     const made = await sql('CREATE TABLE briefcase.not_allowed (x int)', { user }).then(() => 'made', (error) => error.message);
     check(`${user} cannot make tables`, /permission denied/.test(made), made);
   }
+});
+
+await part('the check of all files proves nothing where there is nothing', async () => {
+  const said = await checkFiles();
+  check('with an empty database it is not right', said.code === 1 && said['files in the database'] === 0 && said.text.includes('NOT right'), said);
+  const refused = await checkFiles('api');
+  check("with the API's user it does not run", refused.code === 1 && /does not see every row/.test(refused.text), refused);
 });
 
 await part('the API does not serve with a user the row rules do not hold for', async () => {
@@ -57,4 +64,4 @@ await part('both end when they are told to', async () => {
     check(`${name} ends in time without an error`, code === '0' && Date.now() - started < 25_000, [code, Date.now() - started]);
   }
 });
-end(20);
+end(22);

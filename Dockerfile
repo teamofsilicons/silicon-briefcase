@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# docker build .                 the pod: three small programs and nothing else (deploy/pods/README.md)
+# docker build .                 the pod: our programs and nothing else (deploy/pods/README.md)
 # docker build --target host .   the same programs for the production host of today (deploy/base-tier/README.md)
 
 # Debian 11: programs built here also run on the production host itself, which has glibc 2.34.
@@ -45,7 +45,8 @@ COPY . .
 RUN --mount=type=cache,id=silicon-briefcase-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=silicon-briefcase-target-bookworm,target=/src/target,sharing=locked \
     cargo build --locked --release --bins \
-    && install -D -m 0755 -t /out target/release/briefcase-api target/release/briefcase-worker target/release/briefcase-migrate
+    && install -D -m 0755 -t /out target/release/briefcase-api target/release/briefcase-worker \
+       target/release/briefcase-migrate target/release/briefcase-check-files
 
 # No shell, no package manager, no website. The disk can be read-only except /tmp.
 FROM gcr.io/distroless/cc-debian12:nonroot

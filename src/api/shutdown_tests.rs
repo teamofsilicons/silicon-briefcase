@@ -56,6 +56,7 @@ fn client(address: std::net::SocketAddr, token: &str) -> anyhow::Result<Client> 
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
 async fn an_upload_cut_off_by_an_update_says_so_and_can_be_sent_again() -> anyhow::Result<()> {
     let store = MemoryStore::default();
     let Some(w) = World::with_store(Arc::new(store.clone())).await? else {
@@ -63,6 +64,7 @@ async fn an_upload_cut_off_by_an_update_says_so_and_can_be_sent_again() -> anyho
     };
     let (_, mut settings, webhook) = test_state(w.f.state.database.clone())?;
     settings.shutdown_timeout = Duration::from_secs(7);
+    settings.upload_timeout = Duration::from_secs(30);
     let scratch = tempfile::tempdir()?;
     let target = StorageTarget {
         bucket: "briefcase-test".to_owned(),

@@ -78,7 +78,7 @@ present=(-e BRIEFCASE_S3_REGION=ap-south-1 -e BRIEFCASE_S3_BUCKET=briefcase-pres
   -e AWS_CONTAINER_CREDENTIALS_FULL_URI=http://127.0.0.1:9589/aws/credentials -e AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE=/certificates/pod-identity)
 former=(-e BRIEFCASE_S3_REGION=us-east-1 -e BRIEFCASE_S3_BUCKET=briefcase-former -e AWS_ACCESS_KEY_ID=host -e AWS_SECRET_ACCESS_KEY=host-secret)
 
-# What the tests may ask for: start NAME [SETTING=VALUE...], and term, kill, wait, remove, logs, watch, peak, idle NAME.
+# What the tests may ask for: start NAME [SETTING=VALUE...], term, kill, wait, remove, logs, watch, peak and idle NAME, and check USER.
 start() {
   local name=$1 port command more=(); shift
   docker rm -fv "$P-$name" >/dev/null 2>&1
@@ -107,6 +107,9 @@ serve() {
     logs) docker logs --tail "${1:-300}" "$P-$name" 2>&1 ;;
     watch) nohup docker stats --format '{{.MemUsage}}' "$P-$name" > "$scratch/memory-$name" 2>/dev/null & echo $! > "$scratch/watch-$name" ;;
     peak) kill "$(cat "$scratch/watch-$name")"; perl -pe 's/\e\[[0-9;]*[A-Za-z]//g' "$scratch/memory-$name" | awk 'NF' | bytes | sort -n | tail -1 ;;
+    # Runs the program that compares every file with the database. The last line is its exit code.
+    check) local user="$worker_url"; [ "$name" = api ] && user="$api_url"
+      docker run --rm "${pod[@]}" "${settings[@]}" "${present[@]}" -e BRIEFCASE_WORKER_DATABASE_URL="$user" "$image" /briefcase-check-files 2>&1; echo "$?" ;;
     idle) docker stats --no-stream --format '{{.MemUsage}}' "$P-$name" | bytes ;;
     *) echo "unknown $verb" ;;
   esac

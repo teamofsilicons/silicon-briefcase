@@ -209,7 +209,7 @@ async fn serve_until_shutdown(
                     return result;
                 }
                 stopping.end_uploads();
-                server.await
+                (&mut server).await
             };
             if let Ok(result) = tokio::time::timeout_at(until, finished).await {
                 result

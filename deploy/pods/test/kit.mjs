@@ -196,6 +196,18 @@ export async function host(...words) {
   unlinkSync(file);
   return text;
 }
+/** What /briefcase-check-files says, as the user of the worker or the API: { code, 'files in the database': 9, 'files in the database, missing': 0, ... } */
+export async function checkFiles(user = 'worker') {
+  const lines = (await host('check', user)).split('\n'), said = { code: Number(lines.pop()), text: lines.join('\n') };
+  let section = '';
+  for (const line of lines) {
+    const [, inner, name, number] = /^( *)(.+): (\d+)$/.exec(line) ?? [];
+    if (!name) continue;
+    if (!inner) section = name;
+    said[inner ? `${section}, ${name}` : name] = Number(number);
+  }
+  return said;
+}
 export const ready = (name, seconds = 40) => until(`${name} is not ready`, seconds, async () => (await fetch(`http://127.0.0.1:${PORTS[name]}/readyz`)).ok);
 export async function start(name, ...settings) { await host('start', name, ...settings); await ready(name); }
 
