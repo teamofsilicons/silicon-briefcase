@@ -1,8 +1,7 @@
 // Uploads that break: whatever happens in the middle of one, no half file is ever seen, no storage is counted, nothing
 // is left lying around, and sending the same again under the same key works. Then six large ones at once.
-import { connect } from 'node:net';
 import { Readable } from 'node:stream';
-import { PORTS, PRESENT, WAITING, call, calls, check, describe, direct, end, failNext, folder, form, host, one, part, people, randomBytes, randomUUID, ready, s3, sha, sleep, sql, start, token, until, upload, versions } from './kit.mjs';
+import { PORTS, PRESENT, WAITING, beginUpload, browserBody, call, calls, check, describe, direct, end, failNext, folder, form, host, one, part, people, randomBytes, randomUUID, ready, s3, sha, sleep, sql, start, token, until, upload, versions } from './kit.mjs';
 
 const MB = 1 << 20;
 await start('api1'); await start('worker1');
@@ -15,24 +14,8 @@ const names = async () => {
   return answer.json.items.map((e) => e.name);
 };
 
-/** The body of an upload as a browser writes it. */
-function body(name, bytes) {
-  const line = 'pods-test-line';
-  const head = Buffer.from(`--${line}\r\ncontent-disposition: form-data; name="parent_id"\r\n\r\n${top.id}\r\n--${line}\r\ncontent-disposition: form-data; name="file"; filename="${name}"\r\ncontent-type: application/octet-stream\r\n\r\n`);
-  const tail = Buffer.from(`\r\n--${line}--\r\n`);
-  return { type: `multipart/form-data; boundary=${line}`, head, tail, size: head.length + bytes + tail.length };
-}
-/** Opens an upload by hand, so that the test decides what is sent and when it stops. `length` false: not announced. */
-async function begin(name, bytes, { key, length = true, announce = 0 } = {}) {
-  const wrap = body(name, bytes), socket = connect(PORTS.api1, '127.0.0.1');
-  let answer = '', closed = false;
-  socket.on('data', (data) => { answer += data; }); socket.on('close', () => { closed = true; }); socket.on('error', () => {});
-  await new Promise((done, fail) => { socket.once('connect', done); socket.once('error', fail); });
-  socket.write(`POST /api/v1/uploads HTTP/1.1\r\nhost: 127.0.0.1\r\nauthorization: Bearer ${await token('ada')}\r\nidempotency-key: ${key}\r\ncontent-type: ${wrap.type}\r\n${length ? `content-length: ${wrap.size + announce}` : 'transfer-encoding: chunked'}\r\n\r\n`);
-  const send = (data) => new Promise((done) => { if (closed || socket.destroyed) return done(); socket.write(length ? data : Buffer.concat([Buffer.from(`${data.length.toString(16)}\r\n`), data, Buffer.from('\r\n')]), () => done()); setTimeout(done, 20_000).unref(); });
-  await send(wrap.head);
-  return { socket, send, wrap, answer: () => answer, closed: () => closed };
-}
+const body = (name, bytes) => browserBody(top.id, name, bytes);
+const begin = (name, bytes, more) => beginUpload(top.id, name, bytes, more);
 const sessions = async () => [...(await (await s3('GET', PRESENT, '', 'uploads')).text()).matchAll(/<Key>(.*?)<\/Key>/g)].map((m) => m[1]);
 // What waits in the bucket: uploads in parts that are open, whole bodies, and the rows that say so.
 const open = async () => (await sessions()).filter((name) => name.startsWith(WAITING));

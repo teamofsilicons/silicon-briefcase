@@ -21,11 +21,14 @@ stop_here() { echo "STOPPED: $*"; exit 1; }
 wait_for() { local what=$1 i; shift; for i in $(seq 240); do "$@" >/dev/null 2>&1 && return 0; sleep 0.5; done; stop_here "$what did not start"; }
 inside() { docker exec "$P" "$@"; }
 
-certificates() { # a certificate authority of our own and the database's certificate, as RDS has them
+certificates() { # a certificate authority of our own, the database's certificate, as RDS has them, and one for the stand-ins of Postmark and Gemini
   (cd "$scratch" && openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Briefcase test CA" -keyout ca.key -out rds.pem \
     && openssl req -newkey rsa:2048 -nodes -subj "/CN=127.0.0.1" -keyout server.key -out server.csr \
     && printf 'subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n' > names \
     && openssl x509 -req -in server.csr -CA rds.pem -CAkey ca.key -CAcreateserial -days 2 -extfile names -out server.crt \
+    && openssl req -newkey rsa:2048 -nodes -subj "/CN=outside" -keyout outside.key -out outside.csr \
+    && printf 'subjectAltName=DNS:api.postmarkapp.com,DNS:generativelanguage.googleapis.com\nbasicConstraints=CA:FALSE\n' > outside-names \
+    && openssl x509 -req -in outside.csr -CA rds.pem -CAkey ca.key -CAcreateserial -days 2 -extfile outside-names -out outside.crt \
     && printf 'token-of-the-pod' > pod-identity && chmod 644 ./*) >"$scratch/openssl.log" 2>&1 || { cat "$scratch/openssl.log"; stop_here "no certificates"; }
 }
 
@@ -34,9 +37,10 @@ setup() {
   docker volume create --label "$label" "$P-certificates" >/dev/null || stop_here "Docker does not work"
   # the stand-ins for our other projects, the guard of the storage, and the place where the tests run
   docker network create --internal --label "$label" "$P" >/dev/null || stop_here "no network"
-  docker run -d --name "$P" --network "$P" --label "$label" -v "$P-certificates:/certificates" -e BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET="$WEBHOOK_SECRET" -e REGIONS=strict -e BRIEFCASE_S3_KEY_PREFIX="$KEY_PREFIX" \
+  # Only here do Postmark and Gemini have other addresses. Every container below shares these names.
+  docker run -d --name "$P" --network "$P" --label "$label" --add-host api.postmarkapp.com:127.0.0.1 --add-host generativelanguage.googleapis.com:127.0.0.1 -v "$P-certificates:/certificates" -e BRIEFCASE_ACCOUNTS_WEBHOOK_SECRET="$WEBHOOK_SECRET" -e REGIONS=strict -e BRIEFCASE_S3_KEY_PREFIX="$KEY_PREFIX" \
     "$NODE" sh -c 'until [ -f /test/ready ]; do sleep 0.1; done; node /test/s3-guard.mjs & exec node /test/neighbours.mjs' >/dev/null || stop_here "no $NODE"
-  docker cp -q "$here/test/." "$P:/test" && docker cp -q "$scratch/rds.pem" "$P:/certificates/" && docker cp -q "$scratch/pod-identity" "$P:/certificates/" || stop_here "files could not be copied"
+  docker cp -q "$here/test/." "$P:/test" && docker cp -q "$scratch/outside.key" "$P:/test/" && docker cp -q "$scratch/outside.crt" "$P:/test/" && docker cp -q "$scratch/rds.pem" "$P:/certificates/" && docker cp -q "$scratch/pod-identity" "$P:/certificates/" || stop_here "files could not be copied"
   inside touch /test/ready
   wait_for "the storage guard" inside wget -qO- http://127.0.0.1:9000/__calls
   # the database, made like the real one: the owner of the tables is no superuser, everybody comes in over TLS
