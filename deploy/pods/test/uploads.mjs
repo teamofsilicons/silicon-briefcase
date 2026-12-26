@@ -76,9 +76,10 @@ await part('a large upload waits in the bucket and is taken away afterwards', as
   // And if the storage does not delete it at that moment, the worker does it later.
   for (const op of ['DeleteObject', 'DeleteObjectVersion']) await failNext({ op, name: WAITING, times: 1000 });
   const sent = await upload('ada', 'stays.bin', large, { fields });
-  await sleep(1500); await failNext({});
+  await until('the waiting body remains', 20, async () => (await bodies()).length === 1 && await written() === 1).catch(() => undefined);
   check('the file is saved all the same', sent.status === 201, describe(sent));
   check('its waiting body is still there', (await bodies()).length === 1 && await written() === 1, [await bodies(), await written()]);
+  await failNext({});
 });
 
 await part('the sender disappears in the middle', async () => {

@@ -27,8 +27,11 @@ BEGIN
             TO briefcase_accounts_api;
         GRANT SELECT ON
             briefcase.account_uuid_mappings, briefcase.effective_permission_grants,
-            briefcase.entry_previews, briefcase.identifier_path_aliases, briefcase.invite_history
+            briefcase.entry_previews, briefcase.invite_history
             TO briefcase_accounts_api;
+        IF to_regclass('briefcase.identifier_path_aliases') IS NOT NULL THEN
+            GRANT SELECT ON briefcase.identifier_path_aliases TO briefcase_accounts_api;
+        END IF;
         GRANT SELECT, INSERT, DELETE ON
             briefcase.bug_reports, briefcase.contact_connections, briefcase.share_review_senders,
             briefcase.silicon_share_allowances
