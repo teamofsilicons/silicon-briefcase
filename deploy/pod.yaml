@@ -41,6 +41,7 @@ env:
   SILICON_ORGANIZATIONS_BACKEND_URL: Where Organizations answers
   SILICON_CONTACTS_BACKEND_URL: Where Contacts answers
   BRIEFCASE_S3_REGION: Where the present bucket is
+  BRIEFCASE_S3_KEY_PREFIX: The folder for new files, accounts. The default, organizations, is the one from before Accounts
   BRIEFCASE_S3_FORMER_BUCKET: The bucket whose name saved files still carry. They are read from the present one, in its region
   BRIEFCASE_S3_ACCELERATE: true, when transfer acceleration is on
   BRIEFCASE_FILES_URL: The CloudFront address in front of the bucket
@@ -60,12 +61,8 @@ optional:                          # the server starts without them
   - SILICON_ACCOUNTS_BACKEND_URL
   - SILICON_ORGANIZATIONS_BACKEND_URL
   - SILICON_CONTACTS_BACKEND_URL
-  - BRIEFCASE_S3_REGION
-  - BRIEFCASE_S3_FORMER_BUCKET
   - BRIEFCASE_S3_ACCELERATE
   - BRIEFCASE_FILES_URL            # without it files are read straight from the bucket
-  - BRIEFCASE_PROOF_ISSUERS
-  - BRIEFCASE_PROOF_FIRST_PARTY_ISSUERS
   - BRIEFCASE_RENDER_FUNCTION      # without it there are no made previews
   - BRIEFCASE_LOG_FILTER
   - BRIEFCASE_GEMINI_API_KEY       # without it search goes by words, not by meaning
