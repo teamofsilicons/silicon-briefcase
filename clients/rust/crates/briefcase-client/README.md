@@ -2,11 +2,11 @@
 
 Last updated: 2026-12-26
 
-`briefcase-client` 5.5.0 is the official client for the Briefcase 5.5 contract, including incoming share settings. The caller owns persistence, session refresh and UI.
+`briefcase-client` 5.6.0 is the official client for the Briefcase 5.5 contract, including incoming share settings. The caller owns persistence, session refresh and UI.
 
 ```toml
 [dependencies]
-briefcase-client = { version = "5.5.0", features = ["accounts"] }
+briefcase-client = { version = "5.6.0", features = ["accounts"] }
 ```
 
 ```rust,no_run

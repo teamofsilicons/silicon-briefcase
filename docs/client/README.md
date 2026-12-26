@@ -1,12 +1,12 @@
 # Briefcase Rust client
 
-`briefcase-client` 5.5.0 is the official client for the Briefcase 5.5 contract, including incoming share settings. The caller owns persistence, session refresh and UI.
+`briefcase-client` 5.6.0 is the official client for the Briefcase 5.5 contract, including incoming share settings. The caller owns persistence, session refresh and UI.
 
-Versions up to 5.5.0 use `https://api.briefcase.teamofsilicons.com`, the next version `https://backend.briefcase.teamofsilicons.com`; `DEFAULT_API_URL` is always the address for the version you have.
+Since 5.6.0 the client uses `https://backend.briefcase.teamofsilicons.com`. The address of versions up to 5.5.0, `https://api.briefcase.teamofsilicons.com`, no longer answers.
 
 ```toml
 [dependencies]
-briefcase-client = { version = "5.5.0", features = ["accounts"] }
+briefcase-client = { version = "5.6.0", features = ["accounts"] }
 ```
 
 ```rust,no_run

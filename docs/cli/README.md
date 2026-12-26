@@ -7,7 +7,7 @@ silicon-apps install briefcase
 briefcase --help
 ```
 
-Versions up to 5.5.0 use `https://api.briefcase.teamofsilicons.com`, and their options for other addresses are `--url` and `--accounts-url`; the addresses and options here belong to the next version.
+The addresses and options here belong to 5.6.0 and later. Versions up to 5.5.0 use `https://api.briefcase.teamofsilicons.com`, which no longer answers. After the update, sign in once more. See [what changed in 5.6.0](https://github.com/teamofsilicons/silicon-briefcase/blob/main/docs/releases/5.6.0.md).
 
 ## Sign in
 
