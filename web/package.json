@@ -27,7 +27,7 @@
     "@radix-ui/react-tabs": "1.1.22",
     "@radix-ui/react-tooltip": "1.3.0",
     "@tanstack/react-query": "5.104.1",
-    "@teamofsilicons/silicon-ui": "0.5.0",
+    "@teamofsilicons/silicon-ui": "0.10.0",
     "@vercel/oidc-aws-credentials-provider": "3.3.17",
     "fflate": "0.8.2",
     "lucide-react": "1.52.0",

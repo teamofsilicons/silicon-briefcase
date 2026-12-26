@@ -65,7 +65,7 @@ function ReviewList({ drive }: { drive: string }) {
           const sender = offer.sender.id || offer.sender.uuid;
           const detail = [sender, accessLabel(offer.access), offer.type === "folder" && offer.inherit ? "Includes contents" : null, offer.expires_at ? `Until ${date(offer.expires_at)}` : null].filter(Boolean).join(" · ");
           return <Row wide key={offer.id} lead={<Tile><Icon size={16} /></Tile>} title={offer.name} detail={detail}>
-            <Button size="sm" disabled={action.isPending} onClick={() => action.mutate({ id: offer.id, decision: "accept" })}>Accept {offer.type === "folder" ? "Folder" : "File"}</Button>
+            <Button size="sm" disabled={action.isPending} onClick={() => action.mutate({ id: offer.id, decision: "accept" })}>{offer.type === "folder" ? "Accept Folder" : "Accept File"}</Button>
             <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate({ id: offer.id, decision: "allow_sender" })}>Allow Sender</Button>
             <Button size="sm" variant="ghost" disabled={action.isPending} onClick={() => action.mutate({ id: offer.id, decision: "dismiss" })}>Dismiss</Button>
           </Row>;

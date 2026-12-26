@@ -69,7 +69,7 @@ export function ShareAccess({ endpoint, folder, busy, minutes, setMinutes, act }
       <Input label="Expires after (minutes)" type="number" min={1} max={43200} step={1} placeholder="No expiry" value={minutes} onChange={event => setMinutes(event.target.value)} description={minutes ? "Expiring shares allow viewing and downloading only, for up to 30 days." : undefined} />
     </div>
     <div className={styles.shareActions}>
-      <Button type="submit" loading={busy} disabled={kind === "account" ? !recipient : (!target || !!organizations.error)}>Share {kind === "team" ? "with Team" : kind === "organization" ? "with Organization" : "Access"}</Button>
+      <Button type="submit" loading={busy} disabled={kind === "account" ? !recipient : (!target || !!organizations.error)}>{kind === "team" ? "Share with Team" : kind === "organization" ? "Share with Organization" : "Share Access"}</Button>
     </div>
     </form>
     {editingContact ? <ContactEditor initial={editingContact} onClose={() => setEditingContact(null)} onSaved={setRecipient} /> : null}
