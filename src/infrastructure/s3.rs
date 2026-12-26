@@ -1091,14 +1091,24 @@ impl ObjectStore for S3ObjectStore {
         size: u64,
         checksum_sha256: &[u8; 32],
     ) -> Result<StoredObject, ObjectStoreError> {
-        let body = ByteStream::read_from()
-            .path(path)
-            .length(Length::Exact(size))
-            .build()
-            .await
-            .map_err(|error| ObjectStoreError::Internal(error.into()))?;
-        self.put_body(target, key, content_type, size, checksum_sha256, body)
-            .await
+        let mut attempt = 1;
+        loop {
+            let body = ByteStream::read_from()
+                .path(path)
+                .length(Length::Exact(size))
+                .build()
+                .await
+                .map_err(|error| ObjectStoreError::Internal(error.into()))?;
+            let sent = self
+                .put_body(target, key, content_type, size, checksum_sha256, body)
+                .await;
+            match sent {
+                Err(error) if try_again(&error, &mut attempt) => {
+                    tokio::time::sleep(RELAY_PAUSE).await;
+                }
+                settled => return settled,
+            }
+        }
     }
 
     async fn relay_object(
