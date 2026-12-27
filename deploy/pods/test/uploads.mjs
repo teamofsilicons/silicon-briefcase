@@ -191,7 +191,7 @@ await part('six files of 300 MB at once', async () => {
   check('all are saved', answers.every((a) => a.status === 201 && a.json.size === size), answers.map(describe));
   // Downloads of the same size through the program, at the same time.
   const downloads = await Promise.all(answers.map(async (a) => {
-    const answer = await fetch(`http://127.0.0.1:${PORTS.api1}/api/v1/entries/${a.json.id}/content`, { headers: { authorization: `Bearer ${await token('ada')}` } });
+    const answer = await fetch(`http://127.0.0.1:${PORTS.api1}/api/entries/${a.json.id}/content`, { headers: { authorization: `Bearer ${await token('ada')}` } });
     let bytes = 0; for await (const chunk of answer.body) bytes += chunk.length; return bytes;
   }));
   check('and come back whole', downloads.every((bytes) => bytes === size), downloads);

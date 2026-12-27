@@ -86,7 +86,7 @@ mod url_tests {
 
     fn mapper() -> anyhow::Result<ResponseMapper> {
         Ok(ResponseMapper::new(
-            &Url::parse("https://api.example/api/v1/")?,
+            &Url::parse("https://api.example/api/")?,
             Url::parse("https://site.example/")?,
         )
         .with_labels(BTreeMap::from([("Ada1".to_owned(), "c:ada".to_owned())])))
@@ -152,7 +152,7 @@ mod url_tests {
         );
         assert_eq!(
             mapper.content_url("Ada1", &path, "inline")?.as_str(),
-            "https://api.example/api/v1/paths/Ada1/notes/plan.md?disposition=inline"
+            "https://api.example/api/paths/Ada1/notes/plan.md?disposition=inline"
         );
         // A drive whose owner's id Briefcase has not learned is named by uuid.
         assert_eq!(
@@ -163,11 +163,11 @@ mod url_tests {
             mapper
                 .api_path_url("c:ada", &path, Some("disposition=inline"))?
                 .as_str(),
-            "https://api.example/api/v1/paths/c:ada/notes/plan.md?disposition=inline"
+            "https://api.example/api/paths/c:ada/notes/plan.md?disposition=inline"
         );
         assert_eq!(
             mapper.public_api_url("c:ada", &path, None)?.as_str(),
-            "https://api.example/api/v1/public/c:ada/notes/plan.md"
+            "https://api.example/api/public/c:ada/notes/plan.md"
         );
         Ok(())
     }
@@ -224,7 +224,7 @@ impl ResponseMapper {
     /// Where files are uploaded, as browsers reach it.
     pub(crate) fn uploads_url(&self) -> Url {
         let mut url = self.public_api_base.clone();
-        url.set_path("/api/v1/uploads");
+        url.set_path("/api/uploads");
         url
     }
 

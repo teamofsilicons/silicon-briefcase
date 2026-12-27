@@ -30,8 +30,8 @@ export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } 
   const [report, setReport] = useState("");
   const [bucket, setBucket] = useState({ bucket_name: "", region: "us-east-1", role_arn: "", prefix: "briefcase", aws_account_id: "", encryption_mode: "sse_s3", kms_key_arn: "" });
   const chosen = initialDrives.items.find(item => item.owner.uuid === drive);
-  const usage = useQuery({ queryKey: ["storage-usage"], queryFn: () => api.get<StorageUsage>("/v1/usage/storage") });
-  const shareSettingsPath = `/v1/accounts/${encodeURIComponent(drive)}/incoming-shares`;
+  const usage = useQuery({ queryKey: ["storage-usage"], queryFn: () => api.get<StorageUsage>("/usage/storage") });
+  const shareSettingsPath = `/accounts/${encodeURIComponent(drive)}/incoming-shares`;
   const shareSettingsKey = ["incoming-shares", drive];
   const incoming = useQuery({
     queryKey: shareSettingsKey,
@@ -97,7 +97,7 @@ export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } 
           <h2 id="storage-title" className={styles.title}>Bring your own storage</h2>
           <p className={styles.description}>Connect an S3 bucket for future uploads. Existing versions stay where they are. Briefcase verifies read, write and deletion before using the bucket.</p>
         </div>
-        <form data-sq="surface" className={styles.box} onSubmit={event => { event.preventDefault(); void act(async () => { const result = await api.put<{ status: string; failure_reason: string | null }>("/v1/storage/configuration", { ...bucket, drive, kms_key_arn: bucket.encryption_mode === "sse_kms" ? bucket.kms_key_arn : null }); if (result.status !== "configured") throw new Error(result.failure_reason || "The bucket did not pass verification; the previous storage configuration is still active."); }, "Storage verified and connected"); }}>
+        <form data-sq="surface" className={styles.box} onSubmit={event => { event.preventDefault(); void act(async () => { const result = await api.put<{ status: string; failure_reason: string | null }>("/storage/configuration", { ...bucket, drive, kms_key_arn: bucket.encryption_mode === "sse_kms" ? bucket.kms_key_arn : null }); if (result.status !== "configured") throw new Error(result.failure_reason || "The bucket did not pass verification; the previous storage configuration is still active."); }, "Storage verified and connected"); }}>
           <div className={styles.fields}>
             {([{ key: "bucket_name", label: "Bucket name" }, { key: "region", label: "AWS region" }, { key: "role_arn", label: "Role ARN" }, { key: "prefix", label: "Object prefix" }, { key: "aws_account_id", label: "AWS account ID" }] as const).map(field => <Input key={field.key} label={field.label} required value={bucket[field.key]} onChange={event => setBucket(previous => ({ ...previous, [field.key]: event.target.value }))} />)}
             <Select label="Encryption" value={bucket.encryption_mode} onValueChange={encryption_mode => setBucket(previous => ({ ...previous, encryption_mode }))} options={[{ value: "sse_s3", label: "S3 managed encryption" }, { value: "sse_kms", label: "KMS encryption" }]} />
@@ -114,7 +114,7 @@ export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } 
           <h2 id="report-title" className={styles.title}>Report a problem</h2>
           <p className={styles.description}>Describe what happened, what you expected, and how to reproduce it.</p>
         </div>
-        <form data-sq="surface" className={styles.box} onSubmit={event => { event.preventDefault(); void act(() => api.post("/v1/reports", { message: report }, { idempotencyKey: true }), "Report submitted"); }}>
+        <form data-sq="surface" className={styles.box} onSubmit={event => { event.preventDefault(); void act(() => api.post("/reports", { message: report }, { idempotencyKey: true }), "Report submitted"); }}>
           <Input label="Problem details" value={report} onChange={event => setReport(event.target.value)} required />
           <div className={styles.end}><Button loading={busy} variant="secondary" size="sm">Send Report</Button></div>
         </form>

@@ -6,7 +6,7 @@
 //! workflow inside it, and moves it to the recoverable bin when it finishes
 //! (including after an ordinary test error).
 //!
-//! `BRIEFCASE_LIVE_API_URL` is the API base (`http://127.0.0.1:4101/api/v1/`
+//! `BRIEFCASE_LIVE_API_URL` is the API base (`http://127.0.0.1:4101/api/`
 //! locally), `BRIEFCASE_LIVE_BEARER_TOKEN` a Silicon Accounts access token
 //! issued to Briefcase (`briefcase login` stores one;
 //! `briefcase login status --json` shows who it is for), and the optional

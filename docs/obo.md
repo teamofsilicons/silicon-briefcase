@@ -4,7 +4,7 @@ Briefcase 4 accepts Silicon Accounts **User verification proofs** on its delegat
 
 The backend verifies the proof at Accounts and checks the issuer against `BRIEFCASE_PROOF_ISSUERS`. The proof's represented immutable account UUID acts in its own drive. Ordinary issuers are confined to `apps/{issuer}/`; explicitly configured first-party issuers can reach what the represented account may reach, including shares and custodial drives. File permissions remain in force.
 
-| Scope | POST route under `/api/v1` |
+| Scope | POST route under `/api` |
 | --- | --- |
 | `briefcase.folders.create` | `/obo/folders/create` |
 | `briefcase.entries.list` | `/obo/entries/list` |

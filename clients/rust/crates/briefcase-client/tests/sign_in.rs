@@ -40,7 +40,7 @@ fn oauth(status: u16, error: &str, description: &str) -> ResponseTemplate {
 
 async fn device_authorization(server: &MockServer, expires_in: u64) {
     Mock::given(method("POST"))
-        .and(path("/v1/device/authorize"))
+        .and(path("/device/authorize"))
         .and(body_partial_json(json!({"client_id": "briefcase"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "device_code": "sad_device_secret",
@@ -61,7 +61,7 @@ async fn a_device_sign_in_waits_through_pending_and_slow_down_then_returns_the_a
     device_authorization(&server, 600).await;
     let poll = || {
         Mock::given(method("POST"))
-            .and(path("/v1/oauth/token"))
+            .and(path("/oauth/token"))
             .and(body_string_contains(
                 "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code",
             ))
@@ -146,7 +146,7 @@ async fn a_denied_device_sign_in_names_the_code() {
     let server = MockServer::start().await;
     device_authorization(&server, 600).await;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/token"))
+        .and(path("/oauth/token"))
         .respond_with(oauth(400, "access_denied", "The Carbon denied it."))
         .mount(&server)
         .await;
@@ -170,7 +170,7 @@ async fn a_device_code_that_expires_stops_the_wait() {
     let server = MockServer::start().await;
     device_authorization(&server, 2).await;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/token"))
+        .and(path("/oauth/token"))
         .respond_with(oauth(400, "authorization_pending", "Not approved yet."))
         .mount(&server)
         .await;
@@ -189,7 +189,7 @@ async fn a_device_code_that_expires_stops_the_wait() {
     let server = MockServer::start().await;
     device_authorization(&server, 600).await;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/token"))
+        .and(path("/oauth/token"))
         .respond_with(oauth(400, "expired_token", "The device code expired."))
         .mount(&server)
         .await;
@@ -209,11 +209,11 @@ async fn a_device_code_that_expires_stops_the_wait() {
 async fn an_app_without_device_sign_ins_is_told_exactly_that() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/device/authorize"))
+        .and(path("/device/authorize"))
         .respond_with(ResponseTemplate::new(400).set_body_json(json!({"error": {
             "code": "unauthorized_client",
             "message": "The app 'briefcase' hasn't turned on device sign-ins, so its tools can't start one.",
-            "hint": "Its owner turns it on with PATCH /v1/apps/{app_id}/signin-config."
+            "hint": "Its owner turns it on with PATCH /apps/{app_id}/signin-config."
         }})))
         .mount(&server)
         .await;
@@ -230,7 +230,7 @@ async fn an_app_without_device_sign_ins_is_told_exactly_that() {
 async fn a_short_lived_token_is_exchanged_with_the_client_id_alone() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/token"))
+        .and(path("/oauth/token"))
         .and(body_string_contains(
             "grant_type=urn%3Asilicon%3Aparams%3Aoauth%3Agrant-type%3Aslt",
         ))
@@ -275,7 +275,7 @@ async fn every_refused_short_lived_token_reason_has_its_own_code() {
     ] {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/v1/oauth/token"))
+            .and(path("/oauth/token"))
             .respond_with(oauth(400, "invalid_grant", description))
             .mount(&server)
             .await;
@@ -319,7 +319,7 @@ async fn something_that_is_not_a_short_lived_token_is_refused_before_anything_is
 async fn an_app_without_a_public_client_cannot_exchange_short_lived_tokens() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/token"))
+        .and(path("/oauth/token"))
         .respond_with(oauth(
             401,
             "unauthorized_client",
@@ -339,7 +339,7 @@ async fn an_app_without_a_public_client_cannot_exchange_short_lived_tokens() {
 async fn a_refresh_rotates_the_pair_and_a_reused_token_ends_the_sign_in() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/token"))
+        .and(path("/oauth/token"))
         .and(body_string_contains("grant_type=refresh_token"))
         .and(body_string_contains("refresh_token=sar_one"))
         .and(body_string_contains("client_id=briefcase"))
@@ -349,7 +349,7 @@ async fn a_refresh_rotates_the_pair_and_a_reused_token_ends_the_sign_in() {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/token"))
+        .and(path("/oauth/token"))
         .respond_with(oauth(
             400,
             "invalid_grant",
@@ -373,7 +373,7 @@ async fn a_refresh_rotates_the_pair_and_a_reused_token_ends_the_sign_in() {
 async fn revoking_sends_the_refresh_token_with_the_client_id_and_reads_the_outcome() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/revoke"))
+        .and(path("/oauth/revoke"))
         .and(body_string_contains("token=sar_one"))
         .and(body_string_contains("token_type_hint=refresh_token"))
         .and(body_string_contains("client_id=briefcase"))

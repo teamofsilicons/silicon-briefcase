@@ -328,7 +328,7 @@ impl FromStr for RuntimeEnvironment {
 /// The versioned API under the backend's address.
 fn api_base(backend: &Url) -> Url {
     let mut base = backend.clone();
-    base.set_path("/api/v1/");
+    base.set_path("/api/");
     base
 }
 

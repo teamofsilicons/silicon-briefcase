@@ -3,7 +3,7 @@
  * unseals it, refreshes the access token only when it has under 30 seconds left (the browser's session keeper and page
  * loads refresh well before that), and forwards the request to the app's service with `Authorization: Bearer`:
  *
- *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{SILICON_BRIEFCASE_BACKEND_URL}/api/v1/items?q=x`), the body streamed,
+ *   method, path and query exactly as sent (`/api/items?q=x` → `{SILICON_BRIEFCASE_BACKEND_URL}/api/items?q=x`), the body streamed,
  *   and only the headers in lib/server/forward.ts (cookies and the browser's own Authorization never leave this site).
  *
  * The answer comes back streamed with its status and an allowlist of headers, private to this browser and not kept
@@ -35,7 +35,7 @@ async function handle(request: NextRequest): Promise<NextResponse> {
   const method = request.method.toUpperCase();
   const rest = request.nextUrl.pathname.startsWith(PREFIX) ? request.nextUrl.pathname.slice(PREFIX.length) : "";
   const path = upstreamPath(rest);
-  if (!path) return json(400, errorBody("invalid_path", `${method} /api/${rest} has an empty, dot or encoded-slash segment, so it is not forwarded.`, "Call /api/<the service's own path>, for example /api/v1/items."));
+  if (!path) return json(400, errorBody("invalid_path", `${method} /api/${rest} has an empty, dot or encoded-slash segment, so it is not forwarded.`, "Call /api/<the service's own path>, for example /api/items."));
   const problem = sameOriginProblem(request);
   if (problem) return json(403, errorBody("cross_site_request", problem, "Use this site's own pages."));
 
@@ -80,7 +80,7 @@ async function handle(request: NextRequest): Promise<NextResponse> {
 
   const bodyless = method === "HEAD" || upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
   const response = new NextResponse(bodyless ? null : upstream.body, { status: upstream.status, headers: relayResponseHeaders(upstream.headers) });
-  if (/^v1\/(entries\/[^/]+\/(content|download|preview)|paths\/)/.test(path) && !upstream.headers.get("content-type")?.includes("application/json")) response.headers.set("content-security-policy", "default-src 'none'; sandbox; style-src 'unsafe-inline'");
+  if (/^/(entries\/[^/]+\/(content|download|preview)|paths\/)/.test(path) && !upstream.headers.get("content-type")?.includes("application/json")) response.headers.set("content-security-policy", "default-src 'none'; sandbox; style-src 'unsafe-inline'");
   if (rotated) writeSession(response, session);
   return response;
 }

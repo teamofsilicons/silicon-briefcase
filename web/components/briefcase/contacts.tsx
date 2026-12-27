@@ -46,7 +46,7 @@ export function ContactEditor({ initial, onClose, onSaved }: { initial?: Person;
     try {
       const level = Number(trust);
       if (!Number.isInteger(level) || level < 1 || level > 255) throw new Error("Choose a whole trust level from 1 to 255.");
-      const contact = await api.post<Contact>("/v1/contacts", { id: person.uuid, name: name.trim(), trust: level });
+      const contact = await api.post<Contact>("/contacts", { id: person.uuid, name: name.trim(), trust: level });
       await Promise.all([cache.invalidateQueries({ queryKey: ["contacts"] }), cache.invalidateQueries({ queryKey: ["people"] }), cache.invalidateQueries({ queryKey: ["recipient"] }), cache.invalidateQueries({ queryKey: ["files", "shared"] })]);
       onSaved?.(contactPerson(contact)); notify.success("Contact saved in Silicon Contacts"); onClose();
     } catch (failure) { setError(message(failure)); } finally { setBusy(false); }
@@ -82,7 +82,7 @@ export function ContactsPage() {
   async function connect(enabled: boolean) {
     setBusy(true); setFailure("");
     try {
-      await api.put("/v1/contacts/connection", { enabled });
+      await api.put("/contacts/connection", { enabled });
       // Clear private contact projections, including previously resolved recipient pictures.
       cache.removeQueries({ queryKey: ["recipient"] });
       cache.removeQueries({ queryKey: ["people"] });

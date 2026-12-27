@@ -283,8 +283,8 @@ struct DelegatedInvite {
     entry_id: Uuid,
     invitation: InvitationRequest,
 }
-pub(crate) const OBO_INVITE_PATH: &str = "/api/v1/obo/invitations";
-pub(crate) const OBO_LINK_PATH: &str = "/api/v1/obo/link-access";
+pub(crate) const OBO_INVITE_PATH: &str = "/api/obo/invitations";
+pub(crate) const OBO_LINK_PATH: &str = "/api/obo/link-access";
 
 pub(crate) async fn delegated_invite(
     State(state): State<AppState>,

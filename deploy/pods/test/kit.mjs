@@ -73,7 +73,7 @@ export async function call(method, path, { as, proof: shown, json, body, headers
   if (shown) all.authorization = `Proof ${shown}`;
   if (json !== undefined) all['content-type'] ??= 'application/json';
   if (key !== null && !['GET', 'HEAD'].includes(method)) all['idempotency-key'] = key ?? randomUUID();
-  const url = path.startsWith('http') ? path : `http://127.0.0.1:${PORTS[at]}${path.startsWith('/webhook') || path.endsWith('z') ? '' : '/api/v1'}${path}`;
+  const url = path.startsWith('http') ? path : `http://127.0.0.1:${PORTS[at]}${path.startsWith('/webhook') || path === '/health' || path.endsWith('z') ? '' : '/api'}${path}`;
   const answer = await fetch(url, { method, headers: all, body: json === undefined ? body : JSON.stringify(json), redirect: 'manual', signal, duplex });
   const bytes = Buffer.from(await answer.arrayBuffer());
   let value;
@@ -114,7 +114,7 @@ export async function beginUpload(parent, name, bytes, { key, length = true, ann
   let answer = '', closed = false;
   socket.on('data', (data) => { answer += data; }); socket.on('close', () => { closed = true; }); socket.on('error', () => {});
   await new Promise((done, fail) => { socket.once('connect', done); socket.once('error', fail); });
-  socket.write(`POST /api/v1/uploads HTTP/1.1\r\nhost: 127.0.0.1\r\nauthorization: Bearer ${await token('ada')}\r\nidempotency-key: ${key}\r\ncontent-type: ${wrap.type}\r\n${length ? `content-length: ${wrap.size + announce}` : 'transfer-encoding: chunked'}\r\n\r\n`);
+  socket.write(`POST /api/uploads HTTP/1.1\r\nhost: 127.0.0.1\r\nauthorization: Bearer ${await token('ada')}\r\nidempotency-key: ${key}\r\ncontent-type: ${wrap.type}\r\n${length ? `content-length: ${wrap.size + announce}` : 'transfer-encoding: chunked'}\r\n\r\n`);
   const send = (data) => new Promise((done) => { if (closed || socket.destroyed) return done(); socket.write(length ? data : Buffer.concat([Buffer.from(`${data.length.toString(16)}\r\n`), data, Buffer.from('\r\n')]), () => done()); setTimeout(done, 20_000).unref(); });
   await send(wrap.head);
   return { socket, send, wrap, answer: () => answer, closed: () => closed };

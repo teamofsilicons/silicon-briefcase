@@ -1,4 +1,4 @@
-//! `GET /api/v1/entries/{entry_id}/archive`: what a zip, tar, tar.gz,
+//! `GET /api/entries/{entry_id}/archive`: what a zip, tar, tar.gz,
 //! tar.zst or 7z file holds, listed without extracting anything.
 //!
 //! The caller needs read access to the file, exactly as for its content.

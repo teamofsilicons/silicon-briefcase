@@ -211,7 +211,7 @@ impl Client {
             let mut path = url
                 .path_segments_mut()
                 .map_err(|()| Error::Configuration("base URL cannot have a path".into()))?;
-            // The trailing empty segment of ".../api/v1/" would otherwise
+            // The trailing empty segment of ".../api/" would otherwise
             // survive and produce a double slash.
             path.pop_if_empty();
             for segment in segments {
@@ -409,7 +409,7 @@ mod tests {
 
     fn client() -> Client {
         Client::new_unchecked(
-            Config::new("https://briefcase.example/api/v1/")
+            Config::new("https://briefcase.example/api/")
                 .unwrap()
                 .with_token("token"),
         )
@@ -421,14 +421,14 @@ mod tests {
         let client = client();
         assert_eq!(
             client.api_url(&["entries"]).unwrap().as_str(),
-            "https://briefcase.example/api/v1/entries"
+            "https://briefcase.example/api/entries"
         );
         assert_eq!(
             client
                 .api_url(&["entries", "01a0", "content"])
                 .unwrap()
                 .as_str(),
-            "https://briefcase.example/api/v1/entries/01a0/content"
+            "https://briefcase.example/api/entries/01a0/content"
         );
     }
 
@@ -451,7 +451,7 @@ mod tests {
                 .api_url(&["paths", "c:ada", "notes/plan.md"])
                 .unwrap()
                 .as_str(),
-            "https://briefcase.example/api/v1/paths/c:ada/notes%2Fplan.md"
+            "https://briefcase.example/api/paths/c:ada/notes%2Fplan.md"
         );
     }
 

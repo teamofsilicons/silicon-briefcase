@@ -2,16 +2,16 @@
 //!
 //! An entry's permanent address names its drive by the owner's id and
 //! continues with the entry's path: `https://briefcase.teamofsilicons.com/c:ada/notes/plan.md`.
-//! The API resolves it at `GET /api/v1/paths/{owner}/{path}` (the owner as a
+//! The API resolves it at `GET /api/paths/{owner}/{path}` (the owner as a
 //! `c:`/`si:` id or as the account's uuid), and anyone holding a link to a
-//! link-shared entry reads it at `GET /api/v1/public/{owner}/{path}`.
+//! link-shared entry reads it at `GET /api/public/{owner}/{path}`.
 //!
 //! Addresses keep working when things move:
 //!
 //! - an id the owner gave up answers `308` with the address under the
 //!   owner's current id (Silicon Accounts reports every change by webhook);
 //! - addresses from before personal drives, `/org/{org}/{path}` and
-//!   `/api/v1/public/{org}/{path}`, resolve through the aliases the cutover
+//!   `/api/public/{org}/{path}`, resolve through the aliases the cutover
 //!   recorded when it moved each organization's files into drives.
 //!
 //! Without `Authorization` an address serves only what anyone with the link
@@ -51,7 +51,7 @@ use crate::{
     infrastructure::accounts::DriveOwner,
 };
 
-/// `GET /api/v1/paths/{owner}/{path}`: one entry, or its bytes with
+/// `GET /api/paths/{owner}/{path}`: one entry, or its bytes with
 /// `disposition`.
 pub(crate) async fn resolve(
     State(state): State<AppState>,
@@ -66,7 +66,7 @@ pub(crate) async fn resolve(
     resolve_in_owner(&state, &headers, &uri, &owner, path, query).await
 }
 
-/// `GET /api/v1/paths/{owner}`: the top of the owner's drive.
+/// `GET /api/paths/{owner}`: the top of the owner's drive.
 pub(crate) async fn resolve_root(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -103,7 +103,7 @@ pub(crate) async fn resolve_legacy(
     serve(&state, &headers, &drive, path, query).await
 }
 
-/// `GET /api/v1/public/{owner}/{path}`: what anyone with the link may read.
+/// `GET /api/public/{owner}/{path}`: what anyone with the link may read.
 /// `owner` is a `c:`/`si:` id, an account uuid, or a pre-migration
 /// organization whose files moved into drives.
 pub(crate) async fn public(

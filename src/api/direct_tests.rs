@@ -86,7 +86,7 @@ async fn one_repeated_call_sends_resumes_and_finishes_an_upload() -> anyhow::Res
             ("idempotency-key", key),
             ("cloudfront-viewer-country", country),
         ];
-        let uri = "/api/v1/uploads/direct";
+        let uri = "/api/uploads/direct";
         let (status, _, body) = send(&w, Method::POST, uri, &headers, Some(manifest)).await?;
         anyhow::Ok((status, serde_json::from_slice::<Value>(&body)?))
     };
@@ -148,7 +148,7 @@ async fn one_repeated_call_sends_resumes_and_finishes_an_upload() -> anyhow::Res
 
     let id = stored["id"].as_str().unwrap_or_default();
     let auth = [("authorization", bearer.as_str())];
-    let uri = format!("/api/v1/entries/{id}/download");
+    let uri = format!("/api/entries/{id}/download");
     let (status, _, read) = send(&w, Method::GET, &uri, &auth, None).await?;
     assert_eq!(status, StatusCode::OK);
     assert!(read == bytes, "the stored file is the sent file");
@@ -201,7 +201,7 @@ async fn one_repeated_call_sends_resumes_and_finishes_an_upload() -> anyhow::Res
     let headers = headers
         .each_ref()
         .map(|(name, value)| (*name, value.as_str()));
-    let uri = "/api/v1/uploads/direct";
+    let uri = "/api/uploads/direct";
     let (status, _, _) = send(&w, Method::POST, uri, &headers, Some(&manifest)).await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
     Ok(())
@@ -229,7 +229,7 @@ async fn readers_that_ask_are_sent_to_storage_for_large_files() -> anyhow::Resul
         }
     };
 
-    let download = format!("/api/v1/entries/{big}/download");
+    let download = format!("/api/entries/{big}/download");
     let (status, headers, body) = get(format!("{download}?direct=true"), None).await?;
     assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
     assert!(body.is_empty());
@@ -250,14 +250,13 @@ async fn readers_that_ask_are_sent_to_storage_for_large_files() -> anyhow::Resul
     assert_eq!((status, body.len()), (StatusCode::OK, large.len()));
     assert_eq!(headers["cache-control"], "private, no-cache");
     let tag = headers["etag"].to_str()?.to_owned();
-    let (status, _, body) =
-        get(format!("/api/v1/entries/{small}/content?direct=true"), None).await?;
+    let (status, _, body) = get(format!("/api/entries/{small}/content?direct=true"), None).await?;
     assert_eq!((status, body.as_slice()), (StatusCode::OK, &b"%PDF"[..]));
     // Whoever holds these bytes already gets neither.
     let (status, _, body) = get(format!("{download}?direct=true"), Some(tag)).await?;
     assert_eq!((status, body.len()), (StatusCode::NOT_MODIFIED, 0));
 
-    let by_path = format!("/api/v1/paths/{}/papers/big.pdf", w.ada.id);
+    let by_path = format!("/api/paths/{}/papers/big.pdf", w.ada.id);
     let uri = format!("{by_path}?disposition=inline&direct=true");
     let (status, headers, _) = get(uri, None).await?;
     assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
@@ -265,12 +264,12 @@ async fn readers_that_ask_are_sent_to_storage_for_large_files() -> anyhow::Resul
 
     // The link anyone may open works the same way, and not before it is opened.
     let public = format!(
-        "/api/v1/public/{}/papers/big.pdf?view=inline&direct=true",
+        "/api/public/{}/papers/big.pdf?view=inline&direct=true",
         w.ada.id
     );
     let (status, _, _) = send(&w, Method::GET, &public, &[], None).await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let access = format!("/api/v1/entries/{big}/link-access");
+    let access = format!("/api/entries/{big}/link-access");
     let (status, body) = w
         .call(&w.ada, Method::PUT, &access, Some(json!({"enabled": true})))
         .await?;
@@ -304,13 +303,13 @@ async fn an_apps_page_sends_the_parts_itself() -> anyhow::Result<()> {
             "operation_id": operation, "parent_path": "", "name": format!("{operation}.mp4"),
             "content_type": "video/mp4", "size": bytes.len(), "sha256": sha256,
         });
-        let (status, body) = delegated(&w, token, "/api/v1/obo/uploads/reserve", body).await?;
+        let (status, body) = delegated(&w, token, "/api/obo/uploads/reserve", body).await?;
         anyhow::ensure!(status == StatusCode::OK, "{body}");
         let text = |name: &str| body[name].as_str().unwrap_or_default().to_owned();
         Ok((text("upload_id"), text("capability")))
     };
     let step = async |upload: &str, capability: &str, parts: &[String]| {
-        let uri = format!("/api/v1/obo/uploads/{upload}/parts");
+        let uri = format!("/api/obo/uploads/{upload}/parts");
         let headers = [("x-briefcase-upload-capability", capability)];
         let body = json!({ "part_sha256": parts });
         let (status, headers, body) = send(&w, Method::POST, &uri, &headers, Some(&body)).await?;
@@ -329,7 +328,7 @@ async fn an_apps_page_sends_the_parts_itself() -> anyhow::Result<()> {
             "content-type,x-briefcase-upload-capability",
         ),
     ];
-    let uri = format!("/api/v1/obo/uploads/{upload}/parts");
+    let uri = format!("/api/obo/uploads/{upload}/parts");
     let (status, headers, _) = send(&w, Method::OPTIONS, &uri, &preflight, None).await?;
     assert_eq!(status, StatusCode::OK);
     assert!(headers.contains_key("access-control-allow-headers"));
@@ -352,7 +351,7 @@ async fn an_apps_page_sends_the_parts_itself() -> anyhow::Result<()> {
         store.put_part(part["url"].as_str().unwrap_or_default(), chunk.to_vec())?;
     }
     let commit = json!({ "operation_id": operation, "upload_id": upload });
-    let uri = "/api/v1/obo/uploads/commit";
+    let uri = "/api/obo/uploads/commit";
     let (status, body) = delegated(&w, token, uri, commit.clone()).await?;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     let (status, body) = step(&upload, &capability, &part_sha256).await?;
@@ -370,7 +369,7 @@ async fn an_apps_page_sends_the_parts_itself() -> anyhow::Result<()> {
     let (upload, capability) = reserve(operation).await?;
     let (status, body) = step(&upload, &capability, &part_sha256).await?;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
-    let uri = "/api/v1/obo/uploads/cancel";
+    let uri = "/api/obo/uploads/cancel";
     let (status, body) = delegated(&w, token, uri, json!({ "operation_id": operation })).await?;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (soon, uploaded): (bool, bool) = sqlx::query_as(
@@ -408,7 +407,7 @@ async fn a_page_of_the_website_sends_a_file_with_a_ticket_and_no_sign_in() -> an
     };
     let site = "https://briefcase.example";
     let bearer = format!("Bearer {}", w.ada.token);
-    let tickets = "/api/v1/uploads/tickets";
+    let tickets = "/api/uploads/tickets";
     let (status, _, _) = send(&w, Method::POST, tickets, &[], None).await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let signed_in = [("authorization", bearer.as_str())];
@@ -419,7 +418,7 @@ async fn a_page_of_the_website_sends_a_file_with_a_ticket_and_no_sign_in() -> an
     let body: Value = serde_json::from_slice(&body)?;
     let ticket = body["ticket"].as_str().unwrap_or_default().to_owned();
     assert!(!body.to_string().contains(&w.ada.token));
-    assert_eq!(body["url"], format!("{site}/api/v1/uploads"));
+    assert_eq!(body["url"], format!("{site}/api/uploads"));
 
     // The browser asks first. The website's pages may send a file; no other page may.
     let allowed = async |origin: &str| {
@@ -431,7 +430,7 @@ async fn a_page_of_the_website_sends_a_file_with_a_ticket_and_no_sign_in() -> an
                 "idempotency-key,x-briefcase-upload-ticket",
             ),
         ];
-        let uri = "/api/v1/uploads";
+        let uri = "/api/uploads";
         let (_, headers, _) = send(&w, Method::OPTIONS, uri, &preflight, None).await?;
         assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS));
         anyhow::Ok(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).cloned())
@@ -452,7 +451,7 @@ async fn a_page_of_the_website_sends_a_file_with_a_ticket_and_no_sign_in() -> an
     let upload = async |ticket: &str, name: &str| {
         let request = Request::builder()
             .method(Method::POST)
-            .uri("/api/v1/uploads")
+            .uri("/api/uploads")
             .header(header::ORIGIN, site)
             .header("x-briefcase-upload-ticket", ticket)
             .header("idempotency-key", Uuid::now_v7().to_string())
@@ -474,7 +473,7 @@ async fn a_page_of_the_website_sends_a_file_with_a_ticket_and_no_sign_in() -> an
 
     // It opens no other route.
     let header = [("x-briefcase-upload-ticket", ticket.as_str())];
-    let (status, _, _) = send(&w, Method::GET, "/api/v1/me", &header, None).await?;
+    let (status, _, _) = send(&w, Method::GET, "/api/me", &header, None).await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     Ok(())
 }

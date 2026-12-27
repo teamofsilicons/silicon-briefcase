@@ -171,7 +171,7 @@ async fn check_deployment(selection: &Selection, sign_in: &SignIn) -> Result<()>
         Err(error) if matches!(error.status(), Some(404 | 406)) => Err(CliError::refused(
             "service_not_accounts",
             format!(
-                "{} does not sign in with Silicon Accounts (it answered {} for /api/v1/accounts): it runs a Briefcase older than 4.0.",
+                "{} does not sign in with Silicon Accounts (it answered {} for /api/accounts): it runs a Briefcase older than 4.0.",
                 selection.api_url,
                 error.status().unwrap_or_default()
             ),
@@ -361,7 +361,7 @@ async fn save(
             briefcase_backend_url: (selection.api_url != BRIEFCASE_API_URL).then(|| {
                 selection
                     .api_url
-                    .strip_suffix("/api/v1/")
+                    .strip_suffix("/api/")
                     .unwrap_or(&selection.api_url)
                     .to_owned()
             }),
@@ -593,7 +593,7 @@ async fn status_report(global: &GlobalArgs, offline: bool) -> Value {
     verify(global, &selection, saved).await
 }
 
-/// Verifies a saved sign-in with Briefcase (`GET /api/v1/me`), refreshing it
+/// Verifies a saved sign-in with Briefcase (`GET /api/me`), refreshing it
 /// first when needed and once more when Briefcase refuses the access token.
 async fn verify(global: &GlobalArgs, selection: &Selection, saved: StoredSession) -> Value {
     let profile = &selection.profile;

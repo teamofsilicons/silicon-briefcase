@@ -161,7 +161,7 @@ impl AccountSummary {
     }
 }
 
-/// The signed-in account, verified by Briefcase (`GET /api/v1/me`).
+/// The signed-in account, verified by Briefcase (`GET /api/me`).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Account {
     /// The permanent, case-sensitive account identifier.
@@ -190,7 +190,7 @@ impl Account {
     }
 }
 
-/// How this deployment signs accounts in (`GET /api/v1/accounts`, no
+/// How this deployment signs accounts in (`GET /api/accounts`, no
 /// credential needed).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct AccountsInfo {

@@ -12,7 +12,7 @@ const scout = { uuid: "10000000-0000-4000-8000-000000000006", id: "si:scout", ki
 const history = [{ ...colleague, invited: 3, received: 1, last_invited_at: "2026-11-16T12:00:00Z" }, { ...scout, invited: 1, received: 0, last_invited_at: "2026-11-17T12:00:00Z" }];
 let detail, grants, requests, mode, contactsConnected, contacts;
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jh1sAAAAASUVORK5CYII=", "base64");
-function personView(person) { const c=contactsConnected && mode !== "contacts-outage" && contacts.find(c=>c.uuid===person.uuid); return c ? { ...person, display_name: c.name, pfp_url: c.photo_id ? `/api/v1/contacts/photos/${c.photo_id}` : null, contact: { name: c.name, trust: c.trust, photo_id: c.photo_id } } : person; }
+function personView(person) { const c=contactsConnected && mode !== "contacts-outage" && contacts.find(c=>c.uuid===person.uuid); return c ? { ...person, display_name: c.name, pfp_url: c.photo_id ? `/api/contacts/photos/${c.photo_id}` : null, contact: { name: c.name, trust: c.trust, photo_id: c.photo_id } } : person; }
 function reset() { contactsConnected=true; contacts=[{ uuid:colleague.uuid,account:colleague,name:"My Grace",trust:8,photo_id:photoId }]; mode = "owner"; grants = []; requests = []; detail = { org: { org_id: "example", name: "Example Studio", logo_url: null, settings: { ...policy }, admin_team_permissions: { enabled: true, structure: true, members: true, admins: true, settings: true } }, members: [{ ...owner }, { ...colleague }], teams: [{ id: teamId, name: "Design", description: "Plan thoughtful products together.", members: [owner.uuid], admins: [owner.uuid], admin_team: false, settings: { ...policy } }], invites: [], capabilities: { ...caps } }; }
 reset();
 createServer(async (req, res) => {
@@ -26,7 +26,7 @@ createServer(async (req, res) => {
   if (url.pathname === "/__mode") { mode = body.mode; return reply({ ok: true }); }
   if (url.pathname === "/__requests") return reply(requests);
   if (!req.headers.authorization?.startsWith("Bearer local-ui-")) return reply({ error: { message: "No test session" } }, 401);
-  const route = url.pathname.replace(/^\/api\/v1/, "");
+  const route = url.pathname.replace(/^\/api\//, "");
   const targets = [{ type: "organization", id: "example", name: "Example Studio", org_id: "example" }, ...detail.teams.map(t => ({ type: "team", id: `example/${t.id}`, name: t.name, org_id: "example" }))];
   if (route.startsWith("/contacts/photos/")) { res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" }); return res.end(png); }
   if (route === "/recipients") return reply({ items: [...history.map(personView), ...contacts.filter(c=>!history.some(p=>p.uuid===c.uuid)).map(c=>personView(c.account))], contacts_status: mode === "contacts-outage" ? "unavailable" : contactsConnected ? "connected" : "disconnected" });

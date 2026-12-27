@@ -15,7 +15,7 @@ use wiremock::{
 async fn authenticated_server() -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/auth/status"))
+        .and(path("/api/auth/status"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "authenticated": true, "actor": null, "organizations": ["tos"], "expires_at": null
         })))
@@ -108,7 +108,7 @@ fn write_state(home: &Path, server: &MockServer, credentials: &Value) {
     credentials["format"] = json!(2);
     if let Some(sessions) = credentials["sessions"].as_object_mut() {
         for value in sessions.values_mut() {
-            value["api_url"] = json!(format!("{}/api/v1/", server.uri()));
+            value["api_url"] = json!(format!("{}/api/", server.uri()));
             value["accounts_url"] = json!(server.uri());
             value["app_id"] = json!("briefcase");
             value["account"] = json!({"uuid": ACTOR_ID, "id": "c:tester", "kind": "carbon"});
@@ -173,7 +173,7 @@ async fn entry_pages_are_resumable_and_retain_the_next_cursor() {
         "next_cursor": "page-three",
     });
     Mock::given(method("GET"))
-        .and(path("/api/v1/entries"))
+        .and(path("/api/entries"))
         .and(header(
             "authorization",
             "Bearer stored-access-must-not-leak",
@@ -219,7 +219,7 @@ async fn entry_pages_are_resumable_and_retain_the_next_cursor() {
     assert_eq!(page["next_cursor"], "page-three");
 
     Mock::given(method("GET"))
-        .and(path("/api/v1/bin"))
+        .and(path("/api/bin"))
         .and(query_param("cursor", "bin-two"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "items": [entry_document()],
@@ -262,7 +262,7 @@ async fn all_entry_pages_reach_exhaustion_and_reject_cursor_cycles() {
     second_entry["name"] = json!("second.txt");
     second_entry["path"] = json!("apps/notes/private/c:tester/second.txt");
     Mock::given(method("GET"))
-        .and(path("/api/v1/entries"))
+        .and(path("/api/entries"))
         .and(query_param("cursor", "page-one"))
         .and(query_param("limit", "1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -273,7 +273,7 @@ async fn all_entry_pages_reach_exhaustion_and_reject_cursor_cycles() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/entries"))
+        .and(path("/api/entries"))
         .and(query_param("cursor", "page-two"))
         .and(query_param("limit", "1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -318,7 +318,7 @@ async fn all_entry_pages_reach_exhaustion_and_reject_cursor_cycles() {
         }),
     );
     Mock::given(method("GET"))
-        .and(path("/api/v1/entries"))
+        .and(path("/api/entries"))
         .and(query_param("cursor", "repeat"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "items": [entry_document()],
@@ -356,7 +356,7 @@ async fn durable_path_mutations_replay_with_persisted_ids_and_no_path_lookups() 
         .unwrap()
         .display()
         .to_string();
-    let api_url = format!("{}/api/v1/", server.uri());
+    let api_url = format!("{}/api/", server.uri());
     let source = "private/cos:tos/source.txt";
     let parent = "private/cos:tos/archive";
     let move_destination = format!("{parent}/moved.txt");
@@ -434,7 +434,7 @@ async fn durable_path_mutations_replay_with_persisted_ids_and_no_path_lookups() 
     );
 
     Mock::given(method("PATCH"))
-        .and(path(format!("/api/v1/entries/{ENTRY_ID}")))
+        .and(path(format!("/api/entries/{ENTRY_ID}")))
         .and(header("idempotency-key", "move-attempt-0001"))
         .and(body_json(json!({
             "name": "moved.txt",
@@ -444,7 +444,7 @@ async fn durable_path_mutations_replay_with_persisted_ids_and_no_path_lookups() 
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/entries"))
+        .and(path("/api/entries"))
         .and(header("idempotency-key", "mkdir-attempt-0001"))
         .and(body_json(json!({
             "name": "new-folder",
@@ -455,7 +455,7 @@ async fn durable_path_mutations_replay_with_persisted_ids_and_no_path_lookups() 
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/uploads"))
+        .and(path("/api/uploads"))
         .and(header("idempotency-key", "upload-attempt-0001"))
         .and(body_string_contains("name=\"parent_id\""))
         .and(body_string_contains(DESTINATION_ID))
@@ -491,7 +491,7 @@ async fn durable_path_mutations_replay_with_persisted_ids_and_no_path_lookups() 
         .await
         .unwrap_or_default()
         .into_iter()
-        .filter(|request| request.url.path() != "/api/v1/auth/status")
+        .filter(|request| request.url.path() != "/api/auth/status")
         .collect();
     assert_eq!(requests.len(), 3);
     assert!(
@@ -532,7 +532,7 @@ async fn enabling_link_access_returns_file_and_folder_urls() {
             .await;
         let url = format!("https://briefcase.example/org/tos/{entry_path}");
         Mock::given(method("PUT"))
-            .and(path(format!("/api/v1/entries/{ENTRY_ID}/link-access")))
+            .and(path(format!("/api/entries/{ENTRY_ID}/link-access")))
             .and(body_json(json!({"enabled":true})))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "can_manage":true,"enabled":true,"effective":true,"inherited_from":null,"url":url
@@ -580,7 +580,7 @@ async fn bug_report_sends_only_explicit_content_and_replays_its_operation_identi
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/reports"))
+        .and(path("/api/reports"))
         .and(header(
             "authorization",
             "Bearer stored-access-must-not-leak",
@@ -614,7 +614,7 @@ async fn bug_report_sends_only_explicit_content_and_replays_its_operation_identi
     let requests = server.received_requests().await.unwrap();
     let reports: Vec<_> = requests
         .iter()
-        .filter(|r| r.url.path() == "/api/v1/reports")
+        .filter(|r| r.url.path() == "/api/reports")
         .collect();
     assert_eq!(
         reports[0].headers["idempotency-key"],
@@ -665,7 +665,7 @@ async fn expiring_shares_and_links_send_whole_minutes_and_say_when_they_end() {
         })
     };
     Mock::given(method("POST"))
-        .and(path(format!("/api/v1/entries/{ENTRY_ID}/invitations")))
+        .and(path(format!("/api/entries/{ENTRY_ID}/invitations")))
         .and(body_json(json!({
             "principal": {"type": "carbon", "id": "c:alex"},
             "access": ["read"],
@@ -679,7 +679,7 @@ async fn expiring_shares_and_links_send_whole_minutes_and_say_when_they_end() {
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
-        .and(path(format!("/api/v1/entries/{ENTRY_ID}/link-access")))
+        .and(path(format!("/api/entries/{ENTRY_ID}/link-access")))
         .and(body_json(
             json!({"enabled": true, "expires_in_minutes": 10_080}),
         ))
@@ -693,7 +693,7 @@ async fn expiring_shares_and_links_send_whole_minutes_and_say_when_they_end() {
         .await;
     Mock::given(method("PATCH"))
         .and(path(format!(
-            "/api/v1/entries/{ENTRY_ID}/invitations/{GRANT_ID}"
+            "/api/entries/{ENTRY_ID}/invitations/{GRANT_ID}"
         )))
         .and(body_json(json!({"expires_in_minutes": 4_320})))
         .respond_with(
@@ -704,7 +704,7 @@ async fn expiring_shares_and_links_send_whole_minutes_and_say_when_they_end() {
         .await;
     Mock::given(method("PATCH"))
         .and(path(format!(
-            "/api/v1/entries/{ENTRY_ID}/invitations/{GRANT_ID}"
+            "/api/entries/{ENTRY_ID}/invitations/{GRANT_ID}"
         )))
         .and(body_json(json!({"permanent": true})))
         .respond_with(ResponseTemplate::new(200).set_body_json(invitation(Value::Null)))
@@ -823,13 +823,13 @@ async fn expiring_refusals_explain_themselves_and_keep_their_exit_codes() {
 
     Mock::given(method("PATCH"))
         .and(path(format!(
-            "/api/v1/entries/{ENTRY_ID}/invitations/{GRANT_ID}"
+            "/api/entries/{ENTRY_ID}/invitations/{GRANT_ID}"
         )))
         .respond_with(refusal(404, "not_found", "Not found"))
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
-        .and(path(format!("/api/v1/entries/{ENTRY_ID}/link-access")))
+        .and(path(format!("/api/entries/{ENTRY_ID}/link-access")))
         .respond_with(refusal(
             409,
             "link_already_permanent",
@@ -881,7 +881,7 @@ async fn self_destructing_files_upload_keep_and_delete_for_good() {
     self_destructing["self_destruct_at"] = json!("2099-01-01T01:30:00Z");
 
     Mock::given(method("POST"))
-        .and(path("/api/v1/uploads"))
+        .and(path("/api/uploads"))
         .and(body_string_contains(
             "name=\"self_destruct_minutes\"\r\n\r\n90\r\n",
         ))
@@ -891,7 +891,7 @@ async fn self_destructing_files_upload_keep_and_delete_for_good() {
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/uploads"))
+        .and(path("/api/uploads"))
         .and(body_string_contains("existing.txt"))
         .respond_with(refusal(
             409,
@@ -901,24 +901,24 @@ async fn self_destructing_files_upload_keep_and_delete_for_good() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path(format!("/api/v1/entries/{ENTRY_ID}")))
+        .and(path(format!("/api/entries/{ENTRY_ID}")))
         .respond_with(ResponseTemplate::new(200).set_body_json(self_destructing))
         .mount(&server)
         .await;
     Mock::given(method("DELETE"))
-        .and(path(format!("/api/v1/entries/{ENTRY_ID}/self-destruct")))
+        .and(path(format!("/api/entries/{ENTRY_ID}/self-destruct")))
         .respond_with(ResponseTemplate::new(204))
         .up_to_n_times(1)
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("DELETE"))
-        .and(path(format!("/api/v1/entries/{ENTRY_ID}/self-destruct")))
+        .and(path(format!("/api/entries/{ENTRY_ID}/self-destruct")))
         .respond_with(refusal(403, "forbidden", "Not allowed"))
         .mount(&server)
         .await;
     Mock::given(method("DELETE"))
-        .and(path(format!("/api/v1/entries/{ENTRY_ID}")))
+        .and(path(format!("/api/entries/{ENTRY_ID}")))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&server)

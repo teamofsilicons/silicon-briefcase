@@ -8,6 +8,6 @@ Carbons use hosted PKCE or the CLI device flow. Silicons exchange an app-targete
 
 A Silicon's current custodian may manage that Silicon's drive while remaining the acting Carbon. Other Silicons and Carbons get only explicitly shared file rights. All recipients accept direct shares from any signed-in account by default. In Settings, a Carbon or Silicon can limit new shares to its saved contacts and custodian circle.
 
-`GET /api/v1/accounts` discovers the app's public identity; `GET /api/v1/me` verifies the caller. No organization selector, IAM role/tag claim, Honeycomb test selector, or pre-Accounts session grants authority. Retired selectors return an explicit error. Existing data needs the reviewed identity mapping described in [cutover](migration/cutover.md).
+`GET /api/accounts` discovers the app's public identity; `GET /api/me` verifies the caller. No organization selector, IAM role/tag claim, Honeycomb test selector, or pre-Accounts session grants authority. Retired selectors return an explicit error. Existing data needs the reviewed identity mapping described in [cutover](migration/cutover.md).
 
 Other apps use User verification proofs on [delegated routes](obo.md), with route-specific scopes and the backend's issuer allowlist. Ordinary bearer routes do not accept app proofs.

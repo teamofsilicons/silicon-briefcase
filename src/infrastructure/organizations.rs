@@ -59,7 +59,7 @@ impl OrganizationsGateway {
         let mut url = self.base.clone();
         url.path_segments_mut()
             .map_err(|()| unavailable())?
-            .extend(["v1", "integrations", "briefcase"])
+            .extend(["integrations", "briefcase"])
             .extend(segments.iter().copied());
         let mut request = self.http.request(method, url).bearer_auth(token);
         if let Some(body) = body {

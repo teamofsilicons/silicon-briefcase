@@ -10,7 +10,7 @@ use std::time::Duration;
 use secrecy::SecretString;
 use url::{Host, Url};
 
-use crate::{contract::API_VERSION, error::Error};
+use crate::error::Error;
 
 /// Default deadline for an ordinary request.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -31,7 +31,7 @@ pub enum Credential {
     Bearer(SecretString),
     /// No credential.
     ///
-    /// Enough for `GET /api/version`, `GET /api/v1/accounts`, anyone-with-the-link
+    /// Enough for `GET /api/version`, `GET /api/accounts`, anyone-with-the-link
     /// reads, and an app that only calls the delegated operations, each of
     /// which carries its own proof.
     None,
@@ -75,7 +75,7 @@ pub struct Config {
 impl Config {
     /// Starts a configuration for one deployment.
     ///
-    /// The base URL is the versioned API base, such as
+    /// The base URL is the API base, such as
     /// [`DEFAULT_API_URL`], or [`api_url`](crate::endpoints::api_url) of another
     /// deployment's backend. A missing trailing slash is added rather than
     /// silently swallowing the last path segment.
@@ -114,7 +114,7 @@ impl Config {
                 "base URL must not contain a query or fragment".into(),
             ));
         }
-        let expected_path = format!("/api/{API_VERSION}/");
+        let expected_path = "/api/";
         if api_base.path() != expected_path {
             return Err(Error::Configuration(format!(
                 "base URL path must be exactly {expected_path}"
@@ -202,7 +202,7 @@ impl Config {
         self
     }
 
-    /// Returns the versioned API base.
+    /// Returns the API base.
     #[must_use]
     pub const fn api_base(&self) -> &Url {
         &self.api_base
@@ -236,10 +236,10 @@ mod tests {
 
     #[test]
     fn a_base_url_without_a_trailing_slash_keeps_its_last_segment() {
-        let config = Config::new("https://briefcase.example/api/v1").unwrap();
+        let config = Config::new("https://briefcase.example/api").unwrap();
         assert_eq!(
             config.api_base.as_str(),
-            "https://briefcase.example/api/v1/"
+            "https://briefcase.example/api/"
         );
         assert_eq!(config.origin.as_str(), "https://briefcase.example/");
         assert!(Config::new(DEFAULT_API_URL).is_ok());
@@ -247,23 +247,23 @@ mod tests {
 
     #[test]
     fn only_exact_secure_api_bases_are_accepted() {
-        assert!(Config::new("ftp://briefcase.example/api/v1/").is_err());
+        assert!(Config::new("ftp://briefcase.example/api/").is_err());
         assert!(Config::new("not a url").is_err());
-        assert!(Config::new("http://briefcase.example/api/v1/").is_err());
-        assert!(Config::new("https://briefcase.example/api/v2/").is_err());
-        assert!(Config::new("https://briefcase.example/proxy/api/v1/").is_err());
-        assert!(Config::new("https://briefcase.example/api/v1/?drive=x").is_err());
-        assert!(Config::new("https://briefcase.example/api/v1/#fragment").is_err());
-        assert!(Config::new("https://user@briefcase.example/api/v1/").is_err());
+        assert!(Config::new("http://briefcase.example/api/").is_err());
+        assert!(Config::new("https://briefcase.example/api/extra/").is_err());
+        assert!(Config::new("https://briefcase.example/proxy/api/").is_err());
+        assert!(Config::new("https://briefcase.example/api/?drive=x").is_err());
+        assert!(Config::new("https://briefcase.example/api/#fragment").is_err());
+        assert!(Config::new("https://user@briefcase.example/api/").is_err());
 
-        assert!(Config::new("http://localhost:4101/api/v1/").is_ok());
-        assert!(Config::new("http://127.0.0.1:4101/api/v1/").is_ok());
-        assert!(Config::new("http://[::1]:4101/api/v1/").is_ok());
+        assert!(Config::new("http://localhost:4101/api/").is_ok());
+        assert!(Config::new("http://127.0.0.1:4101/api/").is_ok());
+        assert!(Config::new("http://[::1]:4101/api/").is_ok());
     }
 
     #[test]
     fn a_token_never_appears_in_debug_output() {
-        let config = Config::new("https://briefcase.example/api/v1/")
+        let config = Config::new("https://briefcase.example/api/")
             .unwrap()
             .with_token("secret-token-value");
         let rendered = format!("{config:?}");

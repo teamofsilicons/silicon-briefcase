@@ -14,7 +14,7 @@ use super::super::{dto::EntryDto, state::AppState};
 use crate::error::AppError;
 
 /// Stable retired route retained so existing callers receive migration guidance.
-pub(crate) const CREATE_FILE_PATH: &str = "/api/v1/obo/files";
+pub(crate) const CREATE_FILE_PATH: &str = "/api/obo/files";
 
 /// Rejects the retired raw upload without polling its request body.
 #[allow(

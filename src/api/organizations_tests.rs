@@ -35,7 +35,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
         let target = target.clone();
         let joined = joined.clone();
         let healthy = healthy.clone();
-        Mock::given(method("GET")).and(path("/v1/integrations/briefcase/me"))
+        Mock::given(method("GET")).and(path("/integrations/briefcase/me"))
             .and(header("Authorization", format!("Bearer {}", who.token)))
             .respond_with(move |_: &wiremock::Request| {
                 if !healthy.load(Ordering::SeqCst) { return ResponseTemplate::new(503); }
@@ -59,7 +59,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
         b"Team roadmap",
     )
     .await?;
-    let endpoint = format!("/api/v1/entries/{folder}/invitations");
+    let endpoint = format!("/api/entries/{folder}/invitations");
     let body =
         json!({"principal":{"type":"team","id":team},"access":["read","update"],"inherit":true});
     let key = uuid::Uuid::new_v4().to_string();
@@ -93,10 +93,10 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
     for allowed in [false, true, false, true] {
         joined.store(allowed, Ordering::SeqCst);
         for route in [
-            format!("/api/v1/entries/{file}"),
-            format!("/api/v1/entries/{file}/download"),
-            format!("/api/v1/entries/{file}/content"),
-            format!("/api/v1/paths/{}/design/nested/roadmap.txt", world.ada.uuid),
+            format!("/api/entries/{file}"),
+            format!("/api/entries/{file}/download"),
+            format!("/api/entries/{file}/content"),
+            format!("/api/paths/{}/design/nested/roadmap.txt", world.ada.uuid),
         ] {
             let (status, answer) = world.call(&world.bob, Method::GET, &route, None).await?;
             assert_eq!(
@@ -110,7 +110,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
             );
         }
         let (status, shared) = world
-            .call(&world.bob, Method::GET, "/api/v1/shared", None)
+            .call(&world.bob, Method::GET, "/api/shared", None)
             .await?;
         assert_eq!(status, StatusCode::OK, "{shared}");
         assert_eq!(
@@ -119,7 +119,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
             "{shared}"
         );
         let (status, search) = world
-            .call(&world.bob, Method::GET, "/api/v1/search?q=roadmap", None)
+            .call(&world.bob, Method::GET, "/api/search?q=roadmap", None)
             .await?;
         assert_eq!(status, StatusCode::OK, "{search}");
         assert_eq!(
@@ -131,7 +131,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
             .call(
                 &world.cat,
                 Method::GET,
-                &format!("/api/v1/entries/{file}"),
+                &format!("/api/entries/{file}"),
                 None,
             )
             .await?;
@@ -142,7 +142,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
         .call(
             &world.bob,
             Method::DELETE,
-            &format!("/api/v1/entries/{file}"),
+            &format!("/api/entries/{file}"),
             None,
         )
         .await?;
@@ -164,7 +164,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
         .call(
             &world.bob,
             Method::GET,
-            &format!("/api/v1/entries/{file}"),
+            &format!("/api/entries/{file}"),
             None,
         )
         .await?;
@@ -181,7 +181,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
             .call(
                 &world.bob,
                 Method::GET,
-                &format!("/api/v1/entries/{file}"),
+                &format!("/api/entries/{file}"),
                 None
             )
             .await?
@@ -241,7 +241,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
             .call(
                 &world.bob,
                 Method::GET,
-                &format!("/api/v1/entries/{file}"),
+                &format!("/api/entries/{file}"),
                 None
             )
             .await?
@@ -276,7 +276,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
             .call(
                 &world.bob,
                 Method::GET,
-                &format!("/api/v1/entries/{file}"),
+                &format!("/api/entries/{file}"),
                 None
             )
             .await?

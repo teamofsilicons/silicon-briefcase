@@ -35,7 +35,7 @@ Hosted PKCE sign-in exchanges the code on the server. Tokens live in an authenti
 
 `/api/*` checks same-origin mutations and forwards only allowlisted headers to the service with the sealed session's bearer. Bodies and responses stream; uploads keep an idempotency key across retries. The proxy timeout is 15 minutes. Public `/public-api/*` reaches only the anonymous file route and forwards no credentials. Range, Content-Length and Content-Disposition survive both routes. Uploaded document responses have a restrictive sandbox CSP. File reads keep the service's own private Cache-Control and ETag, so the browser reuses its copy after a 304.
 
-The host of this site relays at most 4.5 MB per request, so a file over 4 MiB never goes through it: the page gets an upload ticket (`POST /v1/uploads/tickets`) and sends the file to the service itself. The ticket is the sign-in sealed for the service; no page can read it, and it starts uploads for five minutes only.
+The host of this site relays at most 4.5 MB per request, so a file over 4 MiB never goes through it: the page gets an upload ticket (`POST /uploads/tickets`) and sends the file to the service itself. The ticket is the sign-in sealed for the service; no page can read it, and it starts uploads for five minutes only.
 
 With `TRANSFER_ORIGINS` set, large files skip the service too: images, video, audio and downloads ask with `direct=true` and follow the service's redirect for files of 1 MiB and more, and files over 8 MiB are uploaded in parts straight to storage (`lib/client/upload.ts`). The bucket's CORS rules must allow `PUT` from SILICON_BRIEFCASE_URL.
 
@@ -56,7 +56,7 @@ pnpm screens
 
 Browser tests require real local Accounts (public9590/API9589/mock sender9592), Briefcase API4101 and storage. The share review test verifies file download after approval and automatic delivery from an allowed sender. It also requires a local Silicon Contacts API with the Briefcase share-check route, registered as `silicon-contacts` on the same Accounts stack. Set `BRIEFCASE_CONTACTS_URL` on the Briefcase API to its loopback origin. The tests start Next on4100 in `.next-e2e`, create fresh identities, and exercise uploaded bytes, sharing, public reads, session refresh/revocation, CSRF and accessibility. There is no stub file API. E2E state under `test-results/.auth` contains local secrets and is ignored. Screenshots go to `screens/` for visual review in four light/dark desktop/phone combinations.
 
-`next build` produces `.next/standalone` by default. `Dockerfile.browser` copies that server, public files and static assets, runs unprivileged, and accepts runtime settings. For direct self-hosting, copy public and `.next/static` beside the standalone server before starting it. The nginx candidate routes streaming uploads through `/api/v1/uploads` without request buffering.
+`next build` produces `.next/standalone` by default. `Dockerfile.browser` copies that server, public files and static assets, runs unprivileged, and accepts runtime settings. For direct self-hosting, copy public and `.next/static` beside the standalone server before starting it. The nginx candidate routes streaming uploads through `/api/uploads` without request buffering.
 
 Briefcase 5.0 is deployed on the Accounts runtime. The [production release record](../deploy/RELEASE-organizations.md) distinguishes live API/browser checks from local organization-role tests and records the immutable service images and backups.
 

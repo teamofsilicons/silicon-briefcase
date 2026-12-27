@@ -63,7 +63,7 @@ type Action = (body: Record<string, unknown>, success?: string) => Promise<boole
 export function OrganizationWorkspace({ organization }: { organization: string }) {
   const session = useSessionView();
   const cache = useQueryClient();
-  const endpoint = `/v1/organizations/${encodeURIComponent(organization)}`;
+  const endpoint = `/organizations/${encodeURIComponent(organization)}`;
   const query = useQuery({ queryKey: ["organization", session.account?.uuid, organization], queryFn: () => api.get<OrganizationDetail>(endpoint), refetchInterval: 30_000 });
   const [tab, setTab] = useState("people");
   const [busy, setBusy] = useState(false);

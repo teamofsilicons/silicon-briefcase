@@ -795,7 +795,7 @@ mod tests {
 
     pub(crate) fn session(expires_in: Duration) -> StoredSession {
         StoredSession {
-            api_url: "https://briefcase.example/api/v1/".to_owned(),
+            api_url: "https://briefcase.example/api/".to_owned(),
             accounts_url: "https://accounts.example".to_owned(),
             app_id: "briefcase".to_owned(),
             account: StoredAccount {

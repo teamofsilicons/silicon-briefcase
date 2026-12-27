@@ -46,8 +46,8 @@ Keep deletion protection enabled on the dedicated ALB. WAF block logs retain
 ## Firewall
 
 The common and known-bad protections stay enabled. Body size and body-XSS
-matches are counted and blocked again except for POST /api/v1/uploads and
-POST /api/v1/obo/files on backend.briefcase.teamofsilicons.com. All other
+matches are counted and blocked again except for POST /api/uploads and
+POST /api/obo/files on backend.briefcase.teamofsilicons.com. All other
 body-threat, query, cookie, header and rate protections remain enforced.
 Upload contents are still handled by the application's access and storage
 controls; the exception does not create a broad Allow rule.

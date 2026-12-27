@@ -109,29 +109,29 @@ async function answer(request, body) {
 
   // Accounts
   if (path === '/.well-known/openid-configuration') {
-    return [200, { issuer: SELF, authorization_endpoint: `${SELF}/authorize`, token_endpoint: `${SELF}/v1/oauth/token`, jwks_uri: `${SELF}/.well-known/jwks.json` }];
+    return [200, { issuer: SELF, authorization_endpoint: `${SELF}/authorize`, token_endpoint: `${SELF}/oauth/token`, jwks_uri: `${SELF}/.well-known/jwks.json` }];
   }
   if (path === '/.well-known/jwks.json') return [200, { keys: [jwk] }];
-  if (path === '/v1/oauth/introspect') {
+  if (path === '/oauth/introspect') {
     const person = personOf(form().get('token') ?? '');
     if (!person || signedOut.has(person.uuid)) return [200, { active: false }];
     return [200, { active: true, sub: person.uuid, token_type: 'access_token', client_id: 'briefcase' }];
   }
-  if (path === '/v1/userinfo') {
+  if (path === '/userinfo') {
     const person = personOf(credential ?? '');
     return person ? [200, { ...summary(person), membership_id: `briefcase:${person.uuid}`, version: 1, sub: person.uuid, ...(person.email && { email: person.email, email_verified: true }) }]
       : [401, { error: { code: 'invalid_token', message: 'Unknown token.' } }];
   }
-  if (path.startsWith('/v1/accounts/')) {
-    const wanted = decodeURIComponent(path.slice('/v1/accounts/'.length).replace('by-id/', ''));
+  if (path.startsWith('/accounts/')) {
+    const wanted = decodeURIComponent(path.slice('/accounts/'.length).replace('by-id/', ''));
     const person = everybody.find((p) => p.uuid === wanted || p.id === wanted);
     return person ? [200, summary(person)] : [404, { error: { code: 'not_found', message: 'No such account.' } }];
   }
-  if (path.startsWith('/v1/apps/briefcase/users/')) {
+  if (path.startsWith('/apps/briefcase/users/')) {
     const person = everybody.find((p) => p.uuid === path.split('/').pop());
     return person ? [200, { ...summary(person), membership_id: `briefcase:${person.uuid}`, granted_scopes: ['profile'] }] : [404, { error: { code: 'not_found', message: 'No such member.' } }];
   }
-  if (path === '/v1/proofs/verify') {
+  if (path === '/proofs/verify') {
     const proof = proofs.get(json().proof_token);
     if (!proof || proof.receiver !== 'briefcase') return [200, { valid: false, expires_at: null }];
     return [200, {
@@ -141,7 +141,7 @@ async function answer(request, body) {
       scopes: proof.scopes,
     }];
   }
-  if (path === '/v1/proofs/user-verification' || path === '/v1/proofs/app-verification') {
+  if (path === '/proofs/user-verification' || path === '/proofs/app-verification') {
     const wish = json();
     const proof = `sap_test_${randomUUID()}`;
     proofs.set(proof, { person: personOf(wish.subject_token ?? ''), app: 'briefcase', scopes: wish.scopes, receiver: wish.receiving_app });
@@ -149,10 +149,10 @@ async function answer(request, body) {
   }
 
   // Organizations
-  if (path.startsWith('/v1/integrations/briefcase/') && path !== '/v1/integrations/briefcase/share-check') {
+  if (path.startsWith('/integrations/briefcase/') && path !== '/integrations/briefcase/share-check') {
     const person = personOf(credential ?? '');
     if (!person) return [401, { error: { message: 'Sign in again.' } }];
-    const [what, org, action] = path.slice('/v1/integrations/briefcase/'.length).split('/');
+    const [what, org, action] = path.slice('/integrations/briefcase/'.length).split('/');
     if (what === 'me') return [200, { account_uuid: person.uuid, organizations: [], groups: [], share_targets: [] }];
     if (org !== 'example') return [404, { error: { message: 'No such organization.' } }];
     if (person !== people.ada) return [403, { error: { message: 'Only its members see this organization.' } }];
@@ -167,21 +167,21 @@ async function answer(request, body) {
   if (scheme === 'Proof') {
     const proof = proofs.get(credential);
     if (proof?.receiver !== 'silicon-contacts') return [401, { error: { message: 'Unknown proof.' } }];
-    if (path === '/v1/integrations/briefcase/share-check') return [200, { saved: contacts.get(json().recipient)?.has(json().sender) ?? false }];
+    if (path === '/integrations/briefcase/share-check') return [200, { saved: contacts.get(json().recipient)?.has(json().sender) ?? false }];
     const book = contacts.get(proof.person.uuid);
-    if (path === '/v1/me') return [200, summary(proof.person)];
-    if (path === '/v1/lookup') {
+    if (path === '/me') return [200, summary(proof.person)];
+    if (path === '/lookup') {
       const person = everybody.find((p) => p.id === url.searchParams.get('q') || p.uuid === url.searchParams.get('q'));
       return person ? [200, summary(person)] : [404, { error: { message: 'No such account.' } }];
     }
-    if (path.startsWith('/v1/photos/')) return [200, png()];
-    if (path === '/v1/contacts' && request.method === 'POST') {
+    if (path.startsWith('/photos/')) return [200, png()];
+    if (path === '/contacts' && request.method === 'POST') {
       const wish = json();
       if (!proof.scopes.includes('contacts.write')) return [403, { error: { message: 'Read only.' } }];
       book.set(wish.id, wish);
       return [201, contact(wish.id, wish)];
     }
-    if (path === '/v1/contacts') return [200, { items: [...book].map(([uuid, saved]) => contact(uuid, saved)), total: book.size }];
+    if (path === '/contacts') return [200, { items: [...book].map(([uuid, saved]) => contact(uuid, saved)), total: book.size }];
     const saved = book.get(path.split('/').pop());
     return saved ? [200, saved] : [404, { error: { message: 'Not a contact.' } }];
   }

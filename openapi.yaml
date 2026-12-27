@@ -10,7 +10,7 @@ externalDocs:
   description: Build a complete Briefcase interface
   url: https://docs.briefcase.teamofsilicons.com/interfaces/
 servers:
-- url: https://backend.briefcase.teamofsilicons.com/api/v1
+- url: https://backend.briefcase.teamofsilicons.com/api
   description: The API is served by the backend host. Permanent entry URLs are minted on the application host instead
     as https://briefcase.teamofsilicons.com/{owner}/{path}, where the owner is the drive owner's current `c:`/`si:` id
     (for example `/c:ada/notes/plan.md`); `GET /paths/{owner}/{path}` resolves them. Addresses from before personal

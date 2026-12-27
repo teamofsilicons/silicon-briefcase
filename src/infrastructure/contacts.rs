@@ -56,7 +56,6 @@ impl ContactsGateway {
         let mut url = self.base.clone();
         url.path_segments_mut()
             .map_err(|()| unavailable())?
-            .extend(["v1"])
             .extend(segments.iter().copied());
         url.query_pairs_mut()
             .extend_pairs(query.iter().map(|(k, v)| (*k, v.as_str())));

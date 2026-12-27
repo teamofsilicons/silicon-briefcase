@@ -177,7 +177,7 @@ async fn archives_list_their_contents_for_whoever_may_read_them() -> anyhow::Res
         b"# Notes",
     )
     .await?;
-    let listing = |entry: &str| format!("/api/v1/entries/{entry}/archive");
+    let listing = |entry: &str| format!("/api/entries/{entry}/archive");
 
     for (entry, format, expected) in [
         (
@@ -260,7 +260,7 @@ async fn public_photos_load_directly_and_revalidate() -> anyhow::Result<()> {
     let name = "20261224-101112-k3f9a2-beach day.jpg";
     let id = publish(&w, &store, &own, &folder, name, "image/jpeg", &photo).await?;
     let link = |enabled: bool| {
-        let uri = format!("/api/v1/entries/{id}/link-access");
+        let uri = format!("/api/entries/{id}/link-access");
         let w = &w;
         async move {
             w.call(
@@ -275,7 +275,7 @@ async fn public_photos_load_directly_and_revalidate() -> anyhow::Result<()> {
     assert_eq!(link(true).await?.0, StatusCode::OK);
     let read = |query: &str, extra: &[(&str, &str)]| {
         let mut request = Request::get(format!(
-            "/api/v1/public/{}/photos/20261224-101112-k3f9a2-beach%20day.jpg?{query}",
+            "/api/public/{}/photos/20261224-101112-k3f9a2-beach%20day.jpg?{query}",
             w.ada.id
         ));
         for (name, value) in extra {

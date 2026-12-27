@@ -28,12 +28,12 @@ use crate::{
     request_context,
 };
 
-pub(crate) const RESERVE_PATH: &str = "/api/v1/obo/uploads/reserve";
-pub(crate) const COMMIT_PATH: &str = "/api/v1/obo/uploads/commit";
-pub(crate) const STATUS_PATH: &str = "/api/v1/obo/uploads/status";
-pub(crate) const CANCEL_PATH: &str = "/api/v1/obo/uploads/cancel";
-pub(crate) const TRANSFER_PATH: &str = "/api/v1/obo/uploads/{upload_id}/content";
-pub(crate) const PARTS_PATH: &str = "/api/v1/obo/uploads/{upload_id}/parts";
+pub(crate) const RESERVE_PATH: &str = "/api/obo/uploads/reserve";
+pub(crate) const COMMIT_PATH: &str = "/api/obo/uploads/commit";
+pub(crate) const STATUS_PATH: &str = "/api/obo/uploads/status";
+pub(crate) const CANCEL_PATH: &str = "/api/obo/uploads/cancel";
+pub(crate) const TRANSFER_PATH: &str = "/api/obo/uploads/{upload_id}/content";
+pub(crate) const PARTS_PATH: &str = "/api/obo/uploads/{upload_id}/parts";
 pub(crate) const CAPABILITY_HEADER: &str = "x-briefcase-upload-capability";
 
 #[derive(Deserialize, Serialize)]

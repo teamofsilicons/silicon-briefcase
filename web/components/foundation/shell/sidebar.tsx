@@ -29,7 +29,7 @@ export function Sidebar({ accountsUrl, onNavigate }: SidebarProps) {
   const active = navItemFor(pathname);
   // Its own key, not the Notifications page's ["inbox"]: the page hydrates after the shell, and a shared cache filled in
   // between would make its first render differ from the server's.
-  const inbox = useQuery({ queryKey: ["notifications-unread"], queryFn: () => api.get<{ unread_count: number }>("/v1/notifications"), refetchInterval: 60_000 });
+  const inbox = useQuery({ queryKey: ["notifications-unread"], queryFn: () => api.get<{ unread_count: number }>("/notifications"), refetchInterval: 60_000 });
   const unread = inbox.data?.unread_count ?? 0;
   const elsewhere = [
     { key: "docs", label: "Docs", href: appConfig.links.docs },

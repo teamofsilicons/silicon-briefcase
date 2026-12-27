@@ -331,7 +331,7 @@ pub(super) fn apply_contact(person: &mut Value, contact: &Value) {
         .as_str()
         .filter(|p| Uuid::parse_str(p).is_ok())
     {
-        person["pfp_url"] = json!(format!("/api/v1/contacts/photos/{photo}"));
+        person["pfp_url"] = json!(format!("/api/contacts/photos/{photo}"));
     } else if contact["account"]["pfp_url"]
         .as_str()
         .is_some_and(|s| !s.is_empty())

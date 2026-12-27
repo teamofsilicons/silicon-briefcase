@@ -111,7 +111,7 @@ in `BRIEFCASE_ACCOUNTS_WEBHOOK_PREVIOUS_SECRET` until deliveries carry the new
 signature.
 
 `BRIEFCASE_PROOF_ISSUERS` lists, per scope, the apps that may act for an
-account through `/api/v1/obo/*` with a Silicon Accounts User verification
+account through `/api/obo/*` with a Silicon Accounts User verification
 proof: entries `scope=app` or `scope=app1|app2`, separated by commas or spaces.
 Unset means no app may (the API logs a warning at start). The production value
 is recorded in `docs/migration/decisions.md`. An app acting this way reaches
@@ -121,7 +121,7 @@ creates records the app.
 `BRIEFCASE_PROOF_FIRST_PARTY_ISSUERS` (plain, optional) names the apps among
 those that act with everything the account can reach: its own files, what was
 shared with it and the drives of the Silicons it looks after, still only
-through the `/api/v1/obo/*` routes their scopes allow. Production:
+through the `/api/obo/*` routes their scopes allow. Production:
 `interface`. Unset, every app is confined to its folder.
 
 **Moving organization data at the cutover.** After `briefcase-migrate` applied
@@ -135,7 +135,7 @@ app's credentials (never from the Briefcase CLI): the sign-in setup allows the
 web callback `https://briefcase.teamofsilicons.com/auth/callback`, the device
 flow and public clients (the CLI signs in without a secret), and asks for
 `email` as an optional field (invitation mail goes only to accounts that shared
-it). The webhook is `PUT /v1/apps/briefcase/webhook` with the URL
+it). The webhook is `PUT /apps/briefcase/webhook` with the URL
 `https://backend.briefcase.teamofsilicons.com/webhook/`; store the returned
 secret as above.
 
