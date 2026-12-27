@@ -1,7 +1,7 @@
 name: Build service image candidates
 on:
   push:
-    branches: [main]
+    branches: [staging]
   workflow_dispatch:
     inputs:
       web_only:
