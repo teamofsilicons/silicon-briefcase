@@ -289,6 +289,7 @@ async fn meaning_finds_files_without_a_shared_word() -> anyhow::Result<()> {
     }
     let query = SearchQuery {
         query: "airships".to_owned(),
+        filter: None,
         limit: 10,
     };
     let found = async |who| -> anyhow::Result<Vec<String>> {

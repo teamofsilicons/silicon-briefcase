@@ -950,13 +950,29 @@ paths:
       tags:
       - Search
       operationId: searchFiles
+      description: Finds words in names and contents everywhere the caller can open files. `filter` and `drive` narrow
+        the search before the best 20 are chosen, so nothing that meets them is lost to closer matches. Without `q`,
+        the entries that meet them are listed, last changed first; at least one of the three is required.
       parameters:
       - name: q
         in: query
-        required: true
+        required: false
         schema:
           type: string
           minLength: 1
+      - name: filter
+        in: query
+        required: false
+        description: Conditions in the same language as `GET /entries`, except `last:`, `first:`, `sort:oldest` and `permission:`.
+        schema:
+          type: string
+          maxLength: 1024
+      - name: drive
+        in: query
+        required: false
+        description: Search only this drive (its owner's `c:`/`si:` id or uuid).
+        schema:
+          type: string
       - name: limit
         in: query
         schema:

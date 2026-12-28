@@ -418,6 +418,105 @@ async fn search_reaches_what_was_shared_and_nothing_else() -> anyhow::Result<()>
 }
 
 #[tokio::test]
+async fn a_search_filter_covers_every_drive_the_search_does() -> anyhow::Result<()> {
+    let Some(w) = World::new().await? else {
+        return Ok(());
+    };
+    let shared = w.folder(&w.ada, "trip", None, None).await?;
+    let private = w.folder(&w.ada, "diary", None, None).await?;
+    let (status, _) = w
+        .share(&w.ada, &shared, "carbon", &w.bob.id, &["read"])
+        .await?;
+    assert_eq!(status, StatusCode::CREATED);
+    let mine = w.folder(&w.bob, "mine", None, None).await?;
+    let ada_own = in_drive(&w, &w.ada, &w.ada).await?;
+    let bob_own = in_drive(&w, &w.bob, &w.bob).await?;
+    // More notes about the trip than one answer holds, all better matches than the pictures.
+    for number in 0..21 {
+        publish(
+            &w,
+            &ada_own,
+            &shared,
+            &format!("trip-{number}.md"),
+            b"trip trip",
+            None,
+        )
+        .await?
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    }
+    for (own, parent, name) in [
+        (&ada_own, &shared, "trip-beach.png"),
+        (&ada_own, &private, "trip-secret.png"),
+        (&bob_own, &mine, "trip-home.png"),
+    ] {
+        publish(&w, own, parent, name, b"-", None)
+            .await?
+            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    }
+    let search = async |who, query: &str| -> anyhow::Result<Vec<String>> {
+        let (status, body) = w
+            .call(who, Method::GET, &format!("/api/v1/search?{query}"), None)
+            .await?;
+        assert_eq!(status, StatusCode::OK, "{query}: {body}");
+        Ok(result_names(&body))
+    };
+    let mut pictures = search(&w.bob, "q=trip&filter=is:image").await?;
+    pictures.sort();
+    assert_eq!(pictures, ["trip-beach.png", "trip-home.png"]);
+    // Without words, what changed last comes first, from every drive.
+    assert_eq!(
+        search(&w.bob, "filter=is:image").await?,
+        ["trip-home.png", "trip-beach.png"]
+    );
+    // One person's files, with and without words, and never what they keep private.
+    let ada = format!("drive={}", w.ada.id);
+    assert_eq!(
+        search(&w.bob, &format!("{ada}&filter=is:image")).await?,
+        ["trip-beach.png"]
+    );
+    assert_eq!(
+        search(&w.bob, &format!("{ada}&q=trip&filter=is:image")).await?,
+        ["trip-beach.png"]
+    );
+    assert_eq!(search(&w.bob, &ada).await?.len(), 20);
+    assert!(search(&w.cat, &ada).await?.is_empty());
+    assert_eq!(search(&w.bob, "filter=is:folder").await?, ["mine", "trip"]);
+    assert!(
+        search(&w.bob, "q=trip&filter=before:01-01-2020")
+            .await?
+            .is_empty()
+    );
+    assert_eq!(
+        search(&w.bob, "q=trip&filter=is:image%20after:01-01-2020")
+            .await?
+            .len(),
+        2
+    );
+    for refused in [
+        "",
+        "q=",
+        "filter=last:5",
+        "q=a&filter=permission:update",
+        "q=a&filter=nope:1",
+    ] {
+        let (status, body) = w
+            .call(
+                &w.bob,
+                Method::GET,
+                &format!("/api/v1/search?{refused}"),
+                None,
+            )
+            .await?;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{refused}: {body}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn permanent_and_public_urls_resolve_inside_the_drive() -> anyhow::Result<()> {
     let Some(w) = World::new().await? else {
         return Ok(());

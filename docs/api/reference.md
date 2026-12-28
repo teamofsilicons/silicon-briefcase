@@ -515,11 +515,13 @@ Names up to 100 targets by identifier, path, or both. Identifiers may name entri
 
 `GET /search` · `searchFiles`
 
-
+Finds words in names and contents everywhere the caller can open files. `filter` and `drive` narrow the search before the best 20 are chosen, so nothing that meets them is lost to closer matches. Without `q`, the entries that meet them are listed, last changed first; at least one of the three is required.
 
 | Parameter | Location | Required |
 | --- | --- | --- |
-| `q` | query | yes |
+| `q` | query | no |
+| `filter` | query | no |
+| `drive` | query | no |
 | `limit` | query | no |
 
 | Response | Meaning |
