@@ -378,6 +378,60 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/IncomingShares'}
         default: {$ref: '#/components/responses/Error'}
+  /accounts/{account}/notifications:
+    parameters:
+    - {name: account, in: path, required: true, schema: {type: string}, description: Account ID or immutable UUID.}
+    get:
+      tags: [Notifications]
+      operationId: listAccountNotifications
+      x-operation-version: 1.0.0
+      summary: Read an account’s notifications
+      description: >-
+        For the account or its Silicon custodian: the twenty newest notifications and the unread count. Reading them here never marks them read, so a Silicon still finds its own unread work.
+      responses:
+        '200':
+          description: Newest notifications and unread badge count
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationInbox'}
+        default: {$ref: '#/components/responses/Error'}
+  /accounts/{account}/shared:
+    parameters:
+    - {name: account, in: path, required: true, schema: {type: string}, description: Account ID or immutable UUID.}
+    get:
+      tags: [Drives]
+      operationId: listSharedWithAccount
+      x-operation-version: 1.0.0
+      summary: List what others shared with an account
+      description: >-
+        For the account or its Silicon custodian, newest share first. Holds what was shared with the account by name; shares through its teams or organizations are only in its own `GET /shared`. `can_open` says whether the caller may open the entry too. Seeing a share here grants no access to it.
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/ContentsLimit'
+      responses:
+        '200':
+          description: Entries shared with the account (Cache-Control no-store)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountSharedPage'}
+        default: {$ref: '#/components/responses/Error'}
+  /accounts/{account}/recipients:
+    parameters:
+    - {name: account, in: path, required: true, schema: {type: string}, description: Account ID or immutable UUID.}
+    get:
+      tags: [People]
+      operationId: listAccountRecipients
+      x-operation-version: 1.0.0
+      summary: List who an account shares with
+      description: >-
+        For the account or its Silicon custodian: the accounts it invited or was invited by. Its Silicon Contacts address book is not included; Contacts answers only the account itself.
+      responses:
+        '200':
+          description: Private response; Cache-Control no-store
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AccountRecipients'}
+        default: {$ref: '#/components/responses/Error'}
   /accounts/{account}/share-review:
     parameters:
     - {name: account, in: path, required: true, schema: {type: string}}
@@ -3165,6 +3219,34 @@ components:
           type:
           - string
           - 'null'
+    AccountSharedPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [owner, shared_at, shared_by, entry, can_open]
+            properties:
+              owner: {$ref: '#/components/schemas/AccountSummary'}
+              shared_at: {type: string, format: date-time}
+              shared_by:
+                type: array
+                items: {$ref: '#/components/schemas/AccountSummary'}
+              entry: {$ref: '#/components/schemas/Entry'}
+              can_open: {type: boolean, description: Whether the caller may open the entry too.}
+        next_cursor: {type: [string, 'null']}
+    AccountRecipients:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Recipient'}
     AllowedAccounts:
       type: object
       additionalProperties: false

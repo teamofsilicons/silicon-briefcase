@@ -4,7 +4,10 @@ use std::collections::BTreeSet;
 
 use serde_yaml::{Mapping, Value};
 
-const EXPECTED_OPERATIONS: [&str; 76] = [
+const EXPECTED_OPERATIONS: [&str; 79] = [
+    "listAccountNotifications",
+    "listSharedWithAccount",
+    "listAccountRecipients",
     "listShareReview",
     "decideShareReview",
     "allowReviewSender",

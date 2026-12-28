@@ -44,7 +44,25 @@ pub struct OperationVersion {
 }
 
 /// Every contracted operation, with the revision this build serves.
-pub const OPERATIONS: [OperationVersion; 76] = [
+pub const OPERATIONS: [OperationVersion; 79] = [
+    operation(
+        "listAccountNotifications",
+        "1.0.0",
+        "GET",
+        "/accounts/{account}/notifications",
+    ),
+    operation(
+        "listSharedWithAccount",
+        "1.0.0",
+        "GET",
+        "/accounts/{account}/shared",
+    ),
+    operation(
+        "listAccountRecipients",
+        "1.0.0",
+        "GET",
+        "/accounts/{account}/recipients",
+    ),
     operation(
         "listShareReview",
         "1.0.0",

@@ -136,6 +136,53 @@ The account or its Silicon custodian may choose. When disabled, shares outside s
 | 200 | Saved incoming share preference (Cache-Control no-store) |
 | default | Error |
 
+## Read an account’s notifications
+
+`GET /accounts/{account}/notifications` · `listAccountNotifications`
+
+For the account or its Silicon custodian: the twenty newest notifications and the unread count. Reading them here never marks them read, so a Silicon still finds its own unread work.
+
+| Parameter | Location | Required |
+| --- | --- | --- |
+| `account` | path | yes |
+
+| Response | Meaning |
+| --- | --- |
+| 200 | Newest notifications and unread badge count |
+| default | Error |
+
+## List what others shared with an account
+
+`GET /accounts/{account}/shared` · `listSharedWithAccount`
+
+For the account or its Silicon custodian, newest share first. Holds what was shared with the account by name; shares through its teams or organizations are only in its own `GET /shared`. `can_open` says whether the caller may open the entry too. Seeing a share here grants no access to it.
+
+| Parameter | Location | Required |
+| --- | --- | --- |
+| `account` | path | yes |
+| `cursor` | query | no |
+| `limit` | query | no |
+
+| Response | Meaning |
+| --- | --- |
+| 200 | Entries shared with the account (Cache-Control no-store) |
+| default | Error |
+
+## List who an account shares with
+
+`GET /accounts/{account}/recipients` · `listAccountRecipients`
+
+For the account or its Silicon custodian: the accounts it invited or was invited by. Its Silicon Contacts address book is not included; Contacts answers only the account itself.
+
+| Parameter | Location | Required |
+| --- | --- | --- |
+| `account` | path | yes |
+
+| Response | Meaning |
+| --- | --- |
+| 200 | Private response; Cache-Control no-store |
+| default | Error |
+
 ## List pending shares and allowed senders
 
 `GET /accounts/{account}/share-review` · `listShareReview`
