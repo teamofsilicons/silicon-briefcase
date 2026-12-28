@@ -12,7 +12,11 @@
 
 
 .panel { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--surface); box-shadow: var(--shadow-floating); }
-.field { --search-field-border: transparent; padding: var(--space-related) var(--space-related) 0; }
+.field { display: flex; align-items: center; gap: var(--space-tight); padding: var(--space-related) var(--space-related) 0; }
+.field > :last-child { flex: 1; }
+/* The same soft edge as the top bar's field in use. */
+.field label + div:focus-within { border-color: var(--border-strong); }
+.back { display: none; }
 /* The filters stay put while the results scroll under them. */
 .filters { padding: var(--space-related) var(--space-related) 0; }
 .results { max-height: min(26rem, calc(100dvh - 12rem)); overflow: auto; overscroll-behavior: contain; padding: var(--space-related); }
@@ -41,5 +45,16 @@
 .nothing { display: grid; gap: var(--space-hair); }
 .nothing > :first-child { color: var(--foreground); }
 .status:not(:empty) { padding: var(--space-related); }
-@media (max-width: 899px) { .shortcut, .count { display: none; } }
+@media (max-width: 899px) {
+  .shortcut, .count { display: none; }
+  /* The search takes the whole screen. The shadow is a flat fill around it, so the page never shows at its edges as it opens. */
+  .dialog.dialog { inset: 0; width: 100%; height: 100dvh; max-height: none; margin: 0; overflow: hidden; border-radius: 0; background: var(--surface); box-shadow: 0 0 0 100vmax var(--surface); }
+  .dialog > div { height: 100%; }
+  .panel { display: flex; height: 100%; flex-direction: column; border: 0; border-radius: 0; box-shadow: none; }
+  .back { display: inline-flex; }
+  /* Under 16px, an iPhone zooms the page when the field is tapped. */
+  .field input { font-size: var(--text-base); }
+  .results { max-height: none; min-height: 0; flex: 1; padding-bottom: max(var(--space-related), env(safe-area-inset-bottom)); }
+  .option { min-height: var(--control-height-lg); }
+}
 @media (prefers-reduced-motion: reduce) { .bar.bar label + div { transition: none; } }

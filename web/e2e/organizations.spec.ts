@@ -957,6 +957,13 @@ test("one search in the top bar finds files and pages, and opens a file beside i
   const dialog = page.getByRole("dialog", { name: "Search Briefcase" });
   await expect(dialog.getByRole("combobox", { name: "Search Briefcase" })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // It fills the screen, and its arrow goes back to the page.
+  await expect.poll(() => dialog.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
+  await dialog.getByRole("button", { name: "Close search" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });

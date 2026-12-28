@@ -130,7 +130,7 @@ Run `pnpm lint` to check CSS modules against the shared tokens.
   when dropping files or creating a folder. An empty writable drive offers a file picker.
   A delete timer is set in the upload dialog and covers that upload only. Where you cannot add files, say so.
 - **Search** is one place (`shell/search.tsx`). From 900px it is typed in the top bar and the results drop down under it, over the page;
-  a phone's icon opens the same search in a dialog. ⌘K, Ctrl+K and / go to it. It finds files by name and contents across everything
+  a phone's icon opens the same search over the whole screen, with an arrow to go back. Over an open file on a wide screen it is a dialog. ⌘K, Ctrl+K and / go to it. It finds files by name and contents across everything
   you can open, and pages, accounts and commands. A file is its name over where it is, with what matched marked. One found by its
   contents shows the words around the match. Files come first, then pages and
   commands. `rankFiles` (`lib/briefcase/search.ts`) puts files in order: files this browser knows are there as you type, from their

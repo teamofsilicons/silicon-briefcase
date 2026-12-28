@@ -2,8 +2,8 @@
 
 /**
  * Briefcase's one search: files you can open, pages, accounts and commands. From 900px it is typed right in the top bar, and
- * the results drop down under it (Anil's V5 design, 2026-12-28). A phone has no room for that, so its icon opens the same search in a
- * dialog. ⌘K and / open whichever is there.
+ * the results drop down under it (Anil's V5 design, 2026-12-28). A phone has no room for that, so its icon opens the same search over the
+ * whole screen. Over an open file on a wide screen it is a dialog. ⌘K and / open whichever is there.
  *
  * Files come from three places, put in order by rankFiles (lib/briefcase/search.ts): those this browser knows already, which
  * are there as you type; names in your drive that contain what was typed; and the service's search, which finds whole words
@@ -12,9 +12,9 @@
  */
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import { History, Search } from "lucide-react";
+import { ArrowLeft, History, Search } from "lucide-react";
 import { Button } from "@teamofsilicons/silicon-ui/button";
-import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Dialog, DialogClose, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import { SearchField } from "@teamofsilicons/silicon-ui/search-field";
 import { drivesQuery } from "@/components/briefcase/drives-query";
 import { FilterMenu, Filters } from "@/components/briefcase/file-filters";
@@ -122,7 +122,7 @@ export function SearchBar(props: SearchProps) {
   );
 }
 
-/** ⌘K for every width, and the phone's dialog. */
+/** ⌘K for every width, the phone's full-screen search and the dialog over an open file. */
 export function SearchDialog(props: SearchProps) {
   const open = useCommandPaletteOpen(), over = useCovered(), wide = useWide() && !over;
   useEffect(() => {
@@ -136,7 +136,7 @@ export function SearchDialog(props: SearchProps) {
   }, [open]);
   return (
     <Dialog open={open && !wide} onOpenChange={setCommandPaletteOpen}>
-      <DialogContent title="Search Briefcase" hideHeader placement="top">
+      <DialogContent title="Search Briefcase" hideHeader placement="top" className={styles.dialog}>
         {open && !wide ? <SearchPanel {...props} /> : null}
       </DialogContent>
     </Dialog>
@@ -146,7 +146,7 @@ export function SearchDialog(props: SearchProps) {
 function SearchPanel(props: SearchProps) {
   const input = useRef<HTMLInputElement>(null);
   const { field, results, any } = useSearch({ ...props, open: true, hold: () => { if (!inMenu(document.activeElement)) input.current?.focus(); } });
-  return <div className={styles.panel}><div className={styles.field}><SearchField ref={input} autoFocus {...field} aria-expanded={any} /></div>{results}</div>;
+  return <div className={styles.panel}><div className={styles.field}><DialogClose asChild><Button variant="ghost" size="sm" className={styles.back} aria-label="Close search"><ArrowLeft size={18} strokeWidth={2} aria-hidden="true" /></Button></DialogClose><SearchField ref={input} autoFocus {...field} aria-expanded={any} /></div>{results}</div>;
 }
 
 function useSearch({ accountUuid, commands, go, open, leave, hold }: SearchProps & { open: boolean; leave?: () => void; hold?: () => void }) {
