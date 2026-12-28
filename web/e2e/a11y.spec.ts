@@ -63,8 +63,7 @@ for (const theme of ["light", "dark"] as const) {
         await page.goto(item.href);
         await audit(page, `${item.href} (${where})`);
       }
-      await page.goto("/files");
-      await page.getByRole("button", { name: "New Folder", exact: true }).click();
+      await page.goto("/files?action=new-folder");
       await page.getByRole("dialog", { name: "New Folder" }).waitFor();
       await audit(page, `new folder dialog (${where})`);
       await context.close();

@@ -1,67 +1,58 @@
 /* Common controls and result lists. Directory sections use directory-view.module.css. */
 
-.page { gap: var(--space-section); }
-.page.drive { padding-top: var(--space-inset); gap: var(--space-inset); }
+/* The files use the whole width and start where the page bar's title does. The title and tools are one header, 12px apart,
+   and the list stands 20px clear of them. */
+.page.page { max-width: none; padding: var(--files-top, var(--space-group)) calc(var(--bar-side, var(--space-inset)) + var(--space-hair)) var(--page-end); gap: var(--files-gap, calc(var(--space-group) + var(--space-related))); }
+/* The details column exists only while details are open. Under 1024px they open in a drawer instead. */
+.shellLayout { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-items: start; }
+@media (min-width: 1024px) { .shellLayout[data-details] { grid-template-columns: minmax(0, 1fr) 340px; } }
+.mainColumn { min-width: 0; }
 .barActions { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-related); }
-/* On phones the drive toolbar wraps. Other pages keep the shorter page bar. */
-.viewSwitch { display: contents; }
-@media (max-width: 639px) { .barActions .viewSwitch { display: none; } }
 
 .lead { max-width: 70ch; margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
 .hint { margin: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
 
-/* The page's opening: its line, then one row of tools 8px under it, the way a section's heading sits over its box. */
-.intro { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-related); }
+/* One row of tools over the files on every file page: what narrows or explains them, then the view at the end. */
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-group); }
+/* A line about the tools stays with them. */
+.toolbar + .hint { margin-top: calc(-1 * var(--space-related)); }
+.toolbar > :first-child { min-width: 0; }
+.toolbar > :last-child { flex: none; }
+/* Every control in the row is 28px high, with the same corner and line. A row of filters too long for a phone wraps under
+   itself while the view stays at the top. */
+.toolbar:has(> [role="group"]:first-child) { align-items: flex-start; }
+.toolbar .view > div { padding: calc(var(--space-hair) / 2); }
+.toolbar .view button { display: inline-grid; place-items: center; }
+.toolbar .view button > span { gap: 0; font-size: 0; line-height: 0; }
+.toolbar .view button > span > span { display: grid; }
+@media (max-width: 639px) { .barActions { justify-content: flex-start; } }
 
-/* On smaller screens search gets its own line. The filter chips wrap as their labels grow. */
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-related); }
-.toolbar > * { min-width: 0; }
-.search { flex: 1 1 16rem; }
-@media (max-width: 639px) {
-  .search { flex-basis: 100%; }
-  .barActions { justify-content: flex-start; }
-}
-.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-group); }
-.filters > * { min-width: 0; flex: 1 1 170px; }
-.filters > button { flex: none; }
-
-/* Upload options, opened from the toolbar: one field on the page's surface. */
-.options { max-width: 360px; }
-
-.results, .empty { overflow-wrap: anywhere; }
-.results { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-related); color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
+.empty { overflow-wrap: anywhere; }
 
 /* The 28px tile for an entry's kind (file-kind.tsx): its colour on a 10% tint of itself. */
-.tile { --sq-r: var(--radius-control); --sq-fill: color-mix(in oklab, var(--tone) 10%, var(--surface)); display: grid; width: calc(var(--control-height-xs) + var(--space-tight)); height: calc(var(--control-height-xs) + var(--space-tight)); flex: none; place-items: center; background: var(--sq-fill); color: var(--tone); }
-.tile[data-large] { width: var(--control-height-lg); height: var(--control-height-lg); }
+.fileIcon { --box: calc(var(--control-height-xs) + var(--space-tight)); display: grid; width: var(--box); height: var(--box); flex: none; place-items: center; }
+.fileIcon[data-size="large"] { --box: var(--control-height-lg); }
+.fileIcon[data-size="quiet"] { --box: calc(var(--space-inset) + var(--space-tight)); }
 
-.updated { color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); font-variant-numeric: tabular-nums; white-space: nowrap; }
-@media (max-width: 719px) { .updated { display: none; } }
-.sharedInfo { display: grid; min-width: 0; max-width: 100%; gap: var(--space-tight); color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); white-space: normal; overflow-wrap: anywhere; }
 .filePeople { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-related) var(--space-group); white-space: normal; }
 .filePeople > * { max-width: 100%; }
 
 /* Drop files anywhere on the list: the box takes the accent's tint while files are over it. */
 .dropArea { --sq-r: var(--radius-container); position: relative; min-width: 0; transition: background-color var(--duration-fast) var(--ease-standard), outline-color var(--duration-fast) var(--ease-standard); outline: 2px dashed transparent; outline-offset: 4px; }
+.dropArea > section { margin-top: 0; }
 .dropArea[data-dragging] { outline-color: var(--accent); background: color-mix(in oklab, var(--accent) 6%, transparent); }
-.empty { --sq-r: var(--radius-container); --sq-stroke: var(--border); padding: var(--space-block) var(--space-group); border: 1px dashed var(--sq-stroke); }
+.empty { padding: 0 var(--space-group); }
+/* Only a folder is outlined: files can be dropped there. */
+.empty[data-directory] { --sq-r: var(--radius-container); --sq-stroke: var(--border); border: 1px dashed var(--sq-stroke); }
 
-/* Grid view: cards on the boxes' rules (a white face, a clear border, no resting shadow), raised on hover. */
-.grid { display: grid; margin: 0; padding: 0; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--space-group); list-style: none; }
-.card { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; min-width: 0; height: 100%; align-content: start; justify-items: start; gap: var(--space-related); padding: var(--space-group); border: 1px solid var(--sq-stroke); background: var(--sq-fill); color: var(--foreground); font: inherit; text-align: start; cursor: pointer; transition: box-shadow var(--duration-fast) var(--ease-standard); }
-@media (hover: hover) and (pointer: fine) { .card:hover { box-shadow: var(--shadow-raised); } }
-.card:focus-visible { --sq-stroke: var(--accent); --sq-fill: var(--accent-subtle); }
-.cardName { width: 100%; overflow: hidden; margin-top: var(--space-tight); font: var(--body); letter-spacing: var(--body-tracking); text-overflow: ellipsis; white-space: nowrap; }
-.cardDetail { color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
-
-.listFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-group); color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }
+.listFoot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-group); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
 
 /* Dialogs: the fields, then Cancel (ghost) and the action, at the end (Accounts' dialog rules). */
 .form { display: grid; gap: var(--space-group); }
 .dialogActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-related); margin-top: var(--space-related); }
 @media (max-width: 520px) { .dialogActions { display: grid; grid-template-columns: minmax(0, 1fr); } .dialogActions > * { width: 100%; } }
 
-@media (prefers-reduced-motion: reduce) { .card, .dropArea { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dropArea { transition: none; } }
 
 .empty[data-directory] { display: grid; align-content: center; min-height: clamp(17rem, 43vh, 30rem); }
 .dropHint { position: absolute; z-index: 1; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-related); padding: var(--space-inset); border-radius: var(--radius-container); background: color-mix(in oklab, var(--surface) 94%, transparent); color: var(--accent-ink); font: var(--body); letter-spacing: var(--body-tracking); overflow-wrap: anywhere; pointer-events: none; }

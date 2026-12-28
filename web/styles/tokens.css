@@ -3,6 +3,8 @@
 :root {
   --page-max: 1120px;
   --page-narrow: 896px;
+  /* Lists of people, notices and settings: short lines, with what ends a row close to what starts it. */
+  --page-list: 720px;
   --gutter: clamp(var(--space-inset), 4vw, var(--space-page));
   --page-end: calc(var(--space-page) + env(safe-area-inset-bottom, 0px));
   --mono-inline-scale: .93em;
@@ -23,16 +25,22 @@
   --field-text-size: var(--text-base);
   --field-hint-size: var(--text-xs);
 
-  /* File tiles use a tint of the same colour as their icon. */
+  /* Behind the sidebar's current page: between the hover's grey and Silicon UI's own (shell.module.css). */
+  --current-row: color-mix(in oklab, var(--surface-pressed) 55%, var(--canvas));
+
+  /* A colour for each family of files. */
   --file-folder: var(--accent);
-  --file-image: #7A4FC4;
-  --file-video: #B4405E;
+  --file-image: #64748B;
+  --file-video: #5393FF;
   --file-audio: var(--star);
-  --file-document: #1F5CB1;
+  --file-document: #0E7FB0;
   --file-spreadsheet: var(--success);
   --file-presentation: #C2571A;
-  --file-archive: var(--text-muted);
-  --file-code: #0F7A84;
+  --file-archive: #8A6D4B;
+  --file-code: #7A4FC4;
+  --file-design: #A8428F;
+  --file-people: #0F7A84;
+  --file-other: var(--text-muted);
 }
 
 [role="dialog"] {

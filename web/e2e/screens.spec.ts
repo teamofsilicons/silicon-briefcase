@@ -16,7 +16,7 @@ for (const theme of ["light", "dark"] as const) for (const mobile of [false, tru
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCSS("opacity", "1");
   await page.screenshot({path:`screens/preview-${theme}-${mobile?"phone":"desktop"}.png`,fullPage:true});
-  await page.getByRole("tab",{name:"Sharing",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:/^Actions for/}).click();await page.getByRole("dialog",{name:"Actions",exact:true}).getByRole("button",{name:"Share",exact:true}).click();await expect(page.getByRole("dialog",{name:"Share",exact:true})).toBeVisible();
   await page.screenshot({path:`screens/sharing-${theme}-${mobile?"phone":"desktop"}.png`,fullPage:true});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await context.close();

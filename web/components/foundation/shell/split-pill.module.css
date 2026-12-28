@@ -1,0 +1,104 @@
+/* One pill in two halves, after Workbench's New Task (its lab, 2g). The pill carries the edge and shadow, each half its own
+   hover, press and ring. White is the look in use; the others are compared at /playground/new-upload. */
+.pill {
+  /* The halves' real radius: Chrome squares an inset outline off an oversized one. */
+  --round: calc(var(--control-height-sm) / 2 - 1px);
+  --face: var(--surface);
+  --edge: var(--border-strong);
+  --ink: var(--foreground);
+  --icon: var(--ink);
+  --seam: var(--border);
+  --wash: color-mix(in oklab, var(--ink) 5%, transparent);
+  --press: color-mix(in oklab, var(--ink) 9%, transparent);
+  --ring: color-mix(in oklab, var(--ink) 12%, transparent);
+  --lift: var(--shadow-thumb);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-block: var(--space-related) var(--space-group);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-full);
+  corner-shape: round;
+  background: var(--face);
+  box-shadow: var(--lift);
+}
+/* White with blue icons. */
+.pill[data-look="ink"] { --icon: var(--accent); }
+/* Pale blue, blue words. */
+.pill[data-look="tint"] {
+  --face: var(--accent-subtle);
+  --edge: color-mix(in oklab, var(--accent) 22%, var(--accent-subtle));
+  --ink: var(--accent-strong);
+  --seam: var(--edge);
+  --lift: none;
+}
+/* The blue without the gloss: one flat colour and no shadow. */
+.pill[data-look="calm"] {
+  --face: var(--accent);
+  --edge: var(--accent);
+  --ink: var(--accent-foreground);
+  --seam: color-mix(in oklab, var(--ink) 28%, transparent);
+  --wash: color-mix(in oklab, var(--ink) 10%, transparent);
+  --press: color-mix(in oklab, black 12%, transparent);
+  --ring: color-mix(in oklab, var(--ink) 30%, transparent);
+  --lift: none;
+}
+/* The search field's grey, no edge. */
+.pill[data-look="grey"] { --face: var(--surface-muted); --edge: var(--surface-muted); --seam: var(--border-strong); --lift: none; }
+/* Only a line. */
+.pill[data-look="line"] { --face: transparent; --lift: none; }
+/* The first version: raised and lit from the top. */
+.pill[data-look="blue"] {
+  --face: linear-gradient(to bottom, color-mix(in oklab, var(--accent) 82%, white), var(--accent));
+  --edge: var(--accent-strong);
+  --ink: var(--accent-foreground);
+  --seam: color-mix(in oklab, var(--edge) 75%, transparent);
+  --wash: color-mix(in oklab, white 9%, transparent);
+  --press: color-mix(in oklab, black 12%, transparent);
+  --ring: color-mix(in oklab, white 35%, transparent);
+  --lift: inset 0 1px 0 color-mix(in oklab, white 35%, transparent), 0 1px 0 var(--edge), 0 2px 4px -1px color-mix(in oklab, var(--edge) 45%, transparent);
+}
+
+/* Doubled to outrank Silicon UI's primary, whose fill and hover the pill draws itself. */
+.half.half {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  min-height: calc(var(--control-height-sm) - 2px);
+  padding-inline: var(--space-related);
+  border: 0;
+  border-radius: var(--round) 0 0 var(--round);
+  corner-shape: round;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  opacity: 1;
+  transform: none !important;
+}
+.half.half + .half { border-radius: 0 var(--round) var(--round) 0; box-shadow: inset 1px 0 0 var(--seam); }
+/* Silicon UI's outline, inside the half. On blue it would not show, so there it takes the words' colour. */
+.half.half:focus-visible { --focus-outline-offset: -4px; }
+.pill:is([data-look="calm"], [data-look="blue"]) .half:focus-visible { --focus-outline: var(--ink); }
+.half svg { color: var(--icon); }
+
+.half::before,
+.half::after { content: ""; position: absolute; z-index: -1; opacity: 0; pointer-events: none; }
+.half::before { inset: 0; background: var(--wash); transition: opacity var(--duration-standard) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard); }
+.half:active::before { background: var(--press); opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .half:hover::before { opacity: 1; } }
+.half::after { left: var(--x, 50%); top: var(--y, 50%); width: 8px; height: 8px; translate: -50% -50%; border-radius: 50%; corner-shape: round; background: var(--ring); transform: scale(0); }
+.half[data-ripple]::after { animation: ring 560ms var(--ease-standard); }
+@keyframes ring {
+  from { opacity: 1; transform: scale(0); }
+  to { opacity: 0; transform: scale(22); }
+}
+
+/* Folded to icons: the halves stack, in the same width as the rows. */
+.pill[data-folded] { grid-template-columns: 1fr; }
+.pill[data-folded] .half.half { padding: 0; border-radius: var(--round) var(--round) 0 0; }
+.pill[data-folded] .half.half + .half { border-radius: 0 0 var(--round) var(--round); box-shadow: inset 0 1px 0 var(--seam); }
+
+@media (prefers-reduced-motion: reduce) {
+  .half::before { transition: none; }
+  .half[data-ripple]::after { animation: none; }
+}

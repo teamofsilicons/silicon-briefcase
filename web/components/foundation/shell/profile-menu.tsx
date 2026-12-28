@@ -2,16 +2,24 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { LogOut, UserRoundPlus, UsersRound } from "lucide-react";
-import { AccountMenu, AccountMenuAvatar, AccountMenuItem, AccountMenuSeparator } from "@teamofsilicons/silicon-ui/account-menu";
+import { AccountMenu, AccountMenuAvatar, AccountMenuItem, AccountMenuLabel, AccountMenuSeparator } from "@teamofsilicons/silicon-ui/account-menu";
 import { useAppShell } from "@teamofsilicons/silicon-ui/app-shell";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useSilicons } from "@/components/briefcase/drives-query";
+import { briefcaseHref, siliconLine, siliconName } from "@/lib/briefcase/directory";
 import type { SessionAccount } from "@/lib/account";
 import { SignInEnded, addAccount, switchAccount, useSignedInAccounts, type SignedInAccount } from "@/lib/client/accounts";
+import { usePhoto } from "@/lib/client/photo";
 import { notify, notifyError } from "@/lib/notify";
 
 /** A work account's organization and ID distinguish it from the same person's personal account. */
 export function accountLine(account: Pick<SignedInAccount, "id" | "org">) {
   return account.org ? `${account.org.name} · ${account.id}` : account.id;
+}
+
+function Photo({ name, src }: { name: string; src: string | null | undefined }) {
+  return <AccountMenuAvatar name={name} src={usePhoto(src)} />;
 }
 
 const menuId = "briefcase-account-menu";
@@ -35,11 +43,22 @@ export function ProfileMenu({ account, accountsUrl, onSignOut, signingOut }: {
   const { accounts } = useSignedInAccounts(open);
   const [switching, setSwitching] = useState(false);
   const cache = useQueryClient();
+  const router = useRouter();
+  const { silicons, open: silicon } = useSilicons(account.uuid);
   const busy = switching || signingOut;
+  const photo = usePhoto(silicon ? silicon.owner.pfp_url : account.pfp_url);
+
+  /** Between your Briefcase and those of your Silicons: you stay signed in as yourself, so this is only a page change. */
+  function openBriefcase(href: string) {
+    closeMenu();
+    const menu = document.getElementById(menuId);
+    if (menu?.matches(":popover-open")) menu.hidePopover();
+    router.push(href);
+  }
 
   async function selectProfile(uuid: string) {
+    if (uuid === account.uuid) return silicon ? openBriefcase("/files") : closeMenu();
     closeMenu();
-    if (uuid === account.uuid) return;
     setSwitching(true);
     try {
       await switchAccount(uuid);
@@ -48,29 +67,42 @@ export function ProfileMenu({ account, accountsUrl, onSignOut, signingOut }: {
       if (error instanceof SignInEnded) {
         notify.error(error.message);
         void cache.invalidateQueries({ queryKey: ["signed-in-accounts"] });
-      } else notifyError(error, "Could not switch accounts");
+      } else notifyError(error, "Couldn’t switch accounts");
     }
   }
 
   return (
     <AccountMenu
       id={menuId}
-      name={account.display_name}
-      avatarSrc={account.pfp_url ?? undefined}
-      label={`Account menu for ${account.display_name}`}
+      name={silicon ? siliconName(silicon) : account.display_name}
+      avatarSrc={photo}
+      label={silicon ? `Account menu, ${siliconName(silicon)}’s Briefcase` : `Account menu for ${account.display_name}`}
       presentation={inSheet ? "list" : "menu"}
       showIdentity={false}
     >
       {accounts.map(profile => (
         <AccountMenuItem
           key={profile.uuid}
-          icon={<AccountMenuAvatar name={profile.display_name} src={profile.pfp_url ?? undefined} />}
+          icon={<Photo name={profile.display_name} src={profile.pfp_url} />}
           description={accountLine(profile)}
-          current={profile.current}
+          current={profile.current && !silicon}
           disabled={busy}
           onClick={() => void selectProfile(profile.uuid)}
         >
           {profile.display_name}
+        </AccountMenuItem>
+      ))}
+      {silicons.length ? <AccountMenuLabel>Silicons</AccountMenuLabel> : null}
+      {silicons.map(item => (
+        <AccountMenuItem
+          key={item.owner.uuid}
+          icon={<Photo name={siliconName(item)} src={item.owner.pfp_url} />}
+          description={siliconLine(item)}
+          current={item === silicon}
+          disabled={busy}
+          onClick={() => openBriefcase(briefcaseHref("/files", item))}
+        >
+          {siliconName(item)}
         </AccountMenuItem>
       ))}
       <AccountMenuSeparator />

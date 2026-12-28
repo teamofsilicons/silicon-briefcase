@@ -1,0 +1,24 @@
+/* The bell's list as it was until 2026-12-28, a day at a time, kept to compare with (options.tsx). */
+.scroll { display: grid; max-height: min(32rem, calc(100dvh - 9rem)); align-content: start; gap: var(--space-group); padding: var(--space-tight) var(--space-inset) var(--space-inset); overflow-y: auto; overscroll-behavior: contain; }
+.day { display: grid; gap: var(--space-related); }
+.dayName { margin: 0; color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
+.entries, .files { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.entries { gap: var(--space-group); }
+
+/* Who and what on the photo's line, the time at its end, and the files under the words. */
+.entry { display: flex; min-width: 0; align-items: flex-start; gap: var(--space-group); }
+.body { display: grid; min-width: 0; flex: 1; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-group); }
+.said, .time { min-height: calc(var(--control-height-xs) + var(--space-tight)); align-content: center; }
+.said { margin: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); overflow-wrap: anywhere; }
+.who { color: var(--foreground); font-weight: var(--weight-medium); }
+.time { color: var(--text-muted); font: var(--hint); letter-spacing: var(--hint-tracking); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 8px out on each side, so the fill has room and the names keep the sentence's edge. */
+.files { grid-column: 1 / -1; margin-inline: calc(-1 * var(--space-related)); }
+.line { display: flex; min-width: 0; min-height: var(--control-height-sm); align-items: center; gap: var(--space-related); padding-inline: var(--space-related); border-radius: var(--radius-control); corner-shape: var(--corner-shape); color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
+span.line { color: var(--text-secondary); }
+@media (hover: hover) and (pointer: fine) { a.line:hover { background: var(--surface-muted); } }
+.file { overflow: hidden; min-width: 0; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+/* Unread is one dot. */
+.dot { width: var(--space-related); height: var(--space-related); flex: none; border-radius: var(--radius-full); corner-shape: round; background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .line { transition: none; } }

@@ -1,5 +1,66 @@
-/* Notifications (inbox.tsx), as Accounts' Activity page. */
+/* The bell and its number are one round button, blue while something is unread. The number's room opens and closes. */
+.bell[data-bell] { width: auto; min-width: var(--control-height-sm); padding-inline: var(--space-related); border-radius: var(--radius-full); corner-shape: round; transition: background-color var(--duration-standard) var(--ease-standard), color var(--duration-standard) var(--ease-standard); }
+.bell[data-bell][data-news], .bell[data-bell][data-news]:hover { background: var(--accent); color: var(--accent-foreground); }
+.bell[data-bell] :has(> .count) { gap: 0; }
+.count { display: grid; grid-template-columns: 0fr; transition: grid-template-columns var(--duration-considered) var(--ease-standard); }
+.count[data-open] { grid-template-columns: 1fr; }
+.count > span { display: grid; min-width: 0; overflow: hidden; font: var(--small); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.count > span > span { padding-inline: var(--space-tight) var(--space-hair); }
+
+/* The bell's popover: under it, as wide as a card. On a phone, the window's width. Centred where the browser cannot anchor it. */
+.panel { width: min(26rem, calc(100vw - 2 * var(--space-group))); margin: auto; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--surface-raised); box-shadow: var(--shadow-floating); color: var(--foreground); transform: translateY(calc(-1 * var(--space-tight))); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), overlay var(--duration-fast) allow-discrete, display var(--duration-fast) allow-discrete; }
+.panel:popover-open { display: grid; grid-template-columns: minmax(0, 1fr); opacity: 1; transform: none; }
+@starting-style { .panel:popover-open { opacity: 0; transform: translateY(calc(-1 * var(--space-tight))); } }
+@supports (anchor-name: --a) {
+  .panel { inset: auto; margin: var(--space-tight) 0; position-area: block-end span-inline-start; }
+  @media (max-width: 899px) { .panel { inset: anchor(bottom) var(--space-group) auto auto; position-area: none; } }
+}
+.title { overflow: hidden; margin: 0; padding: var(--space-group) var(--space-inset) var(--space-tight); font: var(--heading); letter-spacing: var(--heading-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.scroll { display: grid; max-height: min(32rem, calc(100dvh - 9rem)); grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-group); padding: var(--space-tight) var(--space-related) var(--space-related); overflow: hidden auto; overscroll-behavior: contain; }
+.note, .none { margin: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-wrap: pretty; }
+.note { padding-inline: var(--space-related); }
+.none { display: grid; justify-items: center; gap: var(--space-group); padding: var(--space-group) var(--space-inset) var(--space-inset); text-align: center; text-wrap: balance; }
+
+/* Notifications (inbox.tsx) and the line under a public file's name. */
 .lead { max-width: 70ch; margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
-.end { display: inline-flex; align-items: center; gap: var(--space-related); }
-.time { color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.empty { --sq-r: var(--radius-container); --sq-stroke: var(--border); padding: var(--space-block) var(--space-group); border: 1px dashed var(--sq-stroke); }
+
+/* What is new, then the rest under "Earlier". One picture a row, and two lines: the file, then who and when. */
+.scroll ul { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.earlier { margin: 0; padding: var(--space-tight) var(--space-related); color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }
+.row { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--space-group); padding: var(--space-related); border: 0; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
+.row[data-ask] { align-items: flex-start; }
+.words { display: grid; min-width: 0; flex: 1; grid-template-columns: minmax(0, 1fr); }
+.file, .under { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file, .more { min-width: 0; color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); }
+/* A long name is cut before how many come with it. */
+.headline { display: flex; min-width: 0; }
+.more { flex: none; white-space: pre; }
+.new :is(.file, .more) { font-weight: var(--weight-medium); }
+.under { color: var(--text-muted); font: var(--hint); letter-spacing: var(--hint-tracking); }
+/* Anyone can choose any name, so an ID to decide by is never cut off. */
+.row[data-ask] .under { overflow-wrap: anywhere; white-space: normal; }
+.answers { display: flex; gap: var(--space-tight); margin-top: var(--space-related); }
+
+/* The kind of file on the corner of the face, with a 2px outline in the panel's own colour that follows the icon's shape.
+   The shadows add up to an even outline; a stroke would be cut off, as many of these icons are drawn with masks. */
+/* Kept as one drawn picture: the outline is slow to draw, and rows that unfold would draw every one of them again each frame
+   (103 ms of graphics work an unfold, 9 ms like this, measured 2026-12-28). */
+.face { position: relative; will-change: transform; display: grid; width: var(--control-height-md); height: var(--control-height-md); flex: none; place-items: center; }
+/* A photo, an app's logo or Briefcase's own tile, all one size. */
+.face > :first-child { width: 100%; height: 100%; }
+.badge { --edge: var(--row, var(--surface-raised)); position: absolute; right: calc(-1 * var(--space-tight)); bottom: calc(-1 * var(--space-tight)); display: grid; filter: drop-shadow(1px 0 0 var(--edge)) drop-shadow(-1px 0 0 var(--edge)) drop-shadow(0 1px 0 var(--edge)) drop-shadow(0 -1px 0 var(--edge)) drop-shadow(.5px .5px 0 var(--edge)) drop-shadow(-.5px -.5px 0 var(--edge)) drop-shadow(.5px -.5px 0 var(--edge)) drop-shadow(-.5px .5px 0 var(--edge)); }
+/* Keeps the face from showing through the middle of an open icon, like a music note. */
+.badge::before { position: absolute; z-index: -1; inset: 0; width: 4px; height: 4px; margin: auto; background: var(--edge); content: ""; }
+.badge > span, .badge svg { width: 16px; height: 16px; }
+
+/* Several files unfold under their row, in line with its words, as fast as the popover itself opens. */
+.fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--duration-fast) var(--ease-standard); }
+.fold[data-open] { grid-template-rows: 1fr; }
+.fold .file { font-weight: var(--weight-regular); }
+.fold ul { min-height: 0; overflow: hidden; padding-inline-start: calc(var(--space-page) + var(--space-inset)); }
+.line { display: flex; min-width: 0; min-height: var(--control-height-sm); align-items: center; gap: var(--space-related); padding-inline: var(--space-related); border-radius: var(--radius-control); corner-shape: var(--corner-shape); text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
+
+button.row { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { a.row:hover, button.row:hover { --row: var(--surface-muted); background: var(--surface-muted); } a.line:hover { background: var(--surface-muted); } }
+a.row:focus-visible, button.row:focus-visible, a.line:focus-visible { --focus-outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .row, .line, .fold, .bell[data-bell], .count { transition: none; } .panel { transform: none; transition: none; } }

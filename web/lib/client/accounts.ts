@@ -58,7 +58,7 @@ export function useSignedInAccounts(enabled = true) {
     staleTime: 30_000,
     queryFn: async ({ signal }) => {
       const response = await fetch("/auth/accounts", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal });
-      if (!response.ok) throw new Error("Your other accounts could not be read.");
+      if (!response.ok) throw new Error("We can’t show your other accounts right now.");
       return ((await response.json()) as { accounts: Omit<SignedInAccount, "current">[] }).accounts;
     },
   });
@@ -91,9 +91,8 @@ export async function switchAccount(uuid: string): Promise<void> {
     window.location.assign(AFTER_SWITCH);
     return;
   }
-  const body = (await response.json().catch(() => null)) as { error?: { message?: string; hint?: string } } | null;
-  const words = [body?.error?.message, body?.error?.hint].filter(Boolean).join(" ") || "That account could not be opened. Please try again.";
-  throw response.status === 409 ? new SignInEnded(words) : new Error(words);
+  if (response.status === 409) throw new SignInEnded("Add this account again to use it.");
+  throw new Error(response.status === 404 ? "Add this account again to use it." : "Please try again in a minute.");
 }
 
 /** Adds another account through Silicon Accounts' account chooser. */

@@ -36,7 +36,7 @@ async function currentPath(): Promise<string> {
 async function storedSession(): Promise<StoredSession | null> {
   const store = await cookies();
   const state = await freshSession(sessionFromCookie(store.get(sessionCookieName())?.value), "api", clientHeaders({ headers: await headers() }));
-  if (state.kind === "unavailable") throw new ApiError({ status: state.status, code: state.code, message: state.message });
+  if (state.kind === "unavailable") throw new ApiError({ status: state.status, code: state.code, message: state.message }).outage("accounts");
   return state.kind === "fresh" ? state.session : null;
 }
 
@@ -103,7 +103,7 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit = {}): Promis
       signal: init.signal ?? AbortSignal.timeout(30_000),
     });
   } catch (error) {
-    throw networkError(error, method, path, "the service");
+    throw networkError(error, method, path, "the service").outage("service");
   }
   const text = response.status === 204 ? "" : await response.text();
   let body: unknown = null;
@@ -117,7 +117,8 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit = {}): Promis
   if (response.ok) return body as T;
   if (response.status === 401) redirect(`/sign-in?reason=session_ended&return_to=${encodeURIComponent(await currentPath())}`);
   if (response.status === 404 && init.notFound) notFound();
-  throw errorFromResponse(response, body, method, path);
+  const failure = errorFromResponse(response, body, method, path);
+  throw [502, 503, 504].includes(response.status) ? failure.outage("service") : failure;
 }
 
 export type ApiResult<T> = { data: T; error: null } | { data: null; error: ApiErrorInit };

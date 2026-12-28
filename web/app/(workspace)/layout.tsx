@@ -6,14 +6,17 @@
 import type { ReactNode } from "react";
 import { Providers } from "@/components/foundation/providers";
 import { AppShell } from "@/components/foundation/shell/app-shell";
+import { loadDrives } from "@/lib/server/drives";
 import { requireSession } from "@/lib/server/rsc";
 import { accountsOrigin } from "@/lib/server/site";
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const session = await requireSession();
+  // Known before the first paint, so opening a Silicon's Briefcase never shows your own sidebar first.
+  const drives = await loadDrives();
   return (
     <Providers session={{ signedIn: true, account: session.account, expiresAt: session.expiresAt }}>
-      <AppShell account={session.account} accountsUrl={accountsOrigin()}>
+      <AppShell account={session.account} accountsUrl={accountsOrigin()} drives={drives.data ?? undefined}>
         {children}
       </AppShell>
     </Providers>

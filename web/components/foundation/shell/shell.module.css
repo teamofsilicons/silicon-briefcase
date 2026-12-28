@@ -1,3 +1,40 @@
+/* The workspace's frame (Anil, 2026-10-30): from 900px a top bar holds the brand and, in the middle of the window, the one
+   search. Silicon UI's shell takes the height that is left (--app-shell-height), so the sidebar and the page box shorten
+   and everything measured from them (--scroll-view) follows. Under 900px Silicon UI's own top bar holds both. */
+.topBar { display: none; }
+/* The sidebar's rows (Anil, 2026-12-28): Silicon UI's 14px words, near black, 12px from a solid 20px icon in grey, so the
+   words are read first. The current page is the one dark icon, on a softer grey (--current-row, styles/tokens.css, as the
+   phone's menu is drawn outside the workspace). Groups are 24px apart. */
+.rows { --surface-pressed: var(--current-row); }
+.rows [data-nav-item] { color: var(--foreground); }
+.rows:not([data-rail]) [data-nav-item] { gap: var(--space-group); padding-inline: var(--space-group); }
+.rows [data-nav-item] svg { width: 20px; height: 20px; color: var(--text-muted); transition: color var(--duration-fast) var(--ease-standard); }
+.rows [data-nav-item][aria-current="page"] svg { color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) { .rows [data-nav-item]:hover svg { color: var(--foreground); } }
+@media (prefers-reduced-motion: reduce) { .rows [data-nav-item] svg { transition: none; } }
+.rows.rows ul > li:has(> ul) + li:has(> ul) { margin-top: var(--space-block); }
+/* The account's photo is centred under the rows' icons, and its name starts where their words do. */
+.workspace:not(:has(.rows[data-rail])) button[popovertarget="briefcase-account-menu"] { --beside: calc(var(--space-group) - var(--space-hair)); gap: var(--beside); padding-inline-start: var(--beside); }
+/* Groups stand apart by space alone (Anil, 2026-12-25). Their hidden headings still name them for screen readers. */
+.rows [id]:has(+ ul[aria-labelledby]) { display: none; }
+
+/* Silicon UI's skip link waits just above the window, where its shadow still falls on the top left of the page. */
+.workspace > a[href="#main"]:first-child:not(:focus-visible) { box-shadow: none; }
+.phoneActions { display: flex; flex: none; align-items: center; }
+.phoneBar { display: flex; width: 100vw; min-width: 0; align-items: center; justify-content: space-between; gap: var(--space-related); }
+@media (min-width: 900px) {
+  .frame { --top-bar: calc(var(--space-related) + var(--control-height-sm)); height: 100dvh; overflow: hidden; background: var(--canvas); }
+  .workspace { --app-shell-height: calc(100dvh - var(--top-bar)); }
+  /* Just above the page and what sticks to it, so the search's results drop over them, and under every dialog and open file. */
+  .topBar { position: relative; z-index: calc(var(--layer-sticky) + 1); display: grid; height: var(--top-bar); grid-template-columns: minmax(0, 1fr) minmax(0, min(560px, 44vw)) minmax(0, 1fr); align-items: center; gap: var(--space-related); padding: var(--space-related) var(--space-related) 0; }
+  /* The shell starts right under the bar and would cover an outline drawn outside these two. */
+  .topBar :focus-visible { --focus-outline-offset: -2px; }
+  .topBrand > .brand { height: var(--control-height-sm); min-height: 0; padding-block: 0; }
+  .topEnd { display: flex; justify-content: flex-end; }
+  .topBrand { display: flex; min-width: 0; padding-inline: var(--space-related); }
+  .workspace aside div:has(> * > * > [data-brand-in-top-bar]) { display: none; }
+}
+
 .brand {
   --sq-r: var(--radius-control);
   --sq-fill: transparent;

@@ -1,70 +1,101 @@
 "use client";
 
+/**
+ * The workspace's sidebar (web/DESIGN.md, Navigation): add something, then your files, your people, and the rest.
+ * A Silicon has its own Briefcase, with the same sidebar. The account menu and My Silicons switch to it, not rows here.
+ * Earlier and other arrangements are kept at /playground/sidebar in development.
+ */
 import { usePathname, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
 import { useAppShell } from "@teamofsilicons/silicon-ui/app-shell";
-import { HardDrive } from "lucide-react";
-import { Badge } from "@teamofsilicons/silicon-ui/badge";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { NavItem, NavList, NavSection } from "@teamofsilicons/silicon-ui/nav-list";
-import { drivesQuery } from "@/components/briefcase/drives-query";
-import { resolveDrive } from "@/lib/briefcase/directory";
+import { drivesQuery, useSilicons } from "@/components/briefcase/drives-query";
+import type { FileMode } from "@/components/briefcase/directory-view";
+import { useLoadAhead } from "@/components/briefcase/files-query";
+import { briefcaseHref, driveContext, resolveDrive, siliconName } from "@/lib/briefcase/directory";
+import type { Drive } from "@/lib/briefcase/types";
 import { useCurrentAccount } from "@/lib/client/accounts";
-import { appConfig, type NavItem as Destination } from "@/lib/app.config";
-import { api } from "@/lib/client/api";
+import { appConfig } from "@/lib/app.config";
 import { navItemFor } from "@/lib/navigation";
-import { DriveSwitcher } from "./drive-switcher";
-import styles from "./sidebar.module.css";
+import { NAV_ICONS } from "./nav-icons";
+import { SplitPill } from "./split-pill";
+import styles from "./shell.module.css";
 
-const groups: { label: string; hrefs: string[] }[] = [
-  { label: "Browse", hrefs: ["/files", "/recent", "/shared"] },
-  { label: "Collaboration", hrefs: ["/silicons", "/share-review", "/inbox"] },
-  { label: "Manage", hrefs: ["/contacts", "/organizations", "/bin", "/settings"] },
-];
-
-export function Sidebar() {
+/** Where the person is in their own Briefcase. */
+export function useSidebar() {
   const pathname = usePathname();
-  const drive = useSearchParams().get("drive") || "";
+  const params = useSearchParams();
   const account = useCurrentAccount();
-  // FileBrowser and DriveSwitcher share this query, so the sidebar can mark the managed drive page immediately.
   const uuid = account?.uuid ?? "";
   const drives = useQuery({ ...drivesQuery(uuid), enabled: false });
-  const section = pathname === "/files" ? resolveDrive(drives.data?.items, drive, uuid, account?.id).section : pathname;
-  const active = section ? navItemFor(section) : null;
-  const { closeMenu } = useAppShell();
-  // Keep the notifications page's data separate while that page hydrates.
-  const inbox = useQuery({ queryKey: ["notifications-unread"], queryFn: () => api.get<{ unread_count: number }>("/v1/notifications"), refetchInterval: 60_000 });
-  const unread = inbox.isError ? undefined : inbox.data?.unread_count;
+  const { open } = useSilicons(uuid);
+  const page = pathname === "/files" ? resolveDrive(drives.data?.items, params.get("drive") || "", uuid, account?.id).section : pathname;
+  return {
+    silicon: open,
+    current: page ? navItemFor(page)?.href : undefined,
+  };
+}
 
-  function row(item: Destination) {
-    const Icon = item.icon;
+/** One destination of lib/app.config.ts, in your Briefcase or a Silicon's. Rows are functions, not components:
+ *  NavSection looks for NavItems with icons among its children to draw them as icons when the sidebar is folded. */
+export function pageRow(href: string, { current, silicon, label, onRest }: { current?: string; silicon?: Drive; label?: string; onRest?: (href: string, silicon?: Drive) => void }) {
+  const item = appConfig.nav.find(destination => destination.href === href)!;
+  const Icon = NAV_ICONS[href as keyof typeof NAV_ICONS];
+  return (
+    <NavItem
+      key={href}
+      href={briefcaseHref(href, silicon)}
+      icon={<Icon size={20} variant="fill" trigger="none" />}
+      active={href === current}
+      onIntent={onRest && (() => onRest(href, silicon))}
+    >
+      {label ?? item.label}
+    </NavItem>
+  );
+}
+
+const FILE_PAGES: Record<string, FileMode> = { "/files": "files", "/shared": "shared", "/recent": "recent", "/bin": "bin" };
+
+/** A file page someone is about to open starts loading its files. A Silicon's Shared page is not one of them. */
+function useRest() {
+  const loadAhead = useLoadAhead();
+  return (href: string, silicon?: Drive) => {
+    const mode = silicon && href === "/shared" ? undefined : FILE_PAGES[href];
+    loadAhead(mode && { mode, drive: silicon?.owner.uuid });
+  };
+}
+
+export function Sidebar() {
+  const { silicon, current } = useSidebar();
+  const pathname = usePathname();
+  const { closeMenu } = useAppShell();
+  const onRest = useRest();
+  if (silicon) {
+    const row = (href: string, label?: string) => pageRow(href, { current: pathname, silicon, label, onRest });
     return (
-      <NavItem
-        key={item.href}
-        href={item.href}
-        icon={<Icon strokeWidth={2} aria-hidden="true" />}
-        active={item.href === active?.href}
-        trailing={item.href === "/inbox" && unread && unread > 0 ? <Badge tone="warning" size="sm" aria-label={`${unread} unread`}>{unread}</Badge> : undefined}
-      >
-        {item.label}
-      </NavItem>
+      <div>
+        <SplitPill />
+        <NavList key={silicon.owner.uuid} label={appConfig.name} className={styles.rows} onNavigate={closeMenu}>
+          <NavItem href="/files" icon={<ArrowLeft strokeWidth={2} aria-hidden="true" />}>Back to my files</NavItem>
+          <NavSection label="Files">{row("/files", driveContext(silicon, false, false).title)}{row("/recent")}{row("/shared", `Shared with ${siliconName(silicon)}`)}</NavSection>
+          <NavSection label="People">{["/contacts", "/organizations"].map(href => row(href))}</NavSection>
+          <NavSection label="More">{["/bin", "/settings"].map(href => row(href))}</NavSection>
+        </NavList>
+      </div>
     );
   }
-
+  const row = (href: string) => pageRow(href, { current, onRest });
   return (
-    <NavList label={appConfig.name} className={styles.navigation} onNavigate={closeMenu}>
-      <NavSection label="Drive" icon={<HardDrive size={16} strokeWidth={2} aria-hidden="true" />}>
-        <DriveSwitcher />
-      </NavSection>
-      {groups.map(group => (
-        <NavSection key={group.label} label={group.label}>
-          {group.hrefs.map(href => {
-            const item = appConfig.nav.find(destination => destination.href === href);
-            return item ? row(item) : null;
-          })}
-        </NavSection>
-      ))}
-    </NavList>
+    <div>
+      <SplitPill />
+      <NavList label={appConfig.name} className={styles.rows} onNavigate={closeMenu}>
+        <NavSection label="Files">{["/files", "/recent", "/shared"].map(row)}</NavSection>
+        <NavSection label="People">{["/contacts", "/organizations", "/silicons"].map(row)}</NavSection>
+        <NavSection label="More">{["/bin", "/settings"].map(row)}</NavSection>
+      </NavList>
+    </div>
   );
 }
 

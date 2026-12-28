@@ -7,13 +7,13 @@ import { Action } from "@/components/site/action";
 import styles from "../sign-in.module.css";
 
 const failures: Record<string, string> = {
-  access_denied: "You declined this sign-in. You can request a new code when you're ready.",
-  expired_token: "This code has expired or was replaced. Get a new code to continue.",
+  access_denied: "You said no to this sign-in. Get a new code to try again.",
+  expired_token: "This code no longer works. Get a new one.",
   unauthorized_client: "Device sign-in is disabled for Briefcase. Enable it in the app’s Silicon Accounts settings.",
-  rate_limited: "Too many sign-in attempts. Wait a few minutes before getting another code.",
+  rate_limited: "That was too many tries. Wait a few minutes, then get a new code.",
   cross_site_request: "Open Briefcase at its configured local address and try again.",
-  exchange_failed: "Briefcase could not finish this sign-in. Request a new code and try again.",
-  start_failed: "Silicon Accounts could not issue a Briefcase code. Try again in a moment.",
+  exchange_failed: "Something went wrong. Get a new code and try again.",
+  start_failed: "We can’t get a code right now. Please try again in a minute.",
 };
 
 export function DeviceSignIn({ accountsUrl, back }: { accountsUrl: string; back: string }) {
@@ -40,7 +40,7 @@ export function DeviceSignIn({ accountsUrl, back }: { accountsUrl: string; back:
         const result = await response.json();
         if (controller.signal.aborted) return;
         if (!response.ok) {
-          setError(failures[result.error] ?? "Briefcase could not reach Silicon Accounts. Check your connection and try again.");
+          setError(failures[result.error] ?? "We can’t sign you in right now. Check your internet and try again.");
           return;
         }
         if (result.signedIn) {
@@ -55,7 +55,7 @@ export function DeviceSignIn({ accountsUrl, back }: { accountsUrl: string; back:
         }
         timer = setTimeout(check, Math.min(result.waitMs, expires - Date.now()));
       } catch {
-        if (!controller.signal.aborted) setError("The local server could not be reached. Check that it’s running and try again.");
+        if (!controller.signal.aborted) setError("We can’t reach Briefcase on this computer. Check that it’s running and try again.");
       }
     }
 
@@ -70,9 +70,9 @@ export function DeviceSignIn({ accountsUrl, back }: { accountsUrl: string; back:
     <Action href="/" variant="ghost">Back to Briefcase</Action>
   </>;
 
-  if (!code) return <p className={styles.lede} role="status">Requesting a device code…</p>;
+  if (!code) return <p className={styles.lede} role="status">Getting your code…</p>;
   return <>
-    <p className={styles.lede}>Open Silicon Accounts and check that the code matches before approving “Briefcase on localhost”.</p>
+    <p className={styles.lede}>Open Silicon Accounts and check that it shows this code. Then approve “Briefcase on localhost”.</p>
     <div className={styles.deviceCode} data-sq="surface">
       <code>{code}</code>
       <CopyButton value={code} iconOnly variant="plain" label="Copy device code" />
@@ -80,7 +80,7 @@ export function DeviceSignIn({ accountsUrl, back }: { accountsUrl: string; back:
     <Action href={`${accountsUrl}/device?code=${encodeURIComponent(code)}`} target="_blank" rel="noopener noreferrer" size="lg" className={styles.cta}>
       Open Silicon Accounts<ArrowUpRight size={16} aria-hidden="true" />
     </Action>
-    <p role="status" className={styles.fine}>Waiting for approval. Keep this tab open and your files will open automatically.</p>
+    <p role="status" className={styles.fine}>Keep this tab open. Your files will open once you approve.</p>
     <Action href="/" variant="ghost">Cancel</Action>
   </>;
 }

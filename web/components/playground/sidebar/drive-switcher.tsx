@@ -18,7 +18,7 @@ import { driveContext, resolveDrive } from "@/lib/briefcase/directory";
 import type { Drive } from "@/lib/briefcase/types";
 import { isWorkAccount, useCurrentAccount } from "@/lib/client/accounts";
 import { useAppShell } from "@teamofsilicons/silicon-ui/app-shell";
-import styles from "./sidebar.module.css";
+import styles from "./before.module.css";
 
 function ownerName(drive: Drive) {
   return drive.owner.display_name?.trim() || drive.owner.id || "Silicon";

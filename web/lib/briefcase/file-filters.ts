@@ -12,8 +12,8 @@ export const fileFields = [
   {
     id: "status", label: "Status",
     options: [
-      { value: "is:self-destruct", label: "Self-destructing" },
-      { value: "is:expiring", label: "Expiring shares" },
+      { value: "is:self-destruct", label: "Deleting soon" },
+      { value: "is:expiring", label: "Sharing ends soon" },
     ],
   },
 ] satisfies FilterField[];

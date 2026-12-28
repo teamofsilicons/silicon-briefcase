@@ -1,40 +1,82 @@
 "use client";
 
+/**
+ * Reviewing shares. Settings holds the choice (does a share from someone new wait?) and who never has to; what waits is at
+ * the top of Shared with me, where it goes once accepted, and in the bell (inbox.tsx).
+ */
+import Link from "next/link";
 import { useState } from "react";
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { File, Folder, UserRound } from "lucide-react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { UserRoundCheck, UserRoundX, X } from "lucide-react";
+import { AccountMenuItem } from "@teamofsilicons/silicon-ui/account-menu";
 import { Button } from "@teamofsilicons/silicon-ui/button";
-import { Input } from "@teamofsilicons/silicon-ui/input";
-import { Select } from "@teamofsilicons/silicon-ui/select";
-import { Page } from "@/components/foundation/layout/layout";
-import { PageBar } from "@/components/foundation/page/page-bar";
-import { Row, Section, SectionSkeleton, Tile } from "@/components/foundation/page/rows";
+import { Switch } from "@teamofsilicons/silicon-ui/switch";
+import { Inbox } from "kubai-icons-react/duotone";
+import { Row, Section, SectionSkeleton, SettingIcon } from "@/components/foundation/page/rows";
 import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
+import { LoadNote } from "@/components/foundation/feedback/load-failed";
 import { type Account, type Drive, accessLabel, date } from "@/lib/briefcase/types";
 import { api } from "@/lib/client/api";
 import { notify } from "@/lib/notify";
-import styles from "./settings.module.css";
+import type { Person } from "@/lib/briefcase/people";
+import { clearName } from "@/lib/briefcase/file-names";
+import { briefcaseHref, siliconName } from "@/lib/briefcase/directory";
+import { PersonAvatar, shownName, usePerson } from "./person-label";
+import { RecipientPicker } from "./recipient-picker";
+import { RowMenu } from "./row-menu";
+import styles from "./people.module.css";
+import menuStyles from "./entry-actions.module.css";
 
-type Offer = { id: string; name: string; type: "file" | "folder"; sender: Account; access: string[]; inherit: boolean; expires_at: string | null };
+export type Offer = { id: string; name: string; type: "file" | "folder"; sender: Account; access: string[]; inherit: boolean; expires_at: string | null };
 type ReviewPage = { items: Offer[]; allowed_senders: Account[]; next_cursor: string | null };
 type Action = { decision: "accept" | "allow_sender" | "dismiss" | "remove_sender" | "add_sender"; id: string };
-const resultMessage = { add_sender: "Sender allowed and pending shares accepted", accept: "Share accepted", allow_sender: "Sender allowed and pending shares accepted", dismiss: "Share dismissed", remove_sender: "Sender removed" };
+const resultMessage = { add_sender: "They can always share now", accept: "Accepted", allow_sender: "They can always share now", dismiss: "Dismissed", remove_sender: "Removed" };
 
-export function ShareReview({ drives, initialDrive }: { drives: Drive[]; initialDrive?: string }) {
-  const [drive, setDrive] = useState(drives.find(d => d.owner.uuid === initialDrive)?.owner.uuid ?? drives[0]?.owner.uuid ?? "");
-  return <>
-    <PageBar title="Share review" />
-    <Page>
-      {drives.length > 1 ? <div className={styles.drive}><Select label="Drive" value={drive} onValueChange={setDrive}
-        options={drives.map(({ owner }) => ({ value: owner.uuid, label: owner.display_name || owner.id || owner.uuid }))} /></div> : null}
-      {drive ? <ReviewList key={drive} drive={drive} /> : null}
-    </Page>
-  </>;
+/** Whether anyone may share with this account, or new people wait first. */
+export function useIncomingShares(drive: string) {
+  const cache = useQueryClient();
+  const path = `/v1/accounts/${encodeURIComponent(drive)}/incoming-shares`, queryKey = ["incoming-shares", drive];
+  const rule = useQuery({ queryKey, queryFn: ({ signal }) => api.get<{ allow_from_anyone: boolean }>(path, { signal }), enabled: !!drive });
+  const save = useMutation({
+    mutationFn: async (allow_from_anyone: boolean) => {
+      await cache.cancelQueries({ queryKey });
+      return api.put<{ allow_from_anyone: boolean }>(path, { allow_from_anyone });
+    },
+    onSuccess: saved => { cache.setQueryData(queryKey, saved); notify.success(saved.allow_from_anyone ? "Anyone can share now" : "New people need your OK now"); },
+  });
+  return { rule, save, reviews: rule.data ? !rule.data.allow_from_anyone : undefined };
 }
 
-function ReviewList({ drive }: { drive: string }) {
+const icon = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
+/** A saved contact's name and photo, or the sender's own. */
+export function useSender(account: Account) {
+  const person = usePerson({ ...account, id: account.id || account.uuid });
+  return { person, name: shownName(person) };
+}
+
+function OfferRow({ offer, busy, decide }: { offer: Offer; busy: boolean; decide: (decision: Action["decision"], id: string) => void }) {
+  const { person, name } = useSender(offer.sender);
+  // Anyone can choose any name, so the ID is here to decide by.
+  const detail = [person.id, accessLabel(offer.access), offer.type === "folder" && offer.inherit ? "Includes contents" : null, offer.expires_at ? `Until ${date(offer.expires_at)}` : null].filter(Boolean).join(" · ");
+  return <Row lead={<PersonAvatar person={person} />} title={`${name} wants to share ${clearName(offer.name)}`} detail={detail} wrap>
+    <Button size="sm" variant="secondary" disabled={busy} aria-label={`Accept ${offer.name}`} onClick={() => decide("accept", offer.id)}>Accept</Button>
+    <RowMenu name={offer.name}>
+      <AccountMenuItem icon={<UserRoundCheck {...icon} />} onClick={() => decide("allow_sender", offer.id)}>{`Always allow ${name}`}</AccountMenuItem>
+      <AccountMenuItem icon={<X {...icon} />} onClick={() => decide("dismiss", offer.id)}>Dismiss</AccountMenuItem>
+    </RowMenu>
+  </Row>;
+}
+
+function SenderRow({ sender, remove }: { sender: Account; remove: () => void }) {
+  const { person, name } = useSender(sender);
+  return <Row lead={<PersonAvatar person={person} />} title={name} detail={person.id}>
+    <RowMenu name={name}><AccountMenuItem className={menuStyles.danger} icon={<UserRoundX {...icon} />} onClick={remove}>Stop allowing</AccountMenuItem></RowMenu>
+  </Row>;
+}
+
+/** What waits for an account, who may always share with it, and deciding on either. */
+export function useShareReview(drive: string, onAdded?: () => void) {
   const cache = useQueryClient();
-  const [senderId, setSenderId] = useState("");
   const base = `/v1/accounts/${encodeURIComponent(drive)}/share-review`;
   const query = useInfiniteQuery({
     queryKey: ["share-review", drive], initialPageParam: null as string | null,
@@ -49,41 +91,58 @@ function ReviewList({ drive }: { drive: string }) {
     onError: () => cache.invalidateQueries({ queryKey: ["share-review", drive] }),
     onSuccess: async (_, { decision }) => {
       notify.success(resultMessage[decision]);
-      if (decision === "add_sender") setSenderId("");
-      await Promise.all(["share-review", "shared", "inbox", "notifications-unread"].map(key => cache.invalidateQueries({ queryKey: [key] })));
+      if (decision === "add_sender") onAdded?.();
+      await Promise.all(["share-review", "files", "silicon-shared", "inbox"].map(key => cache.invalidateQueries({ queryKey: [key] })));
     },
   });
+  // A menu closes on its choice, so it cannot be disabled while one is running; a second choice waits.
+  const decide = (decision: Action["decision"], id: string, then?: () => void) => { if (!action.isPending) action.mutate({ decision, id }, { onSuccess: then }); };
   const offers = query.data?.pages.flatMap(page => page.items) ?? [];
   const allowed = query.data?.pages[0]?.allowed_senders ?? [];
-  return <>
-    {query.error ? <ErrorAlert error={query.error} action={<Button size="sm" variant="ghost" onClick={() => void query.refetch()}>Try Again</Button>} /> : null}
+  return { query, action, decide, offers, allowed };
+}
+
+/** The shares that wait, at the top of Shared with me. Nothing at all when none do. */
+export function WaitingShares({ drive, silicon, quiet }: { drive: string; silicon?: Drive; /** The page already says something didn’t load. */ quiet?: boolean }) {
+  const { query, action, decide, offers } = useShareReview(drive);
+  if (query.error && !offers.length) return quiet ? null : <LoadNote error={query.error} what="new shares" retry={query.refetch} />;
+  if (!offers.length) return null;
+  return <div className={styles.waiting}>
     {action.error ? <ErrorAlert error={action.error} /> : null}
-    {query.isPending ? <SectionSkeleton title rows={2} label="Loading shares for review" /> : query.data ? <>
-      <Section id="pending-shares" title="Pending shares" description="Accept one item, or allow a sender to accept all their pending and future shares.">
-        {offers.map(offer => {
-          const Icon = offer.type === "folder" ? Folder : File;
-          const sender = offer.sender.id || offer.sender.uuid;
-          const detail = [sender, accessLabel(offer.access), offer.type === "folder" && offer.inherit ? "Includes contents" : null, offer.expires_at ? `Until ${date(offer.expires_at)}` : null].filter(Boolean).join(" · ");
-          return <Row wide key={offer.id} lead={<Tile><Icon size={16} /></Tile>} title={offer.name} detail={detail}>
-            <Button size="sm" disabled={action.isPending} onClick={() => action.mutate({ id: offer.id, decision: "accept" })}>Accept {offer.type === "folder" ? "Folder" : "File"}</Button>
-            <Button size="sm" variant="secondary" disabled={action.isPending} onClick={() => action.mutate({ id: offer.id, decision: "allow_sender" })}>Allow Sender</Button>
-            <Button size="sm" variant="ghost" disabled={action.isPending} onClick={() => action.mutate({ id: offer.id, decision: "dismiss" })}>Dismiss</Button>
-          </Row>;
-        })}
-        {!offers.length ? <Row lead={null} title="No shares waiting for review" /> : null}
-        {query.hasNextPage ? <Row lead={null} title={<Button size="sm" variant="ghost" loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>Show More</Button>} /> : null}
-      </Section>
-      <Section id="allowed-senders" title="Allowed senders">
-        <Row wide lead={<Tile><UserRound size={16} /></Tile>} title="Add a Carbon or Silicon" detail="Accept this account’s pending and future shares.">
-          <form className={styles.senderForm} onSubmit={event => { event.preventDefault(); if (senderId.trim()) action.mutate({ decision: "add_sender", id: senderId.trim() }); }}>
-            <Input label="Sender account ID" placeholder="c:name or si:name" value={senderId} onChange={event => setSenderId(event.target.value)} required />
-            <Button type="submit" size="sm" variant="secondary" disabled={action.isPending || !senderId.trim()}>Add Sender</Button>
-          </form>
-        </Row>
-        {allowed.map(sender => <Row key={sender.uuid} lead={<Tile><UserRound size={16} /></Tile>} title={sender.display_name || sender.id || sender.uuid} detail={sender.id || sender.uuid}>
-          <Button size="sm" variant="ghost" disabled={action.isPending} onClick={() => action.mutate({ id: sender.uuid, decision: "remove_sender" })}>Remove</Button>
-        </Row>)}
-      </Section>
-    </> : null}
+    <Section id="pending-shares" title="Waiting for review" count={offers.length} description={<>From people new to {silicon ? siliconName(silicon) : "you"}. <Link href={`${briefcaseHref("/settings", silicon)}#sharing`}>Change this in Settings</Link></>}>
+      {offers.map(offer => <OfferRow key={offer.id} offer={offer} busy={action.isPending} decide={decide} />)}
+      {query.hasNextPage ? <Row lead={null} title={<Button size="sm" variant="ghost" loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>Show More</Button>} /> : null}
+    </Section>
+  </div>;
+}
+
+/** Settings, Sharing: whether new people wait, and when they do, who no longer has to. */
+export function SharingSettings({ account }: { account: Drive }) {
+  const drive = account.owner.uuid, silicon = account.relation === "custodial" ? siliconName(account) : null;
+  const { rule, save, reviews } = useIncomingShares(drive);
+  const [sender, setSender] = useState<Person | null>(null);
+  const [draft, setDraft] = useState("");
+  const { query, action, decide, allowed } = useShareReview(drive, () => { setSender(null); setDraft(""); });
+  const failed = save.error ?? action.error;
+  return <>
+    {rule.error && reviews === undefined ? <Section id="sharing" title="Sharing" fill><LoadNote row error={rule.error} what="your sharing settings" retry={rule.refetch} /></Section> : null}
+    {reviews && query.error ? <LoadNote error={query.error} what="who can always share" retry={query.refetch} /> : null}
+    {failed ? <ErrorAlert error={failed} /> : null}
+    {rule.isPending ? <SectionSkeleton rows={1} title fill label="Loading sharing" /> : null}
+    {reviews === undefined ? null : <Section id="sharing" title="Sharing" fill>
+      <Row wrap lead={<SettingIcon icon={Inbox} />} title={<span id="review-label">Review shares from new people</span>}
+        detail={<span id="review-detail">{reviews
+          ? silicon ? `New people’s files wait in Shared with ${silicon} for a yes.` : "New people’s files wait in Shared with me until you say yes."
+          : silicon ? `Off. Anyone can share files with ${silicon}.` : "Off. Anyone can share files with you."}</span>}>
+        <Switch aria-labelledby="review-label" aria-describedby="review-detail" checked={reviews} disabled={save.isPending} onCheckedChange={value => save.mutate(!value)} />
+      </Row>
+    </Section>}
+    {reviews && query.data ? <Section id="allowed-senders" title="Always allowed" count={allowed.length} fill>
+      {allowed.map(sender => <SenderRow key={sender.uuid} sender={sender} remove={() => decide("remove_sender", sender.uuid)} />)}
+      <li className={styles.addSender}><form aria-label="Always allow someone" onSubmit={event => { event.preventDefault(); if (sender) decide("add_sender", sender.uuid); }}>
+        <RecipientPicker brief value={sender} onChange={setSender} text={draft} onText={setDraft} disabled={action.isPending} />
+        {sender ? <Button type="submit" size="sm" loading={action.isPending}>Allow</Button> : null}
+      </form></li>
+    </Section> : null}
   </>;
 }

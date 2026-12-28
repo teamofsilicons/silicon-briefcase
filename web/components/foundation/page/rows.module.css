@@ -1,57 +1,75 @@
-/* The account pages' sections and rows (rows.tsx), on Home's rules (Anil, 2026-11-10; spacing 2026-11-13): an h2 8px
-   above its boxed list, so the heading belongs to its box; 32px between sections (the page column's 16 and this 16
-   more), so each reads as its own group. A page that holds sections outside the column (the Silicon page's tabs) gives
-   them the same 16px column (silicon-page.module.css .panel); one white list with a clear border and no resting shadow; rows 8px
-   high and 12px at the sides, straight dividers between them; the title in body over one line in --text-soft. */
+/* Every page's sections and rows (rows.tsx). A list of things is open, as My files' list is: no box and no dividers, a
+   soft fill under the row the pointer is on, and its words in line with the page's title. A group of settings sits on one
+   soft fill (data-fill). Titles are 14px and what is said about them 12px, as in the popovers. A heading is 14px too, told
+   apart by weight, 8px above its rows; sections are 24px apart. */
 
-.section { display: grid; gap: var(--space-related); margin-top: var(--space-section); }
+.section { display: grid; gap: var(--space-related); margin-top: var(--space-related); }
+.section:first-child { margin-top: 0; }
 .head { display: flex; align-items: center; gap: var(--space-related); }
-.title { margin: 0; color: var(--foreground); font: var(--h2); letter-spacing: var(--h2-tracking); }
-.headBlock { display: grid; gap: var(--space-tight); }
-.description { max-width: 70ch; margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
+.title { margin: 0; color: var(--foreground); font: var(--label); letter-spacing: var(--label-tracking); }
+.headBlock { display: grid; gap: var(--space-hair); }
+.description { max-width: 70ch; margin: 0; color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
 
-.rows { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--sq-stroke); background: var(--sq-fill); list-style: none; }
-/* A danger zone: the box's line and its dividers in a light red. */
-.rows[data-tone="danger"] { --sq-stroke: color-mix(in oklab, var(--danger) 35%, var(--border)); }
-.rows[data-tone="danger"] > * + * { border-top-color: color-mix(in oklab, var(--danger) 20%, var(--border-subtle)); }
-.row, .link { display: flex; min-width: 0; align-items: center; gap: var(--space-group); padding: var(--space-related) var(--space-group); }
-.row + .row, .row + .linkItem, .linkItem + .row, .linkItem + .linkItem,
-.actionItem + .actionItem, .actionItem + .row, .row + .actionItem, .actionItem + .linkItem, .linkItem + .actionItem { border-top: 1px solid var(--border-subtle); }
+/* 8px out on each side, so the fill has room and the words keep the page's edge. */
+.rows { display: grid; min-width: 0; margin: 0 calc(-1 * var(--space-related)); padding: 0; list-style: none; }
+.rows[data-fill] { --sq-r: var(--radius-container); --sq-fill: var(--canvas); margin-inline: 0; padding: var(--space-tight); background: var(--sq-fill); }
+.rows[data-fill="danger"] { --sq-fill: color-mix(in oklab, var(--danger) 6%, var(--surface)); }
+.rows[data-fill] .icon { --sq-fill: var(--surface); }
+.row, .link { display: flex; min-width: 0; align-items: center; gap: var(--space-group); padding: var(--space-related); }
 .text { display: grid; min-width: 0; flex: 1; gap: 0; }
-.rowTitle { min-width: 0; overflow: hidden; color: var(--foreground); font: var(--body); letter-spacing: var(--body-tracking); text-overflow: ellipsis; white-space: nowrap; }
-.rowDetail { min-width: 0; overflow: hidden; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.rowTitle { min-width: 0; overflow: hidden; color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.rowDetail { min-width: 0; overflow: hidden; color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); text-overflow: ellipsis; white-space: nowrap; }
+/* A sentence is read whole, and so is what a setting does, so on a phone they take more lines. */
+@media (max-width: 639px) { .rowTitle[data-wrap], .rowTitle[data-wrap] + .rowDetail, .rows[data-fill] .rowDetail { white-space: normal; overflow-wrap: anywhere; } }
 .strong { color: var(--foreground); font-variant-numeric: tabular-nums; }
 .rowError { color: var(--danger); font: var(--small); letter-spacing: var(--small-tracking); }
 .actions, .end { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--space-related); }
 
-/* A row that opens something in place (ActionItem): its words are one button, its own buttons sit after it. */
-.actionItem { display: flex; min-width: 0; align-items: center; }
-.actionItem > .link { width: 100%; min-width: 0; flex: 1; border: 0; background: none; font: inherit; text-align: start; cursor: pointer; }
-.itemActions { display: flex; flex: none; align-items: center; gap: var(--space-tight); padding-inline-end: var(--space-group); }
-@media (hover: hover) and (pointer: fine) { .actionItem { transition: background-color var(--duration-fast) var(--ease-standard); } .actionItem:hover { background: var(--neutral-1); } .actionItem > .link:hover { background: none; } }
+/* A row that goes somewhere or opens something: its words are one link or button, its own buttons sit after it, and the
+   fill is under all of it. */
+.item { display: flex; min-width: 0; align-items: center; border-radius: var(--radius-control); corner-shape: var(--corner-shape); transition: background-color var(--duration-fast) var(--ease-standard); }
+.link { width: 100%; flex: 1; border: 0; border-radius: inherit; corner-shape: inherit; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
+.itemActions { display: flex; flex: none; align-items: center; gap: var(--space-tight); padding-inline-end: var(--space-related); }
+@media (hover: hover) and (pointer: fine) { .item:hover { background: var(--surface-muted); } }
+.item:has([popover]:popover-open) { background: var(--surface-muted); }
+/* In a list every row opens, so only a settings row says it leads on. */
+.rows:not([data-fill]) .chevron { display: none; }
 
-/* A linked row: the whole row is the link; the row darkens a step on hover. */
-.linkItem { display: block; }
-.link { color: inherit; text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
-@media (hover: hover) and (pointer: fine) { .link:hover { background: var(--neutral-1); } }
-.link:focus-visible { background: var(--accent-subtle); }
-
-.linkRow { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: flex; min-width: 0; align-items: center; gap: var(--space-group); margin-top: var(--space-section); padding: var(--space-related) var(--space-group); border: 1px solid var(--sq-stroke); background: var(--sq-fill); color: var(--foreground); text-decoration: none; transition: box-shadow var(--duration-fast) var(--ease-standard); }
-@media (hover: hover) and (pointer: fine) { .linkRow:hover { box-shadow: var(--shadow-raised); } }
-.linkRow:focus-visible { --sq-stroke: var(--accent); --sq-fill: var(--accent-subtle); }
+.linkRow { --sq-r: var(--radius-container); --sq-fill: var(--surface-muted); display: flex; min-width: 0; align-items: center; gap: var(--space-group); margin-top: var(--space-section); padding: var(--space-related) var(--space-group); background: var(--sq-fill); color: var(--foreground); text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .linkRow:hover { --sq-fill: var(--surface-pressed); } }
 .chevron { flex: none; color: var(--text-muted); }
 
 /* A row while it loads (SectionSkeleton): its two lines take the title's and the detail's line heights, so the
    skeleton row is exactly a row's height. */
-.textSkeleton { display: grid; min-width: 0; flex: 1; height: calc(var(--text-base) * var(--leading-body) + var(--text-sm) * var(--leading-body)); align-content: center; gap: var(--space-related); }
-.headSkeleton { display: flex; min-height: calc(var(--text-lg) * var(--leading-body)); align-items: center; }
+.textSkeleton { display: grid; min-width: 0; flex: 1; height: calc(var(--text-sm) * var(--leading-body) + var(--text-xs) * var(--leading-body)); align-content: center; gap: var(--space-related); }
+.headSkeleton { display: flex; min-height: calc(var(--text-sm) * var(--leading-body)); align-items: center; }
 
 /* 28px tiles: a grey tile with an icon. */
 .icon { --sq-r: var(--radius-control); --sq-fill: var(--surface-muted); display: grid; width: calc(var(--control-height-xs) + var(--space-tight)); height: calc(var(--control-height-xs) + var(--space-tight)); flex: none; place-items: center; background: var(--sq-fill); color: var(--text-secondary); }
+/* As wide as a tile or a photo, so the words of every row in a group line up. */
+.settingIcon { display: grid; width: calc(var(--control-height-xs) + var(--space-tight)); height: calc(var(--control-height-xs) + var(--space-tight)); flex: none; place-items: center; color: var(--text-secondary); }
 
-@media (prefers-reduced-motion: reduce) { .link, .linkRow { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .item, .linkRow { transition: none; } }
 @media (max-width: 639px) {
   /* Two buttons go under the words on a phone; a single button stays at the row's end. */
   .row[data-wide] { flex-wrap: wrap; }
   .row[data-wide] .actions { width: 100%; justify-content: flex-start; padding-left: calc(var(--control-height-xs) + var(--space-tight) + var(--space-group)); }
+}
+
+/* Columns: My files' list, for people. The menu at a row's end has its own room, so the columns' names line up with and
+   without it. */
+.columns { --columns: calc(var(--control-height-xs) + var(--space-tight)) minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr); min-width: 0; container-type: inline-size; }
+.columnHeads, .columnRow { display: grid; min-width: 0; grid-template-columns: var(--columns); align-items: center; column-gap: var(--space-group); }
+.columnHeads { min-height: var(--control-height-sm); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+.columnHeads > :first-child { grid-column: 1 / 3; }
+.columnRow { flex: 1; min-height: calc(var(--control-height-lg) + var(--space-tight)); padding: var(--space-related); border-radius: inherit; corner-shape: inherit; color: inherit; text-decoration: none; }
+.columnId { overflow: hidden; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.columnEnd { min-width: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+.columns:has(.itemActions) .columnHeads { padding-inline-end: calc(var(--control-height-lg) + var(--space-tight)); }
+@container (max-width: 40rem) {
+  .columnHeads { display: none; }
+  .columnRow { grid-template-columns: calc(var(--control-height-xs) + var(--space-tight)) minmax(0, 1fr) auto; }
+  .columnRow > :first-child { grid-row: 1 / 3; }
+  .columnId { grid-area: 2 / 2; font: var(--hint); letter-spacing: var(--hint-tracking); }
+  .columnEnd { grid-area: 1 / 3 / 3 / 4; align-self: center; max-width: 10rem; text-align: end; }
 }

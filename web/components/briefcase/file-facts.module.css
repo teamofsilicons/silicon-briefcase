@@ -1,0 +1,28 @@
+/* A file’s facts: small headings over plain lines. Space parts them; nothing is boxed. */
+.facts :is(h3, p, ul, dl, dd) { margin: 0; }
+.facts { display: grid; gap: var(--space-block); color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); }
+.part { display: grid; gap: var(--space-related); }
+.partHead { display: flex; min-height: var(--control-height-xs); align-items: center; justify-content: space-between; gap: var(--space-related); }
+.partHead > button { margin-inline-end: calc(-1 * var(--space-related)); }
+.partHead h3 { font: var(--small); font-weight: var(--weight-medium); letter-spacing: var(--small-tracking); }
+.quiet { color: var(--text-secondary); }
+/* People are close together: what tells them apart is the photo at the start, not the gap. What is said about them is a size down. */
+.list { display: grid; padding: 0; gap: var(--space-group); list-style: none; }
+.list:has(> .person) { gap: 0; }
+.person > .quiet, .event > :last-child, .version > .quiet { font: var(--hint); letter-spacing: var(--hint-tracking); }
+.person { display: flex; min-height: calc(var(--control-height-xs) + var(--space-tight)); min-width: 0; align-items: center; gap: var(--space-related); }
+.who { overflow: hidden; min-width: 0; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.event { display: flex; justify-content: space-between; gap: var(--space-group); }
+.event > :last-child { flex: none; }
+.pairs { display: grid; gap: var(--space-group); }
+.pairs > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-group); }
+.pairs dt { color: var(--text-secondary); }
+.pairs dd { overflow-wrap: anywhere; }
+
+.place { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.stored { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where a photo would be, for what has none: a team, an organization, the link. */
+.mark { display: grid; width: calc(var(--control-height-xs) - var(--space-tight)); height: calc(var(--control-height-xs) - var(--space-tight)); flex: none; place-items: center; border-radius: var(--radius-full); corner-shape: round; background: var(--surface-muted); color: var(--text-secondary); }
+.version { display: flex; min-height: var(--control-height-xs); align-items: center; justify-content: space-between; gap: var(--space-group); }
+.version > button { margin-inline-end: calc(-1 * var(--space-related)); }
+.keep { display: block; margin-top: var(--space-related); }

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Silicon Briefcase: personal drives, precise sharing and file previews.",
   "scripts": {
-    "dev": "next dev --port ${PORT:-4100}",
+    "dev": "NODE_OPTIONS=\"--max-old-space-size=2048 $NODE_OPTIONS\" next dev --port ${PORT:-4100}",
     "build": "next build",
     "start": "next start --port ${PORT:-4100}",
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
@@ -29,6 +29,7 @@
     "@teamofsilicons/silicon-ui": "0.9.0",
     "@vercel/oidc-aws-credentials-provider": "3.3.17",
     "fflate": "0.8.2",
+    "kubai-icons-react": "^0.33.1",
     "lucide-react": "1.52.0",
     "motion": "14.0.0",
     "next": "16.3.8",

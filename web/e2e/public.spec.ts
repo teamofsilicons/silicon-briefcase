@@ -31,7 +31,7 @@ test("the landing page says what the app is, how to install it and how to sign i
   // The theme boot script carries the nonce, so it runs under the CSP (browsers hide nonces from the DOM: read the HTML).
   const nonce = /'nonce-([^']+)'/.exec(headers["content-security-policy"]!)![1];
   const html = await response!.text();
-  expect(html).toContain(`<script nonce="${nonce}">`);
+  expect(html).toContain(`<script nonce="${nonce}" type="text/javascript">`);
   // And it ran: the theme is on <html> before React does anything.
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
@@ -123,5 +123,5 @@ test("state-changing requests from another site are refused", async ({ request }
 test("an unknown address is a real 404 in the site's frame", async ({ page }) => {
   const response = await page.goto("/no/such/page");
   expect(response?.status()).toBe(404);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nothing lives at this address");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page doesn’t exist");
 });

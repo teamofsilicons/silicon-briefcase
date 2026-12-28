@@ -3,9 +3,9 @@ const MAX_XML = 12 * 1024 * 1024;
 const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const elements = (doc: Document | Element, name: string) => Array.from(doc.getElementsByTagNameNS("*", name));
 const xml = (data: Uint8Array | undefined) => {
-  if (!data) throw new Error("The document does not contain a readable preview.");
+  if (!data) throw new Error("We can’t show this file. Download it to open it.");
   const doc = new DOMParser().parseFromString(strFromU8(data), "application/xml");
-  if (doc.getElementsByTagName("parsererror").length) throw new Error("The document’s XML could not be read.");
+  if (doc.getElementsByTagName("parsererror").length) throw new Error("We can’t show this file. Download it to open it.");
   return doc;
 };
 /** Text and tables only. External links, scripts, macros and embedded objects are never executed. */
@@ -14,7 +14,7 @@ export function officePreview(data: Uint8Array, extension: string): string {
   const files = unzipSync(data, { filter: entry => {
     if (!/^(word\/document\.xml|xl\/(sharedStrings\.xml|worksheets\/sheet\d+\.xml)|ppt\/slides\/slide\d+\.xml|content\.xml)$/.test(entry.name)) return false;
     expanded += entry.originalSize;
-    if (expanded > MAX_XML) throw new Error("The document is too large to preview. Download it to open the complete file.");
+    if (expanded > MAX_XML) throw new Error("This file is too big to show here. Download it to open it.");
     return true;
   } });
   if (extension === "docx") return elements(xml(files["word/document.xml"]), "p").slice(0,1000).map(p => `<p>${escape(elements(p,"t").map(t => t.textContent || "").join(""))}</p>`).join("");

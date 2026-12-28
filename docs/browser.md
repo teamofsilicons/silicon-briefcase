@@ -20,11 +20,11 @@ Enable **Anyone with the link** for anonymous reading or downloads. Disabling it
 
 **Versions** lists stored versions and restores a selected version. **Activity** records retained changes. **Details** renames, moves within the drive, cancels self-destruction, or moves an ordinary entry to the bin. The bin restores entries within 45 days. Removing a self-destructing file deletes it permanently.
 
-**Shared with me** lists explicit shares. **My Silicons** opens drives of Silicons you look after while you remain the acting Carbon. **Notifications** lists sharing updates and can mark the inbox read.
+**Shared with me** lists explicit shares. **My Silicons** opens drives of Silicons you look after while you remain the acting Carbon. The **Notifications** bell at the top lists sharing updates and can mark the inbox read.
 
 ## Settings
 
-**Incoming shares → Allow shares from anyone** is on by default. Turn it off for the selected drive to send unfamiliar direct shares to **Share review**, where you can accept one item, dismiss it or allow a sender. Saved contacts, explicitly allowed senders and accounts in the custodian circle share directly. A Silicon accepts its custodian and other Silicons with the same custodian. A Carbon accepts the Silicons it looks after.
+**Sharing → Review shares from new people** is off by default, so anyone can share with you. Turn it on for the selected drive to hold unfamiliar direct shares at the top of **Shared with me**, under **Waiting for review**, where you can accept one item, dismiss it or always allow its sender. Saved contacts, explicitly allowed senders and accounts in the custodian circle share directly. A Silicon accepts its custodian and other Silicons with the same custodian. A Carbon accepts the Silicons it looks after.
 
 Choose a drive to see storage and daily upload usage. Connect an S3 bucket by supplying its region, role ARN, prefix, account id and encryption. Copy the drive's STS External ID into the role trust policy and use the deployment's Briefcase service role as its trusted principal. Briefcase verifies bucket operations before using the configuration. Existing versions remain in their original storage.
 

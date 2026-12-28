@@ -1,4 +1,5 @@
 import type { ChipAccount } from "@/components/foundation/account/account-chip";
+import { distance, normalized } from "./match";
 
 export type Person = ChipAccount & {
   uuid: string;
@@ -18,20 +19,12 @@ export function contactPerson(contact: Contact): Person {
     fallback_pfp_url: contact.account.pfp_url,
     contact: { name: contact.name, trust: contact.trust, photo_id: contact.photo_id } };
 }
-export const inviteScore = (person: Person) => 2 * (person.invited ?? 0) + (person.received ?? 0);
-const normalized = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase().trim();
-
-// Damerau–Levenshtein catches swapped letters as well as insertions/deletions.
-function distance(a: string, b: string): number {
-  const rows = Array.from({ length: a.length + 1 }, () => Array<number>(b.length + 1).fill(0));
-  for (let i = 0; i <= a.length; i++) rows[i]![0] = i;
-  for (let j = 0; j <= b.length; j++) rows[0]![j] = j;
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
-    rows[i]![j] = Math.min(rows[i - 1]![j]! + 1, rows[i]![j - 1]! + 1, rows[i - 1]![j - 1]! + Number(a[i - 1] !== b[j - 1]));
-    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i]![j] = Math.min(rows[i]![j]!, rows[i - 2]![j - 2]! + 1);
-  }
-  return rows[a.length]![b.length]!;
+/** Someone as the people list has them, with their profile filling in the name and photo it lacks: it can know an ID alone. */
+export function withProfile<P extends Partial<Omit<Person, "id">> & { id?: string | null }>(known: P | undefined, profile: Partial<Omit<Person, "id">> & { id?: string | null } | undefined) {
+  if (!known) return profile;
+  return { ...known, id: known.id ?? profile?.id, display_name: known.display_name ?? profile?.display_name, pfp_url: known.pfp_url ?? known.fallback_pfp_url ?? profile?.pfp_url };
 }
+export const inviteScore = (person: Person) => 2 * (person.invited ?? 0) + (person.received ?? 0);
 export function matchesPerson(person: Person, query: string): boolean {
   const needle = normalized(query).slice(0, 200);
   if (!needle) return true;
@@ -62,6 +55,17 @@ export function suggestPeople(people: Person[], query = "", self?: string, limit
     || (b.contact?.trust ?? 0) - (a.contact?.trust ?? 0)
     || (a.display_name || a.id).localeCompare(b.display_name || b.id)
     || a.uuid.localeCompare(b.uuid)).slice(0, limit);
+}
+/** Who to offer when choosing whose shares to see: those who share with you most, then latest, then by name. A search puts
+ *  the letters as typed before near misses. */
+export function findSharers(people: Person[], query = ""): Person[] {
+  const needle = normalized(query);
+  const exact = (person: Person) => Number(!!needle && normalized(`${person.id} ${person.display_name ?? ""} ${person.contact?.name ?? ""}`).includes(needle));
+  return people.filter(person => matchesPerson(person, query)).map(person => ({ person, exact: exact(person) })).sort((a, b) =>
+    b.exact - a.exact
+    || (b.person.received ?? 0) - (a.person.received ?? 0)
+    || (Date.parse(b.person.last_invited_at ?? "") || 0) - (Date.parse(a.person.last_invited_at ?? "") || 0)
+    || (a.person.display_name || a.person.id).localeCompare(b.person.display_name || b.person.id)).map(({ person }) => person);
 }
 export function suggestionNote(person: Person): string {
   if ((person.invited ?? 0) + (person.received ?? 0) > 1) return "Frequently invited";

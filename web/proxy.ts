@@ -8,7 +8,7 @@
  * - Sends `/` to the workspace (appConfig.home) when signed in, and a workspace address to the hosted sign-in when not.
  * - A fresh CSP nonce per request and the security headers: script-src 'self' 'nonce-…' 'strict-dynamic' (Next adds the
  *   nonce to its own scripts, the root layout to the theme boot script), img-src for Silicon Accounts and Iris profile
- *   photos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only), frame-ancestors 'none'.
+ *   photos and the app store's logos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only), frame-ancestors 'none'.
  *   X-Frame-Options DENY, nosniff, a strict referrer policy, HSTS in production over https.
  */
 import { NextResponse, type NextRequest } from "next/server";
@@ -19,9 +19,11 @@ import { clearSession, clientHeaders, readSession, sealSession, sessionCookieNam
 
 const isDev = process.env.NODE_ENV === "development";
 const IRIS = "https://iris.teamofsilicons.com";
+/** The app store keeps the logos of the apps whose folders a Briefcase shows. */
+const STORE = "https://apps.teamofsilicons.com";
 
 function contentSecurityPolicy(nonce: string, env: ServerEnv): string {
-  const images = [...new Set([env.accountsUrl, IRIS, ...env.extraImgOrigins])].join(" ");
+  const images = [...new Set([env.accountsUrl, new URL(env.accountsApiUrl).origin, IRIS, STORE, ...env.extraImgOrigins])].join(" ");
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,

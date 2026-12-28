@@ -1,9 +1,7 @@
-import { ShareReview } from "@/components/briefcase/share-review";
-import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
-import type { Drive } from "@/lib/briefcase/types";
-import { tryApiFetch } from "@/lib/server/rsc";
+/** What waits for review is at the top of Shared with me now, and the choice is in Settings. */
+import { redirect } from "next/navigation";
 
 export default async function ShareReviewPage({ searchParams }: { searchParams: Promise<{ drive?: string }> }) {
-  const [drives, params] = await Promise.all([tryApiFetch<{ items: Drive[] }>("/v1/drives"), searchParams]);
-  return drives.error ? <ErrorAlert error={drives.error} /> : <ShareReview drives={drives.data.items} initialDrive={params.drive} />;
+  const { drive } = await searchParams;
+  redirect(`/shared${drive ? `?drive=${encodeURIComponent(drive)}` : ""}`);
 }

@@ -4,6 +4,9 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+/* Keep the section structure for spacing and rail flyouts while removing visible category captions. */
+.navigation :global([class*="sectionLabel"]) { display: none; }
+
 .driveItem {
   position: relative;
   display: flex;

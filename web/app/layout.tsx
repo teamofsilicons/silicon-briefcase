@@ -2,7 +2,7 @@
  * The root layout: <html> and <body>, the Silicon look as Silicon Accounts has it (Silicon UI's styles, the tokens, squircles,
  * the base and self-hosted Allo for text and titles),
  * the light-only boot script (inline, with the request's CSP nonce from proxy.ts), the app's colour and the
- * metadata every page shares. It ships no client code of its own: the public pages stay server-rendered HTML with a
+ * metadata every page shares. Its only client code is that script's: the public pages stay server-rendered HTML with a
  * few small islands, and the signed-in workspace mounts its providers in app/(workspace)/layout.tsx. Every page renders
  * per request (the nonce changes each time).
  */
@@ -14,9 +14,10 @@ import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import localFont from "next/font/local";
 import type { CSSProperties, ReactNode } from "react";
+import { DevTools } from "@/components/foundation/dev/dev-tools";
+import { BootScript } from "@/components/foundation/theme/boot-script";
 import { appConfig } from "@/lib/app.config";
 import { publicOrigin } from "@/lib/server/site";
-import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 const allo = localFont({
   src: "../assets/fonts/allo/AlloVariable.woff2",
@@ -49,15 +50,21 @@ export const viewport: Viewport = {
   colorScheme: "light",
 };
 
+/** The dev tools, in development only. The test runs (their own NEXT_DIST_DIR) go without: their pages are what people see. */
+const devTools = process.env.NODE_ENV === "development" && !process.env.NEXT_DIST_DIR;
+
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const accent = appConfig.accent ? ({ "--app-accent-light": appConfig.accent.light, "--app-accent-dark": appConfig.accent.dark } as CSSProperties) : undefined;
   return (
     <html lang="en" className={allo.variable} data-theme="light" data-corners="squircle" style={accent} suppressHydrationWarning>
       <head>
-        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        <BootScript nonce={nonce} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        {devTools ? <DevTools /> : null}
+      </body>
     </html>
   );
 }

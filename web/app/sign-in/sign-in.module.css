@@ -29,4 +29,5 @@
   padding: var(--space-group);
   background: var(--sq-fill);
 }
-.deviceCode code { font-size: var(--text-xl); font-weight: var(--weight-medium); letter-spacing: .06em; }
+/* Trimmed to its capitals, so the code itself is centred beside the copy icon, not its line. */
+.deviceCode code { font-size: var(--text-xl); font-weight: var(--weight-medium); letter-spacing: .06em; text-box: trim-both cap alphabetic; }

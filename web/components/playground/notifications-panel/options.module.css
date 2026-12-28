@@ -1,0 +1,79 @@
+.options { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--space-block); }
+.tools { display: flex; min-width: 0; min-height: var(--control-height-md); flex-wrap: wrap; align-items: center; gap: var(--space-group); }
+.tools > :first-child { max-width: 100%; overflow-x: auto; }
+.tools p, .note, .design p { margin: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+.panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 368px), 1fr)); align-items: start; gap: var(--space-page) var(--space-block); }
+.design { display: grid; min-width: 0; max-width: 416px; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); }
+.design h2 { margin: 0; font: var(--label); letter-spacing: var(--label-tracking); }
+
+.panel { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--surface-raised); box-shadow: var(--shadow-floating); color: var(--foreground); }
+.head { margin: 0; padding: var(--space-group) var(--space-inset) var(--space-tight); font: var(--heading); letter-spacing: var(--heading-tracking); }
+.oldHead { margin: 0; padding: var(--space-group) var(--space-inset) var(--space-tight); font: var(--label); letter-spacing: var(--label-tracking); }
+.scroll { display: grid; max-height: 512px; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-group); padding: var(--space-tight) var(--space-related) var(--space-related); overflow: hidden auto; overscroll-behavior: contain; }
+.scroll ul { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.scroll h4 { margin: 0; padding: var(--space-tight) var(--space-related); color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }
+.fresh { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--space-related); }
+.none { display: grid; justify-items: center; gap: var(--space-group); padding: var(--space-inset) var(--space-page) var(--space-block); text-align: center; text-wrap: balance; }
+
+/* One size of text, two inks: the headline, and everything about it. New is heavier than read. */
+.title, .under { overflow: hidden; min-width: 0; font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.title { color: var(--foreground); }
+.fresh .title { font-weight: var(--weight-medium); }
+.under { color: var(--text-muted); }
+.words { display: grid; min-width: 0; flex: 1; }
+
+.row { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--space-related); padding: var(--space-related) var(--space-tight); border: 0; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: none; color: inherit; font: inherit; text-align: start; }
+button.row, .file, .thing, .plainButton { cursor: pointer; }
+.row[data-ask] { align-items: flex-start; }
+.row[data-ask] > :first-child { margin-top: var(--space-tight); }
+.answers { display: flex; gap: var(--space-tight); margin-top: var(--space-related); }
+.byPerson > .under { align-self: flex-start; }
+.byPerson, .row[data-ask]:has(> [class*="avatar"]) { gap: var(--space-group); padding-inline: var(--space-related); }
+.oneLine { padding: var(--space-tight) var(--space-related); min-height: var(--control-height-sm); }
+.oneLine .title { flex: 1; }
+.oneLine .under { max-width: 50%; flex: none; }
+
+/* Several files unfold under their row, in line with its words. */
+.fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--duration-considered) var(--ease-standard); }
+.fold[data-open] { grid-template-rows: 1fr; }
+.fold ul { min-height: 0; overflow: hidden; padding-inline-start: var(--space-page); }
+.file { display: flex; width: 100%; min-width: 0; min-height: var(--control-height-sm); align-items: center; gap: var(--space-related); padding: 0 var(--space-related); border: 0; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: none; color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); text-align: start; }
+.file > span:last-child { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+
+.byPerson + .fold ul { padding-inline-start: calc(var(--space-page) + var(--space-inset)); }
+
+/* E: the kind of file on the corner of the face, with a 2px outline in the panel's own colour that follows the icon's
+   shape. The shadows add up to an even outline; a stroke would be cut off, as many of these icons are drawn with masks. */
+.badged { position: relative; display: grid; flex: none; }
+.badge { --edge: var(--row, var(--surface-raised)); position: absolute; right: calc(-1 * var(--space-tight)); bottom: calc(-1 * var(--space-tight)); display: grid; filter: drop-shadow(1px 0 0 var(--edge)) drop-shadow(-1px 0 0 var(--edge)) drop-shadow(0 1px 0 var(--edge)) drop-shadow(0 -1px 0 var(--edge)) drop-shadow(.5px .5px 0 var(--edge)) drop-shadow(-.5px -.5px 0 var(--edge)) drop-shadow(.5px -.5px 0 var(--edge)) drop-shadow(-.5px .5px 0 var(--edge)); }
+/* Keeps the face from showing through the middle of an open icon, like a music note. */
+.badge::before { position: absolute; z-index: -1; inset: 0; width: 4px; height: 4px; margin: auto; background: var(--edge); content: ""; }
+.badge > span { width: 16px; height: 16px; }
+.badge svg { width: 16px; height: 16px; }
+
+/* F: who and which file are dark, the words between them quiet. */
+.sentence { color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); overflow-wrap: anywhere; }
+.sentence b { color: var(--foreground); font-weight: inherit; }
+.fresh .sentence b { font-weight: var(--weight-medium); }
+.told { align-items: flex-start; }
+.glued { display: inline-block; max-width: 100%; }
+.inline { display: inline-grid; margin-inline-end: var(--space-tight); vertical-align: -3px; }
+.inline > span { width: 16px; height: 16px; }
+.inline svg { width: 16px; height: 16px; }
+
+/* C: three to a row, the paper first, then its name and who from. */
+.scroll .desk { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-tight); }
+.thing { display: grid; width: 100%; min-width: 0; grid-template-columns: minmax(0, 1fr); padding: var(--space-related); border: 0; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: none; color: inherit; font: inherit; text-align: start; }
+.paper { display: grid; height: 80px; margin-bottom: var(--space-related); place-items: center; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: var(--canvas); color: var(--text-secondary); font: var(--label); transition: background-color var(--duration-fast) var(--ease-standard); }
+
+/* D: one large, on its own ground. */
+.lead { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); justify-items: start; margin: 0 var(--space-related); padding: var(--space-inset); border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: var(--canvas); }
+.lead > :first-child { margin-inline-start: calc(-1 * var(--space-hair)); }
+.lead p { max-width: 100%; margin: var(--space-related) 0 0; color: var(--foreground); font: var(--heading); letter-spacing: var(--heading-tracking); overflow-wrap: anywhere; }
+.lead .under { max-width: 100%; }
+.lead .answers { margin-top: var(--space-group); }
+
+.plainButton { width: 100%; border: 0; background: none; text-align: start; }
+@media (hover: hover) and (pointer: fine) { button.row:hover, .file:hover, .plainButton:hover:not(:disabled) { background: var(--surface-muted); } button.row:hover { --row: var(--surface-muted); } .thing:hover .paper { background: var(--surface-muted); } }
+button.row:focus-visible, .file:focus-visible, .thing:focus-visible { --focus-outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .fold, .paper { transition: none; } }

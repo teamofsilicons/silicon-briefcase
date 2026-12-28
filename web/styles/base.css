@@ -41,21 +41,10 @@ button { -webkit-tap-highlight-color: transparent; }
 a { color: var(--accent-ink); text-decoration-thickness: from-font; text-underline-offset: .2em; }
 /* :where, as for focus below: a component's own hover for its links (NavList's rows) wins over the blue. */
 :where(a:not([data-variant])):hover { color: var(--accent-strong); }
-/* Use a fill and a bottom edge for keyboard focus. Keep the system outline in forced colours. */
-@media (forced-colors: none) {
-  :root { --focus-outline-width: 0px; }
-  :is(button, a, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [tabindex="0"]):focus-visible {
-    box-shadow: inset 0 -2px 0 var(--accent);
-  }
-  :where(button:not([data-variant]), [data-nav-item]):focus-visible {
-    background-color: var(--accent-subtle);
-  }
-  [data-variant="primary"]:focus-visible { background-color: var(--accent-strong); }
-}
-
-/* Keyboard focus on a plain link: the hover ink, a full underline and a soft fill (focus never shows as a ring). :where
-   keeps it at one pseudo-class of specificity, so a component's own focus rule for its links still wins. */
-:where(a:not([data-variant], [data-sq])):focus-visible {
+/* Keyboard focus is Silicon UI's outline on every control, as on Silicon Accounts: don't restyle or turn it off here.
+   A plain link in text adds the hover ink, a full underline and a soft fill. :where keeps it at one pseudo-class of
+   specificity, so a component's own focus rule for its links still wins; sidebar rows (data-nav-item) are not text. */
+:where(a:not([data-variant], [data-sq], [data-nav-item])):focus-visible {
   outline: none;
   border-radius: 4px;
   background: color-mix(in oklab, var(--accent) 12%, transparent);

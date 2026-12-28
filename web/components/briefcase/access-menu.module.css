@@ -1,0 +1,7 @@
+/* Past the text's edge, so the arrow ends where the other lines do. */
+.trigger.trigger { flex: none; gap: var(--space-tight); margin-inline-end: calc(-1 * (var(--space-related) + var(--space-hair))); color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
+/* The choices are the button's own words, so they are set like them. */
+.menu { min-width: 8.5rem; }
+.menu.menu button { min-height: calc(var(--control-height-xs) + var(--space-tight)); font: var(--hint); letter-spacing: var(--hint-tracking); }
+.menu button > svg { width: 14px; height: 14px; }
+@media (pointer: coarse) { .menu.menu button { min-height: var(--control-height-md); } }

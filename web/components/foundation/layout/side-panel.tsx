@@ -28,6 +28,8 @@ const subscribeNarrow = (change: () => void) => {
   return () => media.removeEventListener("change", change);
 };
 const readNarrow = () => window.matchMedia(NARROW).matches;
+/** Whether there is no room for a panel beside the page. The server renders the wide layout. */
+export const useNarrow = () => useSyncExternalStore(subscribeNarrow, readNarrow, () => false);
 
 export interface SidePanelProps {
   open: boolean;
@@ -42,7 +44,7 @@ export interface SidePanelProps {
 }
 
 export function SidePanel({ open, onOpenChange, title, description, returnFocus, drawerClassName, children }: SidePanelProps) {
-  const narrow = useSyncExternalStore(subscribeNarrow, readNarrow, () => false);
+  const narrow = useNarrow();
   const beside = open && !narrow;
   const closeRef = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);

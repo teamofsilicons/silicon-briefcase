@@ -1,0 +1,6 @@
+.panel { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--space-related); color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); }
+.list { display: grid; margin: 0; padding: 0; list-style: none; }
+.text { margin: 0; color: var(--text-secondary); }
+.retry { display: flex; align-items: center; justify-content: space-between; gap: var(--space-group); }
+/* The link is one more line of the list above it, so it has the same edges, height and gap. */
+.foot.foot { --address-fill: var(--surface-muted); margin-top: calc(-1 * var(--space-related)); padding: 0; border-radius: 0; background: none; }

@@ -7,15 +7,16 @@ Next.js 16 App Router, React 19, TypeScript, TanStack Query and Silicon UI (`@te
 ### Use your own Silicon Account with the live service
 
 For local development, set the following in the Git-ignored `.env.development.local` and add
-`SESSION_SECRET` with a fresh value from `openssl rand -hex 48`. Leave `APP_SECRET` and
-`ACCOUNTS_API_URL` unset for this configuration.
+`SESSION_SECRET` with a fresh value from `openssl rand -hex 48`. Leave `APP_SECRET`
+unset for this configuration.
 
 ```dotenv
 LOCAL_DEVICE_SIGN_IN=1
 APP_ID=briefcase
 PUBLIC_URL=http://127.0.0.1:4100
 ACCOUNTS_URL=https://accounts.teamofsilicons.com
-APP_API_URL=https://api.briefcase.teamofsilicons.com/api
+ACCOUNTS_API_URL=https://backend.accounts.teamofsilicons.com
+APP_API_URL=https://backend.briefcase.teamofsilicons.com/api
 ```
 
 Run `pnpm install --frozen-lockfile` and `pnpm dev --hostname 127.0.0.1`. Open
@@ -44,7 +45,7 @@ Open http://127.0.0.1:4100. Accounts owns email/phone/provider verification. The
 | `APP_SECRET` | Server-only `sa_app_…` for hosted sign-in |
 | `LOCAL_DEVICE_SIGN_IN` | Set to `1` to opt into device sign-in on a local development server |
 | `ACCOUNTS_URL` | Public Accounts origin and token issuer |
-| `ACCOUNTS_API_URL` | Optional private Accounts API base |
+| `ACCOUNTS_API_URL` | Where the Accounts API is, when not at `ACCOUNTS_URL`. The live one is `https://backend.accounts.teamofsilicons.com` |
 | `APP_API_URL` | Briefcase service base **including `/api`**, e.g. `http://127.0.0.1:4101/api` |
 | `SESSION_SECRET` | At least 32 random bytes, e.g. `openssl rand -base64 48` |
 | `PUBLIC_URL` | Web origin; callback is `{PUBLIC_URL}/auth/callback` |

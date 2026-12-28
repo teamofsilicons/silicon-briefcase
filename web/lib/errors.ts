@@ -25,6 +25,10 @@ export interface ApiErrorBody {
   error: { code: string; message: string; hint?: string; details?: Record<string, unknown> };
 }
 
+export type Outage = "accounts" | "service";
+/** Who isn't answering, when that is why a page could not open (ApiError.outage). */
+export const outageOf = (error: { digest?: string }) => error.digest?.match(/^outage-(accounts|service)-/)?.[1] as Outage | undefined;
+
 export class ApiError extends Error {
   /** HTTP status; 0 when the request never reached the server. */
   readonly status: number;
@@ -48,6 +52,12 @@ export class ApiError extends Error {
     this.retryAfter = init.retryAfter ?? null;
     this.method = init.method;
     this.path = init.path;
+  }
+
+  /** Says in the digest, the one part of a server's error production sends to the page, that `who` isn't answering. */
+  outage(who: Outage): this {
+    (this as { digest?: string }).digest = `outage-${who}-${crypto.randomUUID().slice(0, 8)}`;
+    return this;
   }
 
   /** True when `error` is an ApiError, optionally with one of `codes`. */

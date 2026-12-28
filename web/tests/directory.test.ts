@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appConfig } from "../lib/app.config";
-import { creationParent, directoryGroups, driveContext, resolveDrive } from "../lib/briefcase/directory";
+import { appIn, creationParent, directoryGroups, driveContext, fileHref, fileLocation, placeNames, resolveDrive, siliconLine, siliconName, systemFolder } from "../lib/briefcase/directory";
 import type { Drive } from "../lib/briefcase/types";
 
 const own: Drive = {
@@ -22,6 +22,13 @@ test("My files is the signed-in home for personal and work accounts", () => {
     title: "My files", label: "Studio", account: "c:maya",
   });
   assert.equal(driveContext(undefined, false, true).label, "Work drive");
+});
+
+test("a Silicon without a name shows its ID once", () => {
+  assert.equal(siliconLine(managed), "si:scout");
+  const unnamed: Drive = { ...managed, owner: { ...managed.owner, display_name: undefined } };
+  assert.equal(siliconName(unnamed), "si:scout");
+  assert.equal(siliconLine(unnamed), undefined);
 });
 
 test("a managed drive and a folder shared by a Silicon have different navigation contexts", () => {
@@ -77,13 +84,41 @@ test("My files, My Silicons and Shared with me follow the drive when opening a f
 
 test("compact navigation keeps the existing number keys and all destinations", () => {
   assert.deepEqual(appConfig.nav.filter(item => !item.secondary).map(item => item.href),
-    ["/files", "/recent", "/shared", "/silicons", "/inbox", "/bin"]);
+    ["/files", "/shared", "/recent", "/silicons", "/bin"]);
   assert.deepEqual(appConfig.nav.filter(item => item.secondary).map(item => item.href),
-    ["/share-review", "/contacts", "/organizations", "/settings"]);
+    ["/contacts", "/organizations", "/settings"]);
   const keys = appConfig.nav.filter(item => item.shortcut);
-  assert.equal(keys.length, 9);
+  // 8 opens the notifications bell (app-shell.tsx).
+  assert.equal(keys.length, 8);
   assert.deepEqual(Object.fromEntries(keys.map(item => [item.shortcut, item.href])), {
     1: "/files", 2: "/shared", 3: "/contacts", 4: "/recent", 5: "/organizations",
-    6: "/silicons", 7: "/bin", 8: "/inbox", 9: "/settings",
+    6: "/silicons", 7: "/bin", 9: "/settings",
   });
+});
+
+test("a search result says where it is and opens there", () => {
+  const drives = [own, managed];
+  const file = { id: "f1", type: "file" as const, org_id: "maya", path: "Work/Plans/Budget.pdf" };
+  assert.equal(fileLocation(file, drives), "My files / Work/Plans");
+  assert.equal(fileHref(file, drives), "/files?path=Work%2FPlans&entry=f1");
+  assert.equal(fileHref({ ...file, type: "folder", path: "Work/Plans" }, drives), "/files?path=Work%2FPlans");
+  assert.equal(fileHref({ ...file, org_id: "scout", path: "Notes.md" }, drives), "/files?drive=scout&entry=f1");
+  // Someone else's file: its folder may be closed to you, so only the drive and the file are named.
+  const shared = { ...file, org_id: "ada" };
+  assert.equal(fileLocation(shared, drives), "Shared with me / Work/Plans");
+  assert.equal(fileHref(shared, drives), "/files?drive=ada&entry=f1");
+  // Drives not loaded yet: no wrong name for the place.
+  assert.equal(fileLocation(file, undefined), "Work/Plans");
+});
+
+test("only Apps and each app's own folder are system folders", () => {
+  assert.equal(systemFolder({ type: "folder", path: "apps" }), "apps");
+  assert.equal(systemFolder({ type: "folder", path: "apps/dm" }), "app");
+  assert.equal(systemFolder({ type: "folder", path: "apps/dm/Photos" }), null);
+  assert.equal(systemFolder({ type: "file", path: "apps" }), null);
+  assert.equal(systemFolder({ type: "folder", path: "Work/apps" }), null);
+  assert.equal(appIn("apps/dm/Photos"), "dm");
+  assert.equal(appIn("Work/apps/dm"), null);
+  assert.deepEqual(placeNames("apps/dm/apps/x", () => "Silicon DM"), ["Apps", "Silicon DM", "apps", "x"]);
+  assert.deepEqual(placeNames("Work/apps"), ["Work", "apps"]);
 });
