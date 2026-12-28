@@ -142,6 +142,7 @@ export function AppShell({ account, accountsUrl, drives, children }: AppShellPro
           skipLabel="Skip the sidebar"
           brand={<PhoneBar silicon={silicon}>{home}</PhoneBar>}
           rail
+          defaultStep={0}
           storageKey={`${appConfig.appId}.sidebar-step`}
           sidebarLabel={`${appConfig.name} sidebar`}
           menuLabel={`${appConfig.name} sections`}

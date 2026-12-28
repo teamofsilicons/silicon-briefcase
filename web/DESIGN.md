@@ -307,7 +307,7 @@ The 4 px scale: `--space-1` 4, `-2` 8, `-3` 12, `-4` 16, `-5` 20, `-6` 24, `-8` 
   `Surface` in a `Surface`: inside one, separate with hairlines (`--border-subtle`).
 - **Settings**: one `SettingsGroup` per subject, rows of label and description with the control at the end, at least
   64 px tall. A switch stays beside its text on phones (`inline`).
-- **The workspace frame**: a 40 px top bar over a 248 px sidebar and the page box; below 900 px the sidebar becomes the menu sheet.
+- **The workspace frame**: a 40 px top bar over a sidebar and the page box. The sidebar starts at the narrowest of its three widths (200, 248 and 296 px), and a browser keeps the one a person picks; below 900 px the sidebar becomes the menu sheet.
 - **Phones (390 px)**: one column, full-width primary actions at the end of forms, tables fold into rows that say what
   each value is, nothing scrolls sideways except code.
 
