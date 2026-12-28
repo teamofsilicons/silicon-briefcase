@@ -13,7 +13,8 @@
 @starting-style { .panel:popover-open { opacity: 0; transform: translateY(calc(-1 * var(--space-tight))); } }
 @supports (anchor-name: --a) {
   .panel { inset: auto; margin: var(--space-tight) 0; position-area: block-end span-inline-start; }
-  @media (max-width: 899px) { .panel { inset: anchor(bottom) var(--space-group) auto auto; position-area: none; } }
+  /* The phone's bar ends 4px under the bell, so this leaves 8px of page between them. */
+  @media (max-width: 899px) { .panel { inset: anchor(bottom) var(--space-group) auto auto; margin-top: calc(var(--space-tight) + var(--space-related)); position-area: none; } }
 }
 .title { overflow: hidden; margin: 0; padding: var(--space-group) var(--space-inset) var(--space-tight); font: var(--heading); letter-spacing: var(--heading-tracking); text-overflow: ellipsis; white-space: nowrap; }
 .scroll { display: grid; max-height: min(32rem, calc(100dvh - 9rem)); grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-group); padding: var(--space-tight) var(--space-related) var(--space-related); overflow: hidden auto; overscroll-behavior: contain; }
