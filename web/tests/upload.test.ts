@@ -74,7 +74,7 @@ class FakeXhr {
 
 let ordinary: { url: string; ticket: string | undefined; credentials: boolean; key: string; fields: Record<string, unknown> }[];
 /** What a file sent with a ticket looks like: straight to the service, without cookies. */
-const ticketed = (key: string, fields: Record<string, unknown> = {}) => ({ url: "https://backend.test/api/uploads", ticket: "sealed", credentials: false, key, fields });
+const ticketed = (key: string, fields: Record<string, unknown> = {}) => ({ url: "https://backend.test/api/v1/uploads", ticket: "sealed", credentials: false, key, fields });
 let ordinaryStatus: number;
 let tickets: number;
 const realXhr = globalThis.XMLHttpRequest;
@@ -103,10 +103,10 @@ afterEach(() => {
 function service(before: (call: number) => Response | Promise<Response> | null = () => null) {
   const mock = mockFetch(async (_url, init) => {
     init.signal?.throwIfAborted();
-    if (_url === "/api/uploads/tickets") {
+    if (_url === "/api/v1/uploads/tickets") {
       tickets += 1;
       mock.calls.pop();
-      return json(201, { ticket: "sealed", url: "https://backend.test/api/uploads", expires_at: "2027-01-01T00:00:00Z" });
+      return json(201, { ticket: "sealed", url: "https://backend.test/api/v1/uploads", expires_at: "2027-01-01T00:00:00Z" });
     }
     const early = before(mock.calls.length);
     if (early) return early;
@@ -133,7 +133,7 @@ test("a large file goes to storage in parts: hashed, a few at a time, with exact
   const progress: number[] = [];
   await uploadFile(file, { parent_id: "folder", self_destruct_minutes: 60 }, { direct: true, signal: new AbortController().signal, idempotencyKey: "key-1", onUploadProgress: sent => progress.push(sent) });
 
-  assert.deepEqual(calls.map(call => [call.url, new Headers(call.init.headers).get("Idempotency-Key")]), [["/api/uploads/direct", "direct-key-1"], ["/api/uploads/direct", "direct-key-1"]]);
+  assert.deepEqual(calls.map(call => [call.url, new Headers(call.init.headers).get("Idempotency-Key")]), [["/api/v1/uploads/direct", "direct-key-1"], ["/api/v1/uploads/direct", "direct-key-1"]]);
   assert.equal(calls[0]!.init.body, calls[1]!.init.body, "the same call is repeated");
   assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), {
     parent_id: "folder", self_destruct_minutes: 60, name: "film.mp4", content_type: "video/mp4", size: bytes.length, sha256: hash(bytes),
@@ -217,7 +217,7 @@ test("this site relays what its host takes, and everything larger goes to the se
   const options = { signal: new AbortController().signal, idempotencyKey: "key-5", onUploadProgress: () => undefined };
   const file = (size: number) => new File([new Uint8Array(size)], "file.bin");
   await uploadFile(file(RELAYED_FILE), {}, { ...options, direct: true });
-  assert.deepEqual(ordinary, [{ url: "/api/uploads", ticket: undefined, credentials: false, key: "key-5", fields: {} }]);
+  assert.deepEqual(ordinary, [{ url: "/api/v1/uploads", ticket: undefined, credentials: false, key: "key-5", fields: {} }]);
   assert.equal(tickets, 0);
   await uploadFile(file(RELAYED_FILE + 1), {}, { ...options, direct: true });
   await uploadFile(film(2).file, {}, { ...options, direct: false });
@@ -229,7 +229,7 @@ test("a refused or unreachable ticketed upload says so", async () => {
   service();
   const send = () => uploadFile(film(1, RELAYED_FILE + 1).file, {}, { direct: false, signal: new AbortController().signal, idempotencyKey: "key-9", onUploadProgress: () => undefined });
   ordinaryStatus = 413;
-  await assert.rejects(send(), (error: ApiError) => error.status === 413 && error.path === "/uploads");
+  await assert.rejects(send(), (error: ApiError) => error.status === 413 && error.path === "/v1/uploads");
   ordinaryStatus = 0;
   await assert.rejects(send(), (error: ApiError) => error.code === "network_error" && /Could not reach Briefcase/.test(error.message));
 });

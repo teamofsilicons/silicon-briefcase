@@ -101,7 +101,7 @@ async fn fixture_at(
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/introspect"))
+        .and(path("/v1/oauth/introspect"))
         .respond_with(|request: &wiremock::Request| {
             use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
             let subject = url::form_urlencoded::parse(&request.body)
@@ -256,10 +256,10 @@ impl Fixture {
         Ok(self.router.clone().oneshot(request).await?.status())
     }
 
-    /// Serves `GET /userinfo` for a Carbon.
+    /// Serves `GET /v1/userinfo` for a Carbon.
     pub(super) async fn stub_userinfo(&self, uuid: &str, id: &str, name: &str) {
         Mock::given(method("GET"))
-            .and(path("/userinfo"))
+            .and(path("/v1/userinfo"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "uuid": uuid, "membership_id": format!("briefcase:{uuid}"), "kind": "carbon",
                 "id": id, "display_name": name, "pfp_url": "https://pfp.example/a.png",
@@ -269,10 +269,10 @@ impl Fixture {
             .await;
     }
 
-    /// Serves `POST /oauth/introspect` with one answer.
+    /// Serves `POST /v1/oauth/introspect` with one answer.
     pub(super) async fn stub_introspection(&self, active: bool, subject: &str) {
         Mock::given(method("POST"))
-            .and(path("/oauth/introspect"))
+            .and(path("/v1/oauth/introspect"))
             .respond_with(
                 ResponseTemplate::new(200)
                     .set_body_json(json!({ "active": active, "sub": subject, "token_type": "access_token", "client_id": "briefcase" })),
@@ -281,22 +281,22 @@ impl Fixture {
             .await;
     }
 
-    /// Serves `GET /accounts/by-id/{id}` and `GET /accounts/{uuid}`.
+    /// Serves `GET /v1/accounts/by-id/{id}` and `GET /v1/accounts/{uuid}`.
     pub(super) async fn stub_account(&self, uuid: &str, id: &str, summary: Value) {
         Mock::given(method("GET"))
-            .and(path(format!("/accounts/by-id/{id}")))
+            .and(path(format!("/v1/accounts/by-id/{id}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(summary.clone()))
             .mount(&self.server)
             .await;
         Mock::given(method("GET"))
-            .and(path(format!("/accounts/{uuid}")))
+            .and(path(format!("/v1/accounts/{uuid}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(summary))
             .mount(&self.server)
             .await;
     }
 
     pub(super) async fn me(&self, token: &str) -> anyhow::Result<(StatusCode, Value)> {
-        self.bearer(Method::GET, "/api/me", token, None).await
+        self.bearer(Method::GET, "/api/v1/me", token, None).await
     }
 
     pub(super) async fn account_row(&self, uuid: &str) -> anyhow::Result<Value> {
@@ -333,7 +333,7 @@ async fn any_request_learns_a_shared_email_and_no_other() -> anyhow::Result<()> 
         claims["scope"] = json!(scope);
         let token = f.issuer.sign(&claims);
         Mock::given(method("GET"))
-            .and(path("/userinfo"))
+            .and(path("/v1/userinfo"))
             .and(carries("authorization", format!("Bearer {token}").as_str()))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "uuid": uuid, "membership_id": format!("briefcase:{uuid}"), "kind": "carbon",
@@ -347,7 +347,7 @@ async fn any_request_learns_a_shared_email_and_no_other() -> anyhow::Result<()> 
     }
     for _ in 0..3 {
         for (_, token) in &signed_in {
-            let (status, body) = f.bearer(Method::GET, "/api/drives", token, None).await?;
+            let (status, body) = f.bearer(Method::GET, "/api/v1/drives", token, None).await?;
             assert_eq!(status, StatusCode::OK, "{body}");
         }
     }
@@ -372,7 +372,7 @@ async fn me_verifies_access_tokens_and_records_the_account() -> anyhow::Result<(
     f.stub_userinfo(&ada, &ada_id, "Ada Lovelace").await;
 
     let token = f.issuer.token(&ada, "carbon", &ada_id);
-    let (status, body) = f.bearer(Method::GET, "/api/me", &token, None).await?;
+    let (status, body) = f.bearer(Method::GET, "/api/v1/me", &token, None).await?;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["uuid"], ada.as_str());
     assert_eq!(body["id"], ada_id.as_str());
@@ -404,7 +404,7 @@ async fn me_verifies_access_tokens_and_records_the_account() -> anyhow::Result<(
             }
         }
         let (status, body) = f
-            .bearer(Method::GET, "/api/me", &f.issuer.sign(&claims), None)
+            .bearer(Method::GET, "/api/v1/me", &f.issuer.sign(&claims), None)
             .await?;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{code}: {body}");
         assert_eq!(error_code(&body), code, "{body}");
@@ -429,7 +429,7 @@ async fn work_account_can_open_organizations_and_keep_id_history() -> anyhow::Re
     let token = f.issuer.token(&account, "carbon", &first);
     let organizations = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/integrations/briefcase/me"))
+        .and(path("/v1/integrations/briefcase/me"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "account_uuid": account,
             "organizations": [{"org_id": "example", "name": "Example"}],
@@ -441,12 +441,12 @@ async fn work_account_can_open_organizations_and_keep_id_history() -> anyhow::Re
     f.with_organizations(&organizations.uri())?;
 
     let (status, body) = f
-        .bearer(Method::GET, "/api/organizations", &token, None)
+        .bearer(Method::GET, "/api/v1/organizations", &token, None)
         .await?;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["organizations"][0]["org_id"], "example");
     assert_eq!(f.account_row(&account).await?["public_id"], first);
-    for route in ["/api/drives", "/api/entries"] {
+    for route in ["/api/v1/drives", "/api/v1/entries"] {
         let (status, body) = f.bearer(Method::GET, route, &token, None).await?;
         assert_eq!(status, StatusCode::OK, "{route}: {body}");
     }
@@ -559,7 +559,7 @@ async fn an_access_token_works_in_the_accounts_own_drive() -> anyhow::Result<()>
     let (status, body) = f
         .bearer(
             Method::POST,
-            "/api/entries",
+            "/api/v1/entries",
             &token,
             Some(json!({ "name": "notes" })),
         )
@@ -571,7 +571,7 @@ async fn an_access_token_works_in_the_accounts_own_drive() -> anyhow::Result<()>
         ada.as_str(),
         "the drive key is the owner's uuid"
     );
-    let (status, listing) = f.bearer(Method::GET, "/api/entries", &token, None).await?;
+    let (status, listing) = f.bearer(Method::GET, "/api/v1/entries", &token, None).await?;
     assert_eq!(status, StatusCode::OK, "{listing}");
     assert!(
         listing["items"]
@@ -583,13 +583,13 @@ async fn an_access_token_works_in_the_accounts_own_drive() -> anyhow::Result<()>
     let bob = f.uuid("Bob");
     let other = f.issuer.token(&bob, "carbon", &f.id("c:bob"));
     let (status, _) = f
-        .bearer(Method::GET, "/api/entries?path=notes", &other, None)
+        .bearer(Method::GET, "/api/v1/entries?path=notes", &other, None)
         .await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = f
         .bearer(
             Method::GET,
-            &format!("/api/entries?drive={ada}&path=notes"),
+            &format!("/api/v1/entries?drive={ada}&path=notes"),
             &other,
             None,
         )
@@ -610,7 +610,7 @@ async fn sharing_resolves_ids_through_accounts_and_sensitive_changes_introspect(
     f.stub_account(&bob, &bob_id, carbon_summary(&bob, &bob_id))
         .await;
     Mock::given(method("GET"))
-        .and(path(format!("/accounts/by-id/{}", f.id("c:nobody"))))
+        .and(path(format!("/v1/accounts/by-id/{}", f.id("c:nobody"))))
         .respond_with(ResponseTemplate::new(404).set_body_json(json!({
             "error": { "code": "account_not_found", "message": "No account has that id." }
         })))
@@ -620,14 +620,14 @@ async fn sharing_resolves_ids_through_accounts_and_sensitive_changes_introspect(
     let (status, folder) = f
         .bearer(
             Method::POST,
-            "/api/entries",
+            "/api/v1/entries",
             &token,
             Some(json!({ "name": "shared" })),
         )
         .await?;
     assert_eq!(status, StatusCode::CREATED, "{folder}");
     let entry = folder["id"].as_str().unwrap_or_default().to_owned();
-    let invitations = format!("/api/entries/{entry}/invitations");
+    let invitations = format!("/api/v1/entries/{entry}/invitations");
 
     // Sharing is sensitive: a token Silicon Accounts no longer considers
     // active is refused even though it still verifies locally.
@@ -978,7 +978,7 @@ async fn custodians_come_from_lookups_and_webhooks_and_define_the_circle() -> an
 
     // A Silicon's first sign-in looks its custodian up.
     let token = f.issuer.token(&scout, "silicon", &scout_id);
-    let (status, body) = f.bearer(Method::GET, "/api/me", &token, None).await?;
+    let (status, body) = f.bearer(Method::GET, "/api/v1/me", &token, None).await?;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["custodian"]["uuid"], ada.as_str());
     assert_eq!(f.account_row(&scout).await?["custodian_uuid"], ada.as_str());
@@ -1067,7 +1067,7 @@ async fn proofs_act_for_the_account_inside_the_issuing_apps_folder() -> anyhow::
     ];
     for (token, answer) in &proofs {
         Mock::given(method("POST"))
-            .and(path("/proofs/verify"))
+            .and(path("/v1/proofs/verify"))
             .and(body_string_contains(*token))
             .respond_with(ResponseTemplate::new(200).set_body_json(answer.clone()))
             .mount(&f.server)
@@ -1082,7 +1082,7 @@ async fn proofs_act_for_the_account_inside_the_issuing_apps_folder() -> anyhow::
     app_proof["kind"] = json!("app_verification");
     app_proof["user"] = Value::Null;
     Mock::given(method("POST"))
-        .and(path("/proofs/verify"))
+        .and(path("/v1/proofs/verify"))
         .and(body_string_contains("sap_app_level"))
         .respond_with(ResponseTemplate::new(200).set_body_json(app_proof))
         .mount(&f.server)
@@ -1094,7 +1094,7 @@ async fn proofs_act_for_the_account_inside_the_issuing_apps_folder() -> anyhow::
     let (status, folder) = f
         .send(
             Method::POST,
-            "/api/obo/folders/create",
+            "/api/v1/obo/folders/create",
             Some(&proof("sap_interface_ok")),
             Some(create("reports")),
             &[],
@@ -1110,7 +1110,7 @@ async fn proofs_act_for_the_account_inside_the_issuing_apps_folder() -> anyhow::
     let (status, listing) = f
         .send(
             Method::POST,
-            "/api/obo/entries/list",
+            "/api/v1/obo/entries/list",
             Some(&proof("sap_interface_ok")),
             Some(json!({})),
             &[],
@@ -1149,7 +1149,7 @@ async fn proofs_act_for_the_account_inside_the_issuing_apps_folder() -> anyhow::
         let (actual, body) = f
             .send(
                 Method::POST,
-                "/api/obo/folders/create",
+                "/api/v1/obo/folders/create",
                 Some(&proof(token)),
                 Some(create("x")),
                 &[],
@@ -1163,7 +1163,7 @@ async fn proofs_act_for_the_account_inside_the_issuing_apps_folder() -> anyhow::
     let (status, body) = f
         .send(
             Method::POST,
-            "/api/obo/folders/create",
+            "/api/v1/obo/folders/create",
             Some(&bearer),
             Some(create("x")),
             &[],
@@ -1176,7 +1176,7 @@ async fn proofs_act_for_the_account_inside_the_issuing_apps_folder() -> anyhow::
     let (status, body) = f
         .send(
             Method::GET,
-            "/api/me",
+            "/api/v1/me",
             Some(&proof("sap_interface_ok")),
             None,
             &[],
@@ -1198,7 +1198,7 @@ async fn proofs_act_for_the_account_inside_the_issuing_apps_folder() -> anyhow::
     let (status, body) = f
         .send(
             Method::POST,
-            "/api/obo/entries/list",
+            "/api/v1/obo/entries/list",
             Some(&proof("sap_interface_ok")),
             Some(json!({})),
             &[],
@@ -1222,7 +1222,7 @@ async fn ids_resolve_at_silicon_accounts_and_fall_back_to_a_fresh_cache() -> any
         .await;
     for id in [&cleo_id, &dan_id] {
         Mock::given(method("GET"))
-            .and(path(format!("/accounts/by-id/{id}")))
+            .and(path(format!("/v1/accounts/by-id/{id}")))
             .respond_with(ResponseTemplate::new(503).set_body_json(json!({
                 "error": { "code": "unavailable", "message": "maintenance" }
             })))
@@ -1267,10 +1267,10 @@ async fn an_account_never_acts_in_a_legacy_organization_its_uuid_spells() -> any
     .await?;
     let token = f.issuer.token(&handle, "carbon", &f.id("c:collider"));
     for (method, uri, body) in [
-        (Method::GET, "/api/entries".to_owned(), None),
+        (Method::GET, "/api/v1/entries".to_owned(), None),
         (
             Method::POST,
-            "/api/entries".to_owned(),
+            "/api/v1/entries".to_owned(),
             Some(json!({ "name": "x", "parent_path": format!("private/{handle}") })),
         ),
     ] {
@@ -1290,7 +1290,7 @@ async fn an_account_never_acts_in_a_legacy_organization_its_uuid_spells() -> any
     // Its own, unclaimed key works and records the owner.
     let (ada, ada_id) = (f.uuid("Ada"), f.id("c:ada"));
     let token = f.issuer.token(&ada, "carbon", &ada_id);
-    let (status, _) = f.bearer(Method::GET, "/api/entries", &token, None).await?;
+    let (status, _) = f.bearer(Method::GET, "/api/v1/entries", &token, None).await?;
     assert_eq!(status, StatusCode::OK);
     let owner: Option<String> = sqlx::query_scalar(
         "SELECT owner_account_uuid FROM briefcase.organizations WHERE org_id = $1",
@@ -1334,7 +1334,7 @@ async fn uuid_backfill_rejects_old_credentials_and_preserves_file_access() -> an
     let (status, folder) = f
         .bearer(
             Method::POST,
-            "/api/entries",
+            "/api/v1/entries",
             &token,
             Some(json!({"name":"keep"})),
         )
@@ -1360,7 +1360,7 @@ async fn uuid_backfill_rejects_old_credentials_and_preserves_file_access() -> an
     tx.commit().await?;
     let download = |token: String| {
         Request::builder()
-            .uri(format!("/api/entries/{file_id}/content"))
+            .uri(format!("/api/v1/entries/{file_id}/content"))
             .header(header::AUTHORIZATION, format!("Bearer {token}"))
             .body(Body::empty())
     };
@@ -1375,7 +1375,7 @@ async fn uuid_backfill_rejects_old_credentials_and_preserves_file_access() -> an
     );
     assert_eq!(response_bytes.as_ref(), bytes);
     Mock::given(method("POST"))
-        .and(path("/proofs/verify"))
+        .and(path("/v1/proofs/verify"))
         .and(body_string_contains("sap_before_migration"))
         .respond_with(ResponseTemplate::new(200).set_body_json(valid_proof(
             "waveform",
@@ -1388,7 +1388,7 @@ async fn uuid_backfill_rejects_old_credentials_and_preserves_file_access() -> an
     let (status, body) = f
         .send(
             Method::POST,
-            "/api/obo/entries/list",
+            "/api/v1/obo/entries/list",
             Some("Proof sap_before_migration"),
             Some(json!({})),
             &[],
@@ -1402,9 +1402,9 @@ async fn uuid_backfill_rejects_old_credentials_and_preserves_file_access() -> an
         rekey_accounts::parse_mapping(&format!("old_uuid,new_uuid,kind\n{old},{new},carbon\n"))?;
     rekey_accounts::apply(&f.admin, &mapping, false).await?;
     for endpoint in [
-        "/api/me",
-        "/api/entries",
-        &format!("/api/entries/{file_id}/content"),
+        "/api/v1/me",
+        "/api/v1/entries",
+        &format!("/api/v1/entries/{file_id}/content"),
     ] {
         let (status, body) = f.bearer(Method::GET, endpoint, &token, None).await?;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
@@ -1413,7 +1413,7 @@ async fn uuid_backfill_rejects_old_credentials_and_preserves_file_access() -> an
     let (status, body) = f
         .send(
             Method::POST,
-            "/api/obo/entries/list",
+            "/api/v1/obo/entries/list",
             Some("Proof sap_before_migration"),
             Some(json!({})),
             &[],
@@ -1458,7 +1458,7 @@ async fn uuid_backfill_rejects_old_credentials_and_preserves_file_access() -> an
         .await;
     let new_token = f.issuer.token(new, "carbon", "c:stable");
     let (status, drives) = f
-        .bearer(Method::GET, "/api/drives", &new_token, None)
+        .bearer(Method::GET, "/api/v1/drives", &new_token, None)
         .await?;
     assert_eq!(status, StatusCode::OK, "{drives}");
     assert_eq!(drives["items"][0]["storage_external_id"], "b".repeat(64));
@@ -1475,7 +1475,7 @@ async fn uuid_backfill_rejects_old_credentials_and_preserves_file_access() -> an
         bytes
     );
     let (status, listing) = f
-        .bearer(Method::GET, "/api/entries?path=keep", &new_token, None)
+        .bearer(Method::GET, "/api/v1/entries?path=keep", &new_token, None)
         .await?;
     assert_eq!(status, StatusCode::OK, "{listing}");
     assert!(
@@ -1496,7 +1496,7 @@ async fn uuid_backfill_rejects_old_credentials_and_preserves_file_access() -> an
     let (status, _) = f
         .bearer(
             Method::GET,
-            &format!("/api/entries/{file_id}/content"),
+            &format!("/api/v1/entries/{file_id}/content"),
             &f.issuer.token("Out1", "carbon", "c:outside"),
             None,
         )
@@ -1524,7 +1524,7 @@ async fn interface_requests_refuse_ended_or_wrong_class_sessions_on_every_surfac
     let (status, folder) = f
         .bearer(
             Method::POST,
-            "/api/entries",
+            "/api/v1/entries",
             &token,
             Some(json!({"name":"interface-test"})),
         )
@@ -1557,24 +1557,24 @@ async fn interface_requests_refuse_ended_or_wrong_class_sessions_on_every_surfac
         f.server.reset().await;
         f.issuer.names_itself(&f.server).await;
         Mock::given(method("POST"))
-            .and(path("/oauth/introspect"))
+            .and(path("/v1/oauth/introspect"))
             .respond_with(ResponseTemplate::new(status).set_body_json(answer))
             .with_priority(1)
             .mount(&f.server)
             .await;
         for (method, route, body) in [
-            (Method::GET, "/api/entries".to_owned(), None),
-            (Method::GET, format!("/api/entries/{entry}/content"), None),
-            (Method::GET, format!("/api/entries/{entry}/download"), None),
-            (Method::GET, "/api/organizations".to_owned(), None),
-            (Method::GET, "/api/shared".to_owned(), None),
-            (Method::GET, "/api/search?q=test".to_owned(), None),
+            (Method::GET, "/api/v1/entries".to_owned(), None),
+            (Method::GET, format!("/api/v1/entries/{entry}/content"), None),
+            (Method::GET, format!("/api/v1/entries/{entry}/download"), None),
+            (Method::GET, "/api/v1/organizations".to_owned(), None),
+            (Method::GET, "/api/v1/shared".to_owned(), None),
+            (Method::GET, "/api/v1/search?q=test".to_owned(), None),
             (
                 Method::POST,
-                "/api/entries".to_owned(),
+                "/api/v1/entries".to_owned(),
                 Some(json!({"name":"must-not-create"})),
             ),
-            (Method::POST, "/api/uploads".to_owned(), None),
+            (Method::POST, "/api/v1/uploads".to_owned(), None),
         ] {
             let (actual, response) = f.bearer(method, &route, &token, body).await?;
             assert_eq!(
@@ -1592,7 +1592,7 @@ async fn interface_requests_refuse_ended_or_wrong_class_sessions_on_every_surfac
     f.issuer.names_itself(&f.server).await;
     f.stub_introspection(true, &ada).await;
     assert_eq!(
-        f.bearer(Method::GET, "/api/entries", &token, None).await?.0,
+        f.bearer(Method::GET, "/api/v1/entries", &token, None).await?.0,
         StatusCode::OK
     );
     Ok(())

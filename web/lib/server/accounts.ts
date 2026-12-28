@@ -17,7 +17,7 @@ export function storedFor(account: OtherAccount): StoredSession {
 /** A work account's organization (name and logo) for the account menu; null for a personal account or when unknown. */
 export async function organizationFor(session: StoredSession): Promise<OtherAccount["org"]> {
   try {
-    const response = await fetch(`${serverEnv().appApiUrl}/organizations`, {
+    const response = await fetch(`${serverEnv().appApiUrl}/v1/organizations`, {
       headers: { Authorization: `Bearer ${session.at}`, Accept: "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(4_000),

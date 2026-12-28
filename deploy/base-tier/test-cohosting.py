@@ -32,7 +32,7 @@ cases = [
     ('/', 200, 'accounts'), ('/org/tos/private.txt', 200, 'accounts'),
     ('/org/4eb1de48-df66-4801-ba07-d69f59c81692/apps/extend/image.png', 200, 'accounts'),
     ('/browser/session', 410, None), ('/assets/main.js', 410, None),
-    ('/api/uploads', 200, 'accounts'), ('/browser/upload', 410, None),
+    ('/api/v1/uploads', 200, 'accounts'), ('/browser/upload', 410, None),
     ('/auth/callback?code=abc&state=xyz', 200, 'accounts'),
     ('/auth/callback?state=xyz&slt=slt_abc', 400, None),
     ('/auth/callback?error=access_denied&error_description=Cancelled&state=xyz', 200, 'accounts'),

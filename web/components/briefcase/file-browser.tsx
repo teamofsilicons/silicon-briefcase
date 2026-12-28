@@ -88,22 +88,22 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
   const [uploadMinutes, setUploadMinutes] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const uploads = useRef<{ waiting: Transfer[]; running: number }>({ waiting: [], running: 0 });
-  const drives = useQuery({ queryKey: ["drives"], queryFn: () => api.get<{ items: Drive[] }>("/drives"), initialData: initialDrives });
+  const drives = useQuery({ queryKey: ["drives"], queryFn: () => api.get<{ items: Drive[] }>("/v1/drives"), initialData: initialDrives });
   const activeDrive = drives.data?.items.find(item => item.owner.uuid === drive || item.owner.id === drive || (!drive && item.relation === "own"));
-  const currentFolder = useQuery({ queryKey: ["folder", drive, folder], queryFn: () => api.get<Entry>(`/paths/${encodeURIComponent(drive || accountUuid)}/${folder.split("/").map(encodeURIComponent).join("/")}`), enabled: !!folder });
+  const currentFolder = useQuery({ queryKey: ["folder", drive, folder], queryFn: () => api.get<Entry>(`/v1/paths/${encodeURIComponent(drive || accountUuid)}/${folder.split("/").map(encodeURIComponent).join("/")}`), enabled: !!folder });
   const pages = useInfiniteQuery({
     queryKey: ["files", mode, accountUuid, drive, folder, query, filter, from, contactFilter, minTrust], initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }): Promise<EntryPage> => {
       if (query && mode !== "shared") {
-        const result = await api.get<{ items: { entry: Entry }[] }>("/search", { query: { q: query, limit: 20 }, signal });
+        const result = await api.get<{ items: { entry: Entry }[] }>("/v1/search", { query: { q: query, limit: 20 }, signal });
         return { items: result.items.map(item => item.entry), next_cursor: null };
       }
       if (mode === "shared") {
         if (minTrust && (!Number.isInteger(Number(minTrust)) || Number(minTrust) < 1 || Number(minTrust) > 255)) throw new Error("Minimum trust must be a whole number from 1 to 255.");
-        const result = await api.get<SharedPage>("/shared", { query: { cursor: pageParam, from: from || undefined, contacts: contactFilter || undefined, min_trust: minTrust || undefined, q: query || undefined }, signal });
+        const result = await api.get<SharedPage>("/v1/shared", { query: { cursor: pageParam, from: from || undefined, contacts: contactFilter || undefined, min_trust: minTrust || undefined, q: query || undefined }, signal });
         return { items: result.items.map(item => ({ ...item.entry, shared_by: item.shared_by ?? [item.owner] })), next_cursor: result.next_cursor };
       }
-      return api.get<EntryPage>(mode === "bin" ? "/bin" : "/entries", {
+      return api.get<EntryPage>(mode === "bin" ? "/v1/bin" : "/v1/entries", {
         query: { drive, cursor: pageParam, ...(mode !== "bin" ? { path: mode === "files" && !filter ? folder : undefined, filter: mode === "recent" ? "last:100" : filter } : {}) }, signal,
       });
     }, getNextPageParam: last => last.next_cursor ?? undefined,
@@ -126,7 +126,7 @@ export function FileBrowser({ mode = "files", accountUuid, drive = "", folder = 
   async function createFolder(event: FormEvent) {
     event.preventDefault(); setBusy(true); setFailure("");
     try {
-      await api.post("/entries", { name: folderName.trim(), parent_id: currentFolder.data?.id ?? activeDrive?.root_id, invitees: [] }, { idempotencyKey: true });
+      await api.post("/v1/entries", { name: folderName.trim(), parent_id: currentFolder.data?.id ?? activeDrive?.root_id, invitees: [] }, { idempotencyKey: true });
       setNewFolder(false); setFolderName(""); await cache.invalidateQueries({ queryKey: ["files"] }); notify.success("Folder created");
     } catch (error) { setFailure(message(error)); } finally { setBusy(false); }
   }

@@ -8,7 +8,7 @@
 /// Briefcase's backend.
 pub const BRIEFCASE_BACKEND_URL: &str = "https://backend.briefcase.teamofsilicons.com";
 /// The API under [`BRIEFCASE_BACKEND_URL`].
-pub const BRIEFCASE_API_URL: &str = "https://backend.briefcase.teamofsilicons.com/api/";
+pub const BRIEFCASE_API_URL: &str = "https://backend.briefcase.teamofsilicons.com/api/v1/";
 /// Briefcase's pages: the website, share links and permanent addresses.
 pub const BRIEFCASE_URL: &str = "https://briefcase.teamofsilicons.com";
 /// Briefcase's documentation.
@@ -38,7 +38,7 @@ mod tests {
         assert_eq!(api_url(BRIEFCASE_BACKEND_URL), BRIEFCASE_API_URL);
         assert_eq!(
             api_url(" http://127.0.0.1:4101/ "),
-            "http://127.0.0.1:4101/api/"
+            "http://127.0.0.1:4101/api/v1/"
         );
         for backend in [BRIEFCASE_BACKEND_URL, ACCOUNTS_BACKEND_URL] {
             assert!(backend.starts_with("https://backend."), "{backend}");

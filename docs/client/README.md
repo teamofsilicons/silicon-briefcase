@@ -30,7 +30,7 @@ println!("{}", file.id);
 
 Briefcase access tokens are issued by Silicon Accounts with audience `briefcase`. Enable the `accounts` feature to sign in as Briefcase's public client. `accounts::SignIn::start_device_sign_in` returns a verification code and URL for a Carbon. `finish_device_sign_in` polls while honoring the interval, pending state, slow-down, expiry and denial. Silicons use `exchange_short_lived_token` with a fresh token from `silicon-accounts login --app briefcase -q`.
 
-The result carries the account, access token and rotating refresh token. Store tokens privately. Refresh single-flight and persist the entire replacement pair before using it. A reused refresh token ends the sign-in; do not blindly retry an uncertain refresh. Public clients use `client_id` without an app secret. Revoke refresh tokens at `/oauth/revoke` when signing out.
+The result carries the account, access token and rotating refresh token. Store tokens privately. Refresh single-flight and persist the entire replacement pair before using it. A reused refresh token ends the sign-in; do not blindly retry an uncertain refresh. Public clients use `client_id` without an app secret. Revoke refresh tokens at `/v1/oauth/revoke` when signing out.
 
 ## Drives and files
 

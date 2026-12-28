@@ -251,22 +251,22 @@ async fn retired_routes_are_not_registered() -> anyhow::Result<()> {
     for (method, path) in [
         (
             Method::POST,
-            format!("/api/entries/{identifier}/access-requests"),
+            format!("/api/v1/entries/{identifier}/access-requests"),
         ),
-        (Method::POST, "/api/access-requests".to_owned()),
+        (Method::POST, "/api/v1/access-requests".to_owned()),
         (
             Method::POST,
-            format!("/api/access-requests/{identifier}/decision"),
+            format!("/api/v1/access-requests/{identifier}/decision"),
         ),
-        (Method::GET, "/api/iam".to_owned()),
-        (Method::GET, "/api/auth/status".to_owned()),
-        (Method::POST, "/api/auth/slt".to_owned()),
-        (Method::POST, "/api/auth/refresh".to_owned()),
+        (Method::GET, "/api/v1/iam".to_owned()),
+        (Method::GET, "/api/v1/auth/status".to_owned()),
+        (Method::POST, "/api/v1/auth/slt".to_owned()),
+        (Method::POST, "/api/v1/auth/refresh".to_owned()),
         (
             Method::GET,
-            "/api/organizations/tos/testing-environments".to_owned(),
+            "/api/v1/organizations/tos/testing-environments".to_owned(),
         ),
-        (Method::GET, "/api/testing-environment".to_owned()),
+        (Method::GET, "/api/v1/testing-environment".to_owned()),
         (
             Method::PUT,
             format!(
@@ -343,7 +343,7 @@ async fn every_contracted_method_is_registered_by_the_runtime_router() -> anyhow
 #[tokio::test]
 async fn system_and_fallback_routes_are_exposed_through_middleware() -> anyhow::Result<()> {
     let application = test_router()?;
-    for path in ["/healthz", "/api/version"] {
+    for path in ["/healthz", "/api/v1/version"] {
         let response = application
             .clone()
             .oneshot(Request::get(path).body(Body::empty())?)
@@ -376,7 +376,7 @@ async fn accounts_discovery_is_public_and_me_needs_an_access_token() -> anyhow::
         None,
     )?;
     let application = router(state, &server, &webhook);
-    let discovery = || Request::builder().uri("/api/accounts").body(Body::empty());
+    let discovery = || Request::builder().uri("/api/v1/accounts").body(Body::empty());
     // The name tokens carry comes from Silicon Accounts, so it is unknown until that answers.
     let unanswered = application.clone().oneshot(discovery()?).await?;
     assert_eq!(unanswered.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -406,7 +406,7 @@ async fn accounts_discovery_is_public_and_me_needs_an_access_token() -> anyhow::
         (Some("Bearer not-a-jwt"), "token_malformed"),
         (Some("Proof sap_abcdef"), "proof_not_accepted_here"),
     ] {
-        let mut request = Request::builder().uri("/api/me");
+        let mut request = Request::builder().uri("/api/v1/me");
         if let Some(value) = authorization {
             request = request.header(header::AUTHORIZATION, value);
         }
@@ -432,7 +432,7 @@ async fn retired_telemetry_intake_answers_gone_and_records_nothing() -> anyhow::
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/api/telemetry")
+                .uri("/api/v1/telemetry")
                 .header("content-type", "application/json")
                 .body(Body::from(r#"{"id":"not-even-an-event"}"#))?,
         )
@@ -552,7 +552,7 @@ pub(crate) fn test_state_with_store(
     };
     let server = ServerSettings {
         bind_addr: ([127, 0, 0, 1], 0).into(),
-        public_base_url: Url::parse("https://briefcase.example/api/")?,
+        public_base_url: Url::parse("https://briefcase.example/api/v1/")?,
         public_site_base_url: Url::parse("https://briefcase.example/")?,
         request_timeout: Duration::from_secs(5),
         upload_timeout: Duration::from_secs(5),

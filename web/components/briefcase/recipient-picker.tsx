@@ -23,7 +23,7 @@ export function RecipientPicker({ value, onChange, disabled, onSaveContact }: { 
   const id = useId();
   useEffect(() => { const timer = setTimeout(() => setSettled(draft.trim()), 300); return () => clearTimeout(timer); }, [draft]);
   const parsed = parseAccountId(settled);
-  const resolve = useQuery({ queryKey: ["recipient", account?.uuid, settled], queryFn: ({ signal }) => api.get<Person>("/recipients/resolve", { query: { id: settled }, signal }), enabled: !!account && parsed.ok && settled === draft.trim() && !value, retry: false, staleTime: 30_000 });
+  const resolve = useQuery({ queryKey: ["recipient", account?.uuid, settled], queryFn: ({ signal }) => api.get<Person>("/v1/recipients/resolve", { query: { id: settled }, signal }), enabled: !!account && parsed.ok && settled === draft.trim() && !value, retry: false, staleTime: 30_000 });
   const resolved = settled === draft.trim() ? resolve.data : undefined;
   useEffect(() => {
     if (!value && resolved && resolved.uuid !== account?.uuid) onChange(resolved);

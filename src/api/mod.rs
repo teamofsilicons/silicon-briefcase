@@ -111,7 +111,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     if settings.accounts.proof_issuers.is_empty() {
         tracing::warn!(
             event = "proof_issuers_unset",
-            "BRIEFCASE_PROOF_ISSUERS is empty: no app may act for an account through /api/obo/*"
+            "BRIEFCASE_PROOF_ISSUERS is empty: no app may act for an account through /api/v1/obo/*"
         );
     }
     let stopping = Stopping::default();
@@ -244,7 +244,7 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
     // answering, so it has the upload deadline rather than the JSON one.
     let archive_listing = with_deadline(
         Router::new().route(
-            "/api/entries/{entry_id}/archive",
+            "/api/v1/entries/{entry_id}/archive",
             get(archive_listing::list),
         ),
         server.upload_timeout,
@@ -253,7 +253,7 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
     let restore = with_deadline(
         Router::new()
             .route(
-                "/api/entries/{entry_id}/versions/{version_id}/restore",
+                "/api/v1/entries/{entry_id}/versions/{version_id}/restore",
                 post(content::restore_version),
             )
             .layer(DefaultBodyLimit::max(server.max_json_body_bytes.get())),
@@ -269,7 +269,7 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
     let uploads = with_deadline(
         Router::new()
             .route(
-                "/api/uploads",
+                "/api/v1/uploads",
                 post(content::upload).layer(website_page(&server.public_site_base_url)),
             )
             .route(obo::CREATE_FILE_PATH, post(obo::create_file))
@@ -339,20 +339,20 @@ fn sharing_routes() -> Router<AppState> {
             post(invitations::delegated_link),
         )
         .route(
-            "/api/entries/{entry_id}/invitations",
+            "/api/v1/entries/{entry_id}/invitations",
             get(invitations::list).post(invitations::invite),
         )
         .route(
-            "/api/entries/{entry_id}/invitations/{grant_id}",
+            "/api/v1/entries/{entry_id}/invitations/{grant_id}",
             delete(invitations::revoke).patch(invitations::change),
         )
         .route(
-            "/api/entries/{entry_id}/link-access",
+            "/api/v1/entries/{entry_id}/link-access",
             get(sharing::link_access).put(sharing::set_link_access),
         )
-        .route("/api/entries/{entry_id}/logs", get(sharing::logs))
+        .route("/api/v1/entries/{entry_id}/logs", get(sharing::logs))
         .route(
-            "/api/public/{owner}/{*path}",
+            "/api/v1/public/{owner}/{*path}",
             // What anyone with the link may read, no account's credentials ever change, so any
             // page may read it; the sibling apps' pages (one site) may show it in place too.
             get(locations::public).layer((
@@ -372,8 +372,8 @@ fn sharing_routes() -> Router<AppState> {
 /// addresses from before personal drives.
 fn location_routes() -> Router<AppState> {
     Router::new()
-        .route("/api/paths/{owner}", get(locations::resolve_root))
-        .route("/api/paths/{owner}/{*path}", get(locations::resolve))
+        .route("/api/v1/paths/{owner}", get(locations::resolve_root))
+        .route("/api/v1/paths/{owner}/{*path}", get(locations::resolve))
         .route("/org/{org_id}/{*path}", get(locations::resolve_legacy))
 }
 
@@ -381,54 +381,54 @@ fn location_routes() -> Router<AppState> {
 /// with a Silicon.
 fn drive_routes() -> Router<AppState> {
     Router::new()
-        .route("/api/recipients", get(handlers::people::recipients))
-        .route("/api/recipients/resolve", get(handlers::people::resolve))
+        .route("/api/v1/recipients", get(handlers::people::recipients))
+        .route("/api/v1/recipients/resolve", get(handlers::people::resolve))
         .route(
-            "/api/contacts",
+            "/api/v1/contacts",
             get(handlers::people::list_contacts).post(handlers::people::save_contact),
         )
         .route(
-            "/api/contacts/connection",
+            "/api/v1/contacts/connection",
             put(handlers::people::connection),
         )
-        .route("/api/contacts/photos/{id}", get(handlers::people::photo))
-        .route("/api/drives", get(drive_handlers::list))
+        .route("/api/v1/contacts/photos/{id}", get(handlers::people::photo))
+        .route("/api/v1/drives", get(drive_handlers::list))
         .route(
-            "/api/accounts/{account}/incoming-shares",
+            "/api/v1/accounts/{account}/incoming-shares",
             get(drive_handlers::incoming_shares).put(drive_handlers::set_incoming_shares),
         )
         .route(
-            "/api/accounts/{account}/share-review",
+            "/api/v1/accounts/{account}/share-review",
             get(handlers::share_review::list),
         )
         .route(
-            "/api/accounts/{account}/share-review/{id}",
+            "/api/v1/accounts/{account}/share-review/{id}",
             post(handlers::share_review::decide),
         )
         .route(
-            "/api/accounts/{account}/share-review/senders/{sender}",
+            "/api/v1/accounts/{account}/share-review/senders/{sender}",
             put(handlers::share_review::add_sender).delete(handlers::share_review::remove_sender),
         )
-        .route("/api/shared", get(drive_handlers::shared))
+        .route("/api/v1/shared", get(drive_handlers::shared))
         .route(
-            "/api/silicons/{silicon}/allowed-accounts",
+            "/api/v1/silicons/{silicon}/allowed-accounts",
             get(drive_handlers::allowances),
         )
         .route(
-            "/api/silicons/{silicon}/allowed-accounts/{account}",
+            "/api/v1/silicons/{silicon}/allowed-accounts/{account}",
             put(drive_handlers::allow).delete(drive_handlers::disallow),
         )
 }
 
 fn organization_routes() -> Router<AppState> {
     Router::new()
-        .route("/api/organizations", get(handlers::organizations::list))
+        .route("/api/v1/organizations", get(handlers::organizations::list))
         .route(
-            "/api/organizations/{org}",
+            "/api/v1/organizations/{org}",
             get(handlers::organizations::show),
         )
         .route(
-            "/api/organizations/{org}/actions",
+            "/api/v1/organizations/{org}/actions",
             post(handlers::organizations::action),
         )
 }
@@ -465,65 +465,65 @@ fn ordinary_routes() -> Router<AppState> {
         .route("/healthz", get(system::health))
         .route("/readyz", get(system::ready))
         .route("/api/version", get(system::version))
-        .route("/api/accounts", get(accounts::discovery))
-        .route("/api/me", get(accounts::me))
+        .route("/api/v1/accounts", get(accounts::discovery))
+        .route("/api/v1/me", get(accounts::me))
         .merge(organization_routes())
         .route(
-            "/api/entries",
+            "/api/v1/entries",
             get(entries::list_entries).post(entries::create_folder),
         )
         .route(
-            "/api/entries/{entry_id}",
+            "/api/v1/entries/{entry_id}",
             get(entries::get_entry)
                 .patch(entries::update_entry)
                 .delete(entries::delete_entry),
         )
         .route(
-            "/api/entries/{entry_id}/permissions",
+            "/api/v1/entries/{entry_id}/permissions",
             get(permissions::list_permissions).post(permissions::grant_permission),
         )
         .route(
-            "/api/entries/{entry_id}/permissions/{grant_id}",
+            "/api/v1/entries/{entry_id}/permissions/{grant_id}",
             delete(permissions::revoke_permission),
         )
         .route(
-            "/api/permissions/effective",
+            "/api/v1/permissions/effective",
             post(permissions::inspect_permissions),
         )
-        .route("/api/search", get(entries::search))
-        .route("/api/entries/{entry_id}/preview", get(entries::preview))
-        .route("/api/reports", post(reports::submit))
-        .route("/api/telemetry", post(system::telemetry_removed))
-        .route("/api/notifications", get(notifications::list_notifications))
+        .route("/api/v1/search", get(entries::search))
+        .route("/api/v1/entries/{entry_id}/preview", get(entries::preview))
+        .route("/api/v1/reports", post(reports::submit))
+        .route("/api/v1/telemetry", post(system::telemetry_removed))
+        .route("/api/v1/notifications", get(notifications::list_notifications))
         .route(
-            "/api/notifications/read",
+            "/api/v1/notifications/read",
             post(notifications::read_notifications),
         )
         .route(
-            "/api/entries/{entry_id}/content",
+            "/api/v1/entries/{entry_id}/content",
             get(content::read_content),
         )
         .route(
-            "/api/entries/{entry_id}/download",
+            "/api/v1/entries/{entry_id}/download",
             get(content::download_content),
         )
         .route(
-            "/api/entries/{entry_id}/activity",
+            "/api/v1/entries/{entry_id}/activity",
             get(entries::entry_activity),
         )
         .route(
-            "/api/entries/{entry_id}/versions",
+            "/api/v1/entries/{entry_id}/versions",
             get(content::list_versions),
         )
         .route(
-            "/api/entries/{entry_id}/self-destruct",
+            "/api/v1/entries/{entry_id}/self-destruct",
             delete(entries::make_permanent),
         )
-        .route("/api/usage", get(usage::organization_usage))
-        .route("/api/usage/storage", get(usage::storage_usage))
-        .route("/api/bin", get(entries::list_bin))
+        .route("/api/v1/usage", get(usage::organization_usage))
+        .route("/api/v1/usage/storage", get(usage::storage_usage))
+        .route("/api/v1/bin", get(entries::list_bin))
         .route(
-            "/api/bin/{entry_id}/restore",
+            "/api/v1/bin/{entry_id}/restore",
             post(entries::restore_bin_entry),
         )
 }
@@ -531,11 +531,11 @@ fn ordinary_routes() -> Router<AppState> {
 fn upload_control_routes() -> Router<AppState> {
     Router::new()
         .route(
-            "/api/storage/configuration",
+            "/api/v1/storage/configuration",
             put(content::configure_storage),
         )
-        .route("/api/uploads/direct", post(content::direct_upload))
-        .route("/api/uploads/tickets", post(content::upload_ticket))
+        .route("/api/v1/uploads/direct", post(content::direct_upload))
+        .route("/api/v1/uploads/tickets", post(content::upload_ticket))
         .merge(
             Router::new()
                 .route(delegated_upload::PARTS_PATH, post(delegated_upload::parts))

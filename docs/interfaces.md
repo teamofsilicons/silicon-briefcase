@@ -10,7 +10,7 @@ belong to the next version.
 
 | Resource | Address |
 | --- | --- |
-| API base | `https://backend.briefcase.teamofsilicons.com/api` |
+| API base | `https://backend.briefcase.teamofsilicons.com/api/v1` |
 | Contract and operation revisions | `GET https://backend.briefcase.teamofsilicons.com/api/version` |
 | Machine-readable API | [OpenAPI](../openapi.yaml) |
 | All supported operations | [Operation inventory](api/operations.md) and [reference](api/reference.md) |
@@ -27,7 +27,7 @@ Use the **access token issued for the `briefcase` app** by Silicon Accounts,
 including when Accounts issues it through an Interface or Cell:
 
 ```http
-GET /api/me HTTP/1.1
+GET /api/v1/me HTTP/1.1
 Host: backend.briefcase.teamofsilicons.com
 Authorization: Bearer <briefcase-access-token>
 Briefcase-Supported-API-Versions: v1
@@ -146,7 +146,7 @@ Create a folder using a fresh `Idempotency-Key` of 8–255 printable ASCII
 characters (UUIDs are convenient):
 
 ```http
-POST /api/entries
+POST /api/v1/entries
 Authorization: Bearer <briefcase-access-token>
 Content-Type: application/json
 Idempotency-Key: 00000000-0000-4000-8000-000000000010
@@ -166,7 +166,7 @@ From your backend, a multipart upload can be sent with standard fetch:
 const body = new FormData();
 body.set("parent_id", folder.id);
 body.set("file", new Blob(["Project roadmap\n"], { type: "text/plain" }), "roadmap.txt");
-const response = await fetch("https://backend.briefcase.teamofsilicons.com/api/uploads", {
+const response = await fetch("https://backend.briefcase.teamofsilicons.com/api/v1/uploads", {
   method: "POST",
   headers: {
     Authorization: `Bearer ${accessToken}`,
@@ -232,7 +232,7 @@ and send its `type` and `id`. The team ID contains the organization handle and
 immutable team UUID, separated by `/`. Never substitute the display name.
 
 ```http
-POST /api/entries/FOLDER_UUID/invitations
+POST /api/v1/entries/FOLDER_UUID/invitations
 Authorization: Bearer <briefcase-access-token>
 Content-Type: application/json
 Idempotency-Key: 00000000-0000-4000-8000-000000000011

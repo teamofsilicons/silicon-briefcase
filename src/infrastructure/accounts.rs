@@ -452,7 +452,7 @@ fn token_error(error: ClientError) -> AccountsError {
             token.message()
         ),
         TokenError::NotYetValid => "The access token is not valid yet (its nbf is in the future). Check the clock of the machine that obtained it, or retry in a few seconds.".to_owned(),
-        TokenError::WrongAudience { .. } => "The access token was issued to another app. Briefcase accepts only access tokens issued to briefcase; an app acting for an account sends a User verification proof to the /api/obo/ routes instead.".to_owned(),
+        TokenError::WrongAudience { .. } => "The access token was issued to another app. Briefcase accepts only access tokens issued to briefcase; an app acting for an account sends a User verification proof to the /api/v1/obo/ routes instead.".to_owned(),
         TokenError::WrongIssuer { expected } => format!(
             "The access token was not issued by the Silicon Accounts Briefcase trusts ({expected}). Sign in at that Silicon Accounts."
         ),
@@ -544,7 +544,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "issuer": "https://accounts.example",
                 "authorization_endpoint": "https://accounts.example/authorize",
-                "token_endpoint": format!("{backend}/oauth/token"),
+                "token_endpoint": format!("{backend}/v1/oauth/token"),
                 "jwks_uri": format!("{backend}/.well-known/jwks.json"),
             })))
             .expect(1)
@@ -676,7 +676,7 @@ mod tests {
         ] {
             server.reset().await;
             Mock::given(method("POST"))
-                .and(path("/oauth/introspect"))
+                .and(path("/v1/oauth/introspect"))
                 .and(header_exists("authorization"))
                 .and(body_string_contains("token=same-token"))
                 .respond_with(ResponseTemplate::new(200).set_body_json(answer.clone()))
@@ -699,7 +699,7 @@ mod tests {
         }
         server.reset().await;
         Mock::given(method("POST"))
-            .and(path("/oauth/introspect"))
+            .and(path("/v1/oauth/introspect"))
             .respond_with(ResponseTemplate::new(503))
             .mount(&server)
             .await;
@@ -714,7 +714,7 @@ mod tests {
     async fn proofs_lookups_and_app_credentials_map_to_precise_outcomes() -> anyhow::Result<()> {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/proofs/verify"))
+            .and(path("/v1/proofs/verify"))
             .and(body_string_contains("sap_valid"))
             .respond_with(ResponseTemplate::new(200).set_body_json(
                 super::test_support::valid_proof(
@@ -727,7 +727,7 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("POST"))
-            .and(path("/proofs/verify"))
+            .and(path("/v1/proofs/verify"))
             .and(body_string_contains("sap_gone"))
             .respond_with(
                 ResponseTemplate::new(200)
@@ -736,14 +736,14 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/accounts/by-id/c:nobody"))
+            .and(path("/v1/accounts/by-id/c:nobody"))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "error": {"code": "account_not_found", "message": "No account has the id c:nobody."}
             })))
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/accounts/zQo"))
+            .and(path("/v1/accounts/zQo"))
             .respond_with(ResponseTemplate::new(401).set_body_json(json!({
                 "error": {"code": "invalid_app_credentials", "message": "The app secret is wrong."}
             })))

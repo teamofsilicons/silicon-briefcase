@@ -15,7 +15,7 @@ export function usePerson(person: ChipAccount, resolve = false): ChipAccount {
   const people = usePeople();
   const session = useSessionView();
   const known = people.data?.items.find(p => p.uuid === person.uuid);
-  const profile = useQuery({ queryKey: ["recipient", session.account?.uuid, person.uuid], queryFn: ({ signal }) => api.get<Person>("/recipients/resolve", { query: { id: person.uuid }, signal }), enabled: resolve && !!person.uuid && !known, retry: false, staleTime: 30_000 });
+  const profile = useQuery({ queryKey: ["recipient", session.account?.uuid, person.uuid], queryFn: ({ signal }) => api.get<Person>("/v1/recipients/resolve", { query: { id: person.uuid }, signal }), enabled: resolve && !!person.uuid && !known, retry: false, staleTime: 30_000 });
   return known ?? profile.data ?? person;
 }
 

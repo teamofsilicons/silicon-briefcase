@@ -75,7 +75,7 @@ Carbon/Silicon public ID**, such as `c:alice` or `si:worker`. Select the paired
 environment with its app secret and send either value in the existing `slt` field:
 
 ```http
-POST /api/auth/slt
+POST /api/v1/auth/slt
 X-Briefcase-App-Secret: ask_<43 base64url characters>
 Idempotency-Key: test-login-operation-0001
 Content-Type: application/json
@@ -116,7 +116,7 @@ unset BRIEFCASE_APP_SECRET
 ```rust,no_run
 use briefcase_client::{Client, Config, EnvironmentKey, IdempotencyKey, ListEntries};
 # async fn example() -> briefcase_client::Result<()> {
-let config = Config::new("https://backend.briefcase.teamofsilicons.com/api/", "tos")?
+let config = Config::new("https://backend.briefcase.teamofsilicons.com/api/v1/", "tos")?
     .with_environment(EnvironmentKey::new(std::env::var("BRIEFCASE_APP_SECRET").unwrap())?);
 let client = Client::connect(config.clone()).await?;
 // Persist this key before exchange and reuse it after an uncertain result.

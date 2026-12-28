@@ -1,7 +1,7 @@
 //! Credential parsing for HTTP handlers.
 //!
 //! Every API route takes a Silicon Accounts access token issued to Briefcase:
-//! `Authorization: Bearer <JWT>`. The delegated `/api/obo/*` routes take a
+//! `Authorization: Bearer <JWT>`. The delegated `/api/v1/obo/*` routes take a
 //! User verification proof another app obtained instead:
 //! `Authorization: Proof sap_…`. Each route accepts exactly one of the two.
 
@@ -128,7 +128,7 @@ pub(crate) fn bearer_token(headers: &HeaderMap) -> Result<SecretString, AppError
     if scheme.eq_ignore_ascii_case("proof") {
         return Err(AppError::unauthorized(
             "proof_not_accepted_here",
-            "This route takes the caller's own Silicon Accounts access token (Authorization: Bearer). Apps acting for an account use the /api/obo/ routes with Authorization: Proof.",
+            "This route takes the caller's own Silicon Accounts access token (Authorization: Bearer). Apps acting for an account use the /api/v1/obo/ routes with Authorization: Proof.",
         ));
     }
     if !scheme.eq_ignore_ascii_case("bearer") {

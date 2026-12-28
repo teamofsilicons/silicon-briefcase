@@ -183,7 +183,7 @@ impl SignIn {
         &self.app_id
     }
 
-    /// Starts a Carbon's device sign-in (`POST /device/authorize` with the
+    /// Starts a Carbon's device sign-in (`POST /v1/device/authorize` with the
     /// app's `client_id`). Show [`DeviceSignIn::user_code`] and
     /// [`DeviceSignIn::verification_uri`], then call
     /// [`SignIn::finish_device_sign_in`].
@@ -377,7 +377,7 @@ impl SignIn {
         SignedIn::from_response(&tokens)
     }
 
-    /// Ends the sign-in behind a refresh token (`POST /oauth/revoke`,
+    /// Ends the sign-in behind a refresh token (`POST /v1/oauth/revoke`,
     /// `client_id` alone). Silicon Accounts answers 200 for unknown or already
     /// revoked tokens too; [`Revocation::revoked`] says whether this call ended
     /// a live sign-in. Only this sign-in ends: the account's other sign-ins to

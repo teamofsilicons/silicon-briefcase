@@ -31,7 +31,7 @@ pub enum Credential {
     Bearer(SecretString),
     /// No credential.
     ///
-    /// Enough for `GET /api/version`, `GET /api/accounts`, anyone-with-the-link
+    /// Enough for `GET /api/version`, `GET /api/v1/accounts`, anyone-with-the-link
     /// reads, and an app that only calls the delegated operations, each of
     /// which carries its own proof.
     None,
@@ -236,10 +236,10 @@ mod tests {
 
     #[test]
     fn a_base_url_without_a_trailing_slash_keeps_its_last_segment() {
-        let config = Config::new("https://briefcase.example/api").unwrap();
+        let config = Config::new("https://briefcase.example/api/v1").unwrap();
         assert_eq!(
             config.api_base.as_str(),
-            "https://briefcase.example/api/"
+            "https://briefcase.example/api/v1/"
         );
         assert_eq!(config.origin.as_str(), "https://briefcase.example/");
         assert!(Config::new(DEFAULT_API_URL).is_ok());
@@ -249,21 +249,21 @@ mod tests {
     fn only_exact_secure_api_bases_are_accepted() {
         assert!(Config::new("ftp://briefcase.example/api/").is_err());
         assert!(Config::new("not a url").is_err());
-        assert!(Config::new("http://briefcase.example/api/").is_err());
+        assert!(Config::new("http://briefcase.example/api/v1/").is_err());
         assert!(Config::new("https://briefcase.example/api/extra/").is_err());
         assert!(Config::new("https://briefcase.example/proxy/api/").is_err());
-        assert!(Config::new("https://briefcase.example/api/?drive=x").is_err());
-        assert!(Config::new("https://briefcase.example/api/#fragment").is_err());
-        assert!(Config::new("https://user@briefcase.example/api/").is_err());
+        assert!(Config::new("https://briefcase.example/api/v1/?drive=x").is_err());
+        assert!(Config::new("https://briefcase.example/api/v1/#fragment").is_err());
+        assert!(Config::new("https://user@briefcase.example/api/v1/").is_err());
 
-        assert!(Config::new("http://localhost:4101/api/").is_ok());
-        assert!(Config::new("http://127.0.0.1:4101/api/").is_ok());
-        assert!(Config::new("http://[::1]:4101/api/").is_ok());
+        assert!(Config::new("http://localhost:4101/api/v1/").is_ok());
+        assert!(Config::new("http://127.0.0.1:4101/api/v1/").is_ok());
+        assert!(Config::new("http://[::1]:4101/api/v1/").is_ok());
     }
 
     #[test]
     fn a_token_never_appears_in_debug_output() {
-        let config = Config::new("https://briefcase.example/api/")
+        let config = Config::new("https://briefcase.example/api/v1/")
             .unwrap()
             .with_token("secret-token-value");
         let rendered = format!("{config:?}");
