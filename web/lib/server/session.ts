@@ -9,6 +9,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
+import { ACCOUNTS_BACKEND_URL } from "../endpoints";
 import { allowedOrigins, secureCookies, serverEnv } from "./env";
 import type { SessionAccount } from "../account";
 import { seal, unseal } from "./seal";
@@ -24,6 +25,8 @@ export interface StoredSession {
   v: 1;
   /** Durable server session identity; absent on cookies issued before recovery support. */
   sid?: string;
+  /** The Silicon Accounts service that issued the tokens; absent on sign-ins from before it was kept: ACCOUNTS_BACKEND_URL. */
+  accounts?: string;
   /** Access token (an EdDSA JWT, aud = this app, 30 minutes). */
   at: string;
   /** Refresh token (sar_…, rotates on every use). */
@@ -38,6 +41,12 @@ export interface StoredSession {
 
 /** Refresh ahead of expiry: page loads (proxy.ts) at 2 minutes, the browser's session keeper at 5, /api/* only at 30 s. */
 export const REFRESH_AHEAD = { page: 2 * 60_000, keeper: 5 * 60_000, api: 30_000 } as const;
+
+/**
+ * Whether the Silicon Accounts this site uses now issued a sign-in. Tokens never go to another one, so a sign-in from
+ * before the address changed is over and the account signs in again.
+ */
+export const issuedHere = (session: Pick<StoredSession, "accounts">) => (session.accounts ?? ACCOUNTS_BACKEND_URL) === serverEnv().accountsBackendUrl;
 
 /** Reads an `account` object from a token response into what the session keeps; null when it is not one. */
 export function accountFrom(value: unknown): SessionAccount | null {
@@ -83,7 +92,7 @@ export function sessionFromCookie(cookie: string | undefined | null, now = Date.
   const value = unseal<StoredSession>(cookie, SESSION_PURPOSE);
   if (!value || value.v !== 1 || typeof value.at !== "string" || typeof value.rt !== "string" || typeof value.ae !== "number") return null;
   if (typeof value.re !== "number" || value.re <= now) return null;
-  if (!value.acct || typeof value.acct.uuid !== "string") return null;
+  if (!value.acct || typeof value.acct.uuid !== "string" || !issuedHere(value)) return null;
   return value;
 }
 
@@ -92,7 +101,7 @@ export function readSession(request: NextRequest): StoredSession | null {
 }
 
 /** The sealed cookie value for a session (proxy.ts also hands it to the page render as a request cookie). */
-export const sealSession = (session: StoredSession) => seal(session, SESSION_PURPOSE);
+export const sealSession = (session: StoredSession) => seal({ ...session, accounts: serverEnv().accountsBackendUrl }, SESSION_PURPOSE);
 
 export function writeSession(response: NextResponse, session: StoredSession, sealed: string = sealSession(session)): void {
   const seconds = Math.max(60, Math.min(MAX_COOKIE_SECONDS, Math.floor((session.re - Date.now()) / 1000)));

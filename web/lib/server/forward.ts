@@ -16,13 +16,17 @@ export const FORWARD_REQUEST_HEADERS = [
   "if-modified-since",
   "if-unmodified-since",
   "range",
+  "if-range",
   "idempotency-key",
   "x-request-id",
+  // Set by CloudFront: the service picks the upload route from it (Vercel's own: forwardRequestHeaders).
+  "cloudfront-viewer-country",
 ] as const;
 
 /**
- * Response headers passed back to the browser (plus appConfig.api.exposeHeaders). Content-Length and Content-Encoding
- * are not: the body is streamed through after fetch has decoded it, so Next frames it again.
+ * Response headers passed back to the browser (plus appConfig.api.exposeHeaders). Content-Encoding is not: fetch has
+ * already decoded the body. Content-Length is, when the body was not encoded (relayResponseHeaders): downloads show
+ * their progress, a cut-off one is noticed, and a CDN answers byte ranges only when it knows the length.
  */
 export const RELAY_RESPONSE_HEADERS = [
   "content-type",
@@ -49,6 +53,8 @@ export function forwardRequestHeaders(incoming: Headers, token: string, client: 
     const value = incoming.get(name);
     if (value !== null) out.set(name, value);
   }
+  const country = incoming.get("x-vercel-ip-country");
+  if (country) out.set("cloudfront-viewer-country", country);
   for (const [name, value] of Object.entries(client)) out.set(name, value);
   const optOut = appConfig.api?.telemetryOptOut;
   if (optOut) out.set(optOut.toLowerCase(), "off");
@@ -64,8 +70,14 @@ export function relayResponseHeaders(upstream: Headers, extra: readonly string[]
     const value = upstream.get(name);
     if (value !== null) out.set(name, value);
   }
-  // Answers carry one account's data: no shared cache (a CDN in front of this site) may keep them.
-  out.set("cache-control", "private, no-store");
+  const length = upstream.get("content-length");
+  if (length !== null && !upstream.has("content-encoding")) out.set("content-length", length);
+  // Answers carry one account's data: no shared cache (a CDN in front of this site) may keep them. The service says
+  // itself what the browser may keep (files, previews and links to storage).
+  const own = upstream.get("cache-control");
+  const cache = own?.startsWith("private") ? own : "private, no-store";
+  // Part of a file is never compressed on the way out: its byte positions would no longer match Content-Range.
+  out.set("cache-control", upstream.has("content-range") ? `${cache}, no-transform` : cache);
   out.set("x-content-type-options", "nosniff");
   return out;
 }

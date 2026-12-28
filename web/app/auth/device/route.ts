@@ -23,7 +23,7 @@ const expired = () => json(410, { error: "expired_token" });
 
 async function start(request: NextRequest, store: RefreshStore) {
   const env = serverEnv();
-  const reply = await fetch(`${env.accountsApiUrl}/v1/device/authorize`, {
+  const reply = await fetch(`${env.accountsBackendUrl}/v1/device/authorize`, {
     method: "POST",
     headers: { ...clientHeaders(request), "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ client_id: env.appId, client_label: "Briefcase on localhost", scope: appConfig.signIn.scopes.join(" ") }),

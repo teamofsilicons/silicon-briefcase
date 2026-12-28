@@ -7,11 +7,11 @@ import { afterEach, beforeEach, test } from "node:test";
 import { freshSession } from "../lib/server/fresh";
 import type { StoredSession } from "../lib/server/session";
 import { exchangeCode, forgetRefreshes, refreshSession, revokeSession } from "../lib/server/tokens";
-import { json, mockFetch, tokenBody, applyTestEnv } from "./env";
+import { json, mockFetch, tokenBody, applyTestEnv, TEST_ENV } from "./env";
 
 const BASIC = `Basic ${Buffer.from("briefcase:sa_app_briefcase_testtesttesttesttesttest").toString("base64")}`;
 const ACCOUNT = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
-const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, at: "eyJ.old.sig", rt: "sar_old", ae: Date.now() + 10_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
+const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, accounts: TEST_ENV.SILICON_ACCOUNTS_BACKEND_URL, at: "eyJ.old.sig", rt: "sar_old", ae: Date.now() + 10_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const form = (init: RequestInit) => Object.fromEntries(new URLSearchParams(String(init.body)));
 
@@ -139,12 +139,22 @@ test("freshSession refreshes only inside the lead time, and tells an ended sign-
 test("revoking sends the refresh token with the app's credentials and never throws", async () => {
   let mock = mockFetch(() => json(200, { revoked: true }));
   restore = mock.restore;
-  assert.equal(await revokeSession({ rt: "sar_end" }, {}), true);
+  assert.equal(await revokeSession({ rt: "sar_end", accounts: TEST_ENV.SILICON_ACCOUNTS_BACKEND_URL }, {}), true);
   assert.equal(mock.calls[0]!.url, "http://127.0.0.1:9589/v1/oauth/revoke");
   assert.deepEqual(form(mock.calls[0]!.init), { token: "sar_end" });
   assert.equal((mock.calls[0]!.init.headers as Record<string, string>).Authorization, BASIC);
   restore();
   mock = mockFetch(() => Promise.reject(new Error("down")));
   restore = mock.restore;
-  assert.equal(await revokeSession({ rt: "sar_end" }, {}), false);
+  assert.equal(await revokeSession({ rt: "sar_end", accounts: TEST_ENV.SILICON_ACCOUNTS_BACKEND_URL }, {}), false);
+});
+
+test("a sign-in from another Silicon Accounts is over, and its tokens are sent nowhere", async () => {
+  const mock = mockFetch(() => json(200, tokenBody(7)));
+  restore = mock.restore;
+  const elsewhere = session({ accounts: "https://backend.accounts.example", rt: "sar_elsewhere", ae: Date.now() - 1 });
+  const refreshed = await refreshSession(elsewhere, {});
+  assert.equal(refreshed.ok ? "" : refreshed.error, "invalid_grant");
+  assert.equal(await revokeSession(elsewhere, {}), false);
+  assert.equal(mock.calls.length, 0);
 });

@@ -54,6 +54,9 @@ SELECT jsonb_build_object(
                                            storage_limit_bytes)
                ORDER BY org_id)
           FROM briefcase.organization_usage),
+    'actor_usage', (
+        SELECT jsonb_agg(jsonb_build_array(org_id, actor_id, stored_bytes) ORDER BY org_id, actor_id COLLATE "C")
+          FROM briefcase.actor_storage_usage),
     'configs', (
         SELECT jsonb_agg(jsonb_build_array(org_id, storage_config_id, status, external_id,
                                            created_by_id)

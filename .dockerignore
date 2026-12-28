@@ -4,11 +4,13 @@
 .env.*
 deploy/aws/production.env
 **/secrets
+deploy/pods
+deploy/pod.yaml
+tests
 target
 **/target
-web/node_modules
 web/.dev
-docs-site/node_modules
+**/node_modules
 docs-site/dist
 dist
 web/dist/*

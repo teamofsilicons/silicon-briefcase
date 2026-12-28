@@ -138,6 +138,8 @@ pub struct EntryDto {
     pub content_url: Option<Url>,
     /// Authenticated attachment URL for a file.
     pub download_url: Option<Url>,
+    /// Authenticated generated preview-image URL for a file.
+    pub preview_url: Option<Url>,
     /// Represented actor who owns the entry; absent for a traversal folder.
     pub owner: Option<ActorRefDto>,
     /// Verified application that originated the entry.
@@ -268,6 +270,45 @@ pub enum DispositionDto {
 pub struct PathContentQuery {
     /// Omission returns entry metadata instead of content.
     pub disposition: Option<DispositionDto>,
+    /// Follow a redirect to storage for files of 1 MiB and more.
+    #[serde(default)]
+    pub direct: bool,
+}
+
+/// Lets a page of Briefcase's website send one file straight to this service.
+#[derive(Debug, Serialize)]
+pub struct UploadTicketDto {
+    /// Goes in `X-Briefcase-Upload-Ticket`, instead of a credential.
+    pub ticket: String,
+    /// Where the file goes (`POST`).
+    pub url: Url,
+    /// When the ticket stops starting uploads.
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+}
+
+/// A file its sender stores straight in Briefcase's bucket.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectUploadDto {
+    /// Destination folder identifier.
+    pub parent_id: Option<Uuid>,
+    /// Destination folder path, instead of `parent_id`.
+    pub path: Option<String>,
+    /// Owner of the drive `path` is in; the caller's own without it.
+    pub drive: Option<String>,
+    /// File name.
+    pub name: String,
+    /// Media type.
+    pub content_type: Option<String>,
+    /// Exact bytes in the file.
+    pub size: u64,
+    /// SHA-256 of the whole file, in lowercase hexadecimal.
+    pub sha256: String,
+    /// SHA-256 of every part, in order.
+    pub part_sha256: Vec<String>,
+    /// Makes a new file self-destruct this long after the upload finishes.
+    pub self_destruct_minutes: Option<u32>,
 }
 
 /// One right conveyed by an invitation or requested through the workflow.
@@ -461,6 +502,26 @@ pub struct OrganizationUsageDto {
     pub storage: UsageMeasureDto,
     /// Upload volume within the current UTC day.
     pub daily_uploads: DailyUsageMeasureDto,
+}
+
+/// Storage usage grouped by the Carbon and the Silicons it looks after.
+#[derive(Clone, Debug, Serialize)]
+pub struct StorageUsageDto {
+    /// Total retained bytes across the visible drives.
+    pub used_bytes: u64,
+    /// Bytes retained in Carbon-owned drives.
+    pub carbon_used_bytes: u64,
+    /// One tally for each visible Silicon-owned drive.
+    pub silicons: Vec<ActorStorageUsageDto>,
+}
+
+/// One Silicon's retained storage tally.
+#[derive(Clone, Debug, Serialize)]
+pub struct ActorStorageUsageDto {
+    /// Silicon account reference.
+    pub actor: ActorRefDto,
+    /// Bytes retained across all versions.
+    pub used_bytes: u64,
 }
 
 /// One consumption figure against its limit.

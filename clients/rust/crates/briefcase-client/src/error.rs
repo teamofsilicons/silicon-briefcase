@@ -229,7 +229,8 @@ pub(crate) fn transport(source: reqwest::Error) -> Error {
     };
     Error::Transport {
         reason: reason.to_owned(),
-        source,
+        // The address may be a signed link to a file.
+        source: source.without_url(),
     }
 }
 

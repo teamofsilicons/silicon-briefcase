@@ -8,6 +8,10 @@ if [[ ! "$image" =~ ^234951665042\.dkr\.ecr\.us-east-1\.amazonaws\.com/silicon-b
   echo 'Expected a digest-pinned Briefcase ECR image' >&2
   exit 2
 fi
+if [ -e /opt/silicon-briefcase/current-web ]; then
+  echo 'This host runs without containers. Release with install-native.sh, or go back first: install-native.sh rollback web' >&2
+  exit 2
+fi
 aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 234951665042.dkr.ecr.us-east-1.amazonaws.com >/dev/null
 docker pull "$image"
 # Persist encrypted refresh operations across container replacements.
@@ -34,15 +38,16 @@ old = dict(line.split('=', 1) for line in path.read_text().splitlines() if '=' i
 values = {
     'APP_ID': 'briefcase',
     'APP_SECRET': secret,
-    'ACCOUNTS_URL': source.get('ACCOUNTS_URL') or 'https://accounts.teamofsilicons.com',
-    'APP_API_URL': 'http://127.0.0.1:8180/api',
-    'PUBLIC_URL': 'https://briefcase.teamofsilicons.com',
     'SESSION_SECRET': old.get('SESSION_SECRET') or secrets.token_urlsafe(48),
     'PORT': '4319',
     'HOSTNAME': '127.0.0.1',
     'NODE_ENV': 'production',
 }
-for key in ['EXTRA_IMG_ORIGINS', 'EXTRA_ORIGINS']:
+# Unset, the website uses its own defaults (web/lib/endpoints.ts).
+for key in ['SILICON_ACCOUNTS_BACKEND_URL', 'SILICON_BRIEFCASE_BACKEND_URL', 'SILICON_BRIEFCASE_URL']:
+    if source.get(key):
+        values[key] = source[key]
+for key in ['EXTRA_IMG_ORIGINS', 'EXTRA_ORIGINS', 'TRANSFER_ORIGINS']:
     if old.get(key):
         values[key] = old[key]
 if any(any(c in str(value) for c in '\r\n\0') for value in values.values()):

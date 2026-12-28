@@ -272,6 +272,25 @@ impl AccountStore {
         .transpose()
     }
 
+    /// Loads the cached records of these accounts.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub async fn find_all(&self, uuids: &[String]) -> Result<Vec<AccountRecord>, sqlx::Error> {
+        sqlx::query_as::<_, AccountRow>(concat!(
+            "SELECT ",
+            account_columns!(),
+            " FROM briefcase.accounts WHERE account_uuid = ANY($1)"
+        ))
+        .bind(uuids)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(AccountRecord::try_from)
+        .collect()
+    }
+
     /// Loads the live accounts currently holding a public id (normally one).
     ///
     /// # Errors

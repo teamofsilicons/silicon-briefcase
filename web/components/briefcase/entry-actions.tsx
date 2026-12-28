@@ -17,7 +17,8 @@ import { HoldToConfirm } from "@teamofsilicons/silicon-ui/hold-to-confirm";
 import { Input } from "@teamofsilicons/silicon-ui/input";
 import { LoadNote } from "@/components/foundation/feedback/load-failed";
 import { ActionItem, Section, SectionSkeleton, Tile } from "@/components/foundation/page/rows";
-import { contentUrl, entryUrl, message, type Entry, type EntryPage } from "@/lib/briefcase/types";
+import { useDirectTransfers } from "@/lib/client/upload";
+import { contentUrl, directUrl, entryUrl, message, type Entry, type EntryPage } from "@/lib/briefcase/types";
 import { api } from "@/lib/client/api";
 import { notify } from "@/lib/notify";
 import { systemFolder } from "@/lib/briefcase/directory";
@@ -35,6 +36,7 @@ const icon = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
 /** `where` tells apart files of the same name from different people. `within` is
  *  where the menu is, when that already shows the file or its details. */
 export function EntryMenu({ entry, onAction, className, where, within }: { entry: Entry; onAction: RunAction; className?: string; where?: string; within?: "lightbox" | "details" }) {
+  const direct = useDirectTransfers();
   const own = useEntryName(entry);
   const name = entry.type === "file" ? clearName(own) : own;
   const system = systemFolder(entry);
@@ -53,7 +55,7 @@ export function EntryMenu({ entry, onAction, className, where, within }: { entry
         {within === "lightbox" ? null : row("open", folder ? <FolderOpen {...icon} /> : <Eye {...icon} />, folder ? "Open folder" : "Preview")}
         {system ? null : row("share", <UserPlus {...icon} />, "Share")}
         {row("copy", <Link2 {...icon} />, "Copy link")}
-        <AccountMenuItem icon={<Download {...icon} />} href={contentUrl(entry.id, true)}>Download</AccountMenuItem>
+        <AccountMenuItem icon={<Download {...icon} />} href={directUrl(contentUrl(entry.id, true), direct)}>Download</AccountMenuItem>
         <AccountMenuSeparator />
         {canUpdate ? row("rename", <PencilLine {...icon} />, "Rename") : null}
         {canUpdate ? row("move", <FolderInput {...icon} />, "Move to folder") : null}

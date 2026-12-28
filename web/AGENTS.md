@@ -14,5 +14,6 @@ docs in `node_modules/next/dist/docs/` before relying on memory.
   happened, why, and what to do.
 - Use Silicon UI foundation tokens and its native corner-shape styles for library controls; app-specific surfaces retain the existing squircle fallback.
 - Focus shows as fills and edges, never rings; every change respects reduced motion.
+- When you change code in a folder, update its README and its Last updated date.
 - Before finishing: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`, and `pnpm test:e2e` against the local
   Accounts stack.

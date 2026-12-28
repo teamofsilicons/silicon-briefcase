@@ -5,20 +5,23 @@
 //! by reading the bytes the version actually points at, so a search for a word
 //! inside a document finds the document rather than only its filename.
 //!
-//! Only media types that already are text are read. Everything else is
-//! recorded as `unsupported`, which is a settled answer rather than a queue
-//! that never drains: a format-specific extractor can revisit those rows when
-//! one exists. Extraction never blocks an upload and never fails one.
+//! Only media types that already are text are read. The text of PDF and Office
+//! files arrives with their preview, from the render function. Everything else
+//! is recorded as `unsupported`, which is a settled answer rather than a queue
+//! that never drains. Extraction never blocks an upload and never fails one.
 
 use futures::StreamExt as _;
-use sqlx::PgPool;
+use sqlx::{Connection as _, PgConnection, PgPool};
 use tracing::warn;
 
 use crate::{
     application::ports::{
         ObjectKey, ObjectStore, ObjectStoreError, OpenObjectRequest, StorageTarget,
     },
-    domain::{media::is_extractable_text, storage::EncryptionMode},
+    domain::{
+        media::{RENDERED_TEXT_TYPES, is_extractable_text},
+        storage::EncryptionMode,
+    },
 };
 
 /// Most text kept for one document.
@@ -36,10 +39,10 @@ pub(super) struct ExtractionStats {
 }
 
 #[derive(Debug, sqlx::FromRow)]
-struct PendingDocument {
-    org_id: String,
-    entry_id: uuid::Uuid,
-    content_type: Option<String>,
+pub(super) struct PendingDocument {
+    pub(super) org_id: String,
+    pub(super) entry_id: uuid::Uuid,
+    pub(super) content_type: Option<String>,
     storage_backend: String,
     storage_config_id: Option<uuid::Uuid>,
     bucket_name: String,
@@ -53,13 +56,21 @@ struct PendingDocument {
     object_version_id: Option<String>,
 }
 
+impl PendingDocument {
+    /// Whether Briefcase itself holds the file, not a bucket that an account brought.
+    pub(super) const fn is_in_our_bucket(&self) -> bool {
+        self.storage_role_arn.is_none()
+    }
+}
+
 /// Extracts text for one bounded batch of pending documents.
 ///
 /// # Errors
 ///
 /// Returns the database error when the batch cannot be read or recorded. A
 /// single document that cannot be read from storage is left pending for the
-/// next pass instead of failing the batch.
+/// next pass instead of failing the batch. PDF and Office
+/// files are left to the preview pass.
 pub(super) async fn run<O>(
     pool: &PgPool,
     objects: &O,
@@ -89,10 +100,12 @@ where
           WHERE document.extraction_status = 'pending' \
             AND entry.entry_type = 'file' \
             AND entry.deleted_at IS NULL \
+            AND split_part(lower(COALESCE(entry.content_type, '')), ';', 1) <> ALL ($2) \
           ORDER BY document.updated_at, document.entry_id \
           LIMIT $1",
     )
     .bind(batch_size)
+    .bind(RENDERED_TEXT_TYPES)
     .fetch_all(pool)
     .await?;
 
@@ -103,7 +116,7 @@ where
             stats.unsupported += 1;
             continue;
         }
-        let Some((target, key)) = storage_location(&document) else {
+        let Some((target, key, version)) = storage_location(objects, &document) else {
             warn!(
                 event = "extraction_descriptor_invalid",
                 error_code = "extraction_descriptor_invalid",
@@ -113,16 +126,9 @@ where
             stats.unsupported += 1;
             continue;
         };
-        match read_text(
-            objects,
-            &target,
-            &key,
-            document.object_version_id.as_deref(),
-        )
-        .await
-        {
+        match read_text(objects, &target, &key, version.as_deref()).await {
             Ok(Some(text)) => {
-                settle_indexed(pool, &document, &text).await?;
+                settle_indexed(&mut *pool.acquire().await?, &document, &text).await?;
                 stats.indexed += 1;
             }
             Ok(None) => {
@@ -218,7 +224,14 @@ const fn object_error_code(error: &ObjectStoreError) -> &'static str {
     }
 }
 
-fn storage_location(document: &PendingDocument) -> Option<(StorageTarget, ObjectKey)> {
+/// Where a document's object is now, and its version there when it is known.
+pub(super) fn storage_location<O>(
+    objects: &O,
+    document: &PendingDocument,
+) -> Option<(StorageTarget, ObjectKey, Option<String>)>
+where
+    O: ObjectStore + ?Sized,
+{
     let encryption = match document.storage_encryption_mode.as_str() {
         "sse_s3" if document.storage_kms_key_arn.is_none() => EncryptionMode::SseS3,
         "sse_kms" if document.storage_kms_key_arn.is_some() => EncryptionMode::SseKms,
@@ -235,7 +248,8 @@ fn storage_location(document: &PendingDocument) -> Option<(StorageTarget, Object
         _ => return None,
     };
     let key = ObjectKey::new(document.object_key.clone()).ok()?;
-    Some((
+    let (target, version) = objects.present_location(
+        document.storage_config_id,
         StorageTarget {
             bucket: document.bucket_name.clone(),
             region: document.storage_region.clone(),
@@ -245,27 +259,61 @@ fn storage_location(document: &PendingDocument) -> Option<(StorageTarget, Object
             encryption,
             kms_key_arn: document.storage_kms_key_arn.clone(),
         },
-        key,
-    ))
+        document.object_version_id.clone(),
+    );
+    Some((target, key, version))
+}
+
+/// Records the text the render function found in a document, or that there is none.
+pub(super) async fn settle_rendered(
+    connection: &mut PgConnection,
+    document: &PendingDocument,
+    text: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    match text {
+        Some(text) => {
+            let end = text.floor_char_boundary(MAX_EXTRACTED_BYTES);
+            // PostgreSQL text holds no NUL.
+            settle_indexed(connection, document, &text[..end].replace('\0', "")).await
+        }
+        None => settle_unsupported(connection, document).await,
+    }
 }
 
 async fn settle_indexed(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     document: &PendingDocument,
-    text: &str,
+    mut text: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE briefcase.search_documents \
-            SET extracted_content = $3, extraction_status = 'indexed', \
-                extraction_error_code = NULL, indexed_at = clock_timestamp() \
-          WHERE org_id = $1 AND entry_id = $2 AND extraction_status = 'pending'",
-    )
-    .bind(&document.org_id)
-    .bind(document.entry_id)
-    .bind(text)
-    .execute(pool)
-    .await
-    .map(drop)
+    loop {
+        // Its own transaction, or a savepoint in the caller's, which a refusal then leaves intact.
+        let mut attempt = connection.begin().await?;
+        let settled = sqlx::query(
+            "UPDATE briefcase.search_documents \
+                SET extracted_content = $3, extraction_status = 'indexed', \
+                    extraction_error_code = NULL, indexed_at = clock_timestamp() \
+              WHERE org_id = $1 AND entry_id = $2 AND extraction_status = 'pending'",
+        )
+        .bind(&document.org_id)
+        .bind(document.entry_id)
+        .bind(text)
+        .execute(&mut *attempt)
+        .await;
+        match settled {
+            // PostgreSQL's word index takes 1 MiB a file, which a long list of numbers exceeds
+            // (program_limit_exceeded). The beginning then has to do.
+            Err(sqlx::Error::Database(error))
+                if error.code().as_deref() == Some("54000") && !text.is_empty() =>
+            {
+                attempt.rollback().await?;
+                text = &text[..text.floor_char_boundary(text.len() / 2)];
+            }
+            settled => {
+                settled?;
+                return attempt.commit().await;
+            }
+        }
+    }
 }
 
 async fn settle_failed(
@@ -287,7 +335,10 @@ async fn settle_failed(
     .map(drop)
 }
 
-async fn settle_unsupported(pool: &PgPool, document: &PendingDocument) -> Result<(), sqlx::Error> {
+async fn settle_unsupported(
+    pool: impl sqlx::PgExecutor<'_>,
+    document: &PendingDocument,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE briefcase.search_documents \
             SET extracted_content = NULL, extraction_status = 'unsupported', \
@@ -304,6 +355,7 @@ async fn settle_unsupported(pool: &PgPool, document: &PendingDocument) -> Result
 #[cfg(test)]
 mod tests {
     use super::{PendingDocument, storage_location};
+    use crate::api::memory_store::MemoryStore;
 
     fn document(backend: &str, config: Option<uuid::Uuid>, role: Option<&str>) -> PendingDocument {
         PendingDocument {
@@ -326,8 +378,9 @@ mod tests {
 
     #[test]
     fn platform_storage_assumes_no_role() {
-        let (target, _) = storage_location(&document("platform", None, None))
-            .unwrap_or_else(|| panic!("platform descriptor must resolve"));
+        let (target, _, _) =
+            storage_location(&MemoryStore::default(), &document("platform", None, None))
+                .unwrap_or_else(|| panic!("platform descriptor must resolve"));
         assert!(target.role_arn.is_none());
         assert!(target.external_id.is_none());
     }
@@ -339,22 +392,32 @@ mod tests {
             Some(uuid::Uuid::now_v7()),
             Some("arn:aws:iam::1:role/briefcase"),
         );
-        let (target, _) =
-            storage_location(&source).unwrap_or_else(|| panic!("organization must resolve"));
+        let (target, _, _) = storage_location(&MemoryStore::default(), &source)
+            .unwrap_or_else(|| panic!("organization must resolve"));
         assert_eq!(
             target.role_arn.as_deref(),
             Some("arn:aws:iam::1:role/briefcase")
         );
         assert_eq!(target.external_id, Some("b".repeat(64)));
         source.storage_external_id = None;
-        assert!(storage_location(&source).is_none());
+        assert!(storage_location(&MemoryStore::default(), &source).is_none());
     }
 
     #[test]
     fn an_incoherent_descriptor_is_refused() {
-        assert!(storage_location(&document("organization", None, None)).is_none());
         assert!(
-            storage_location(&document("platform", Some(uuid::Uuid::now_v7()), None)).is_none()
+            storage_location(
+                &MemoryStore::default(),
+                &document("organization", None, None)
+            )
+            .is_none()
+        );
+        assert!(
+            storage_location(
+                &MemoryStore::default(),
+                &document("platform", Some(uuid::Uuid::now_v7()), None)
+            )
+            .is_none()
         );
     }
 }

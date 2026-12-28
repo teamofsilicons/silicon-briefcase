@@ -1,0 +1,68 @@
+{
+  "feature": "Silicon Accounts look for the Briefcase website",
+  "date": "2026-11-18",
+  "activated_at": "2026-11-17T21:31:16Z",
+  "status": "live",
+  "version": "5.1.0",
+  "scope": "web only",
+  "source": "4bf1483afff1841db5a0e74e367a0082636c5c57",
+  "branch_commit": "62b99b1e15b49cd72fc0c6ed4651ca243097be0b",
+  "pull_request": "https://github.com/teamofsilicons/silicon-briefcase/pull/48",
+  "ci": {
+    "checks": "https://github.com/teamofsilicons/silicon-briefcase/actions/runs/44160117002",
+    "checks_result": "success",
+    "service_images": "https://github.com/teamofsilicons/silicon-briefcase/actions/runs/44178185995",
+    "service_images_result": "success"
+  },
+  "candidate": {
+    "artifact": "briefcase-web-arm64-candidate",
+    "checksum_verified": true,
+    "source_revision": "4bf1483afff1841db5a0e74e367a0082636c5c57",
+    "image_id": "sha256:4d5ce3f70ea53fa4d600c3b4561e090f0b61dfb5df6122740f92a1b07b988ee7",
+    "architecture": "arm64"
+  },
+  "images": {
+    "web": {
+      "tag": "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-briefcase-production:accounts-look-5.1.0-4bf1483-web",
+      "digest": "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-briefcase-production@sha256:0c3f377472935d9c33dcb372e34b92a9285dac092676589be08bf12f40173951",
+      "previous": "234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-briefcase-production@sha256:e08b53fc551e6627791d4b0a9f4a5a1f24ff62ace59a9d57fbbf2536222ca38e"
+    }
+  },
+  "deployment": {
+    "aws_profile": "silicon-deployment",
+    "ssm_instance": "i-00c2b0c4968b57186",
+    "inspection_command": "4405ecd9-88a0-486d-994d-a8e4a336e568",
+    "activation_command": "1380bede-cb1f-4e85-95a1-fdc98be1356a",
+    "final_health_command": "8b2ad60a-9934-4554-80b1-f9bf0c57b927",
+    "release_directory": "/var/lib/silicon-briefcase/releases/accounts-look-5.1.0-4bf1483",
+    "unit_and_drop_ins_backed_up": true,
+    "configuration_hash_unchanged": true,
+    "session_secret_and_volume_preserved": true,
+    "services": [
+      { "component": "web", "revision": "4bf1483afff1841db5a0e74e367a0082636c5c57", "running": true, "restarts": 0, "oom": false, "memory": "59.62MiB / 384MiB" },
+      { "component": "api", "revision": "98a9b154ac601f5685c123f175c634612a29cb93", "running": true, "restarts": 0, "changed": false },
+      { "component": "worker", "revision": "98a9b154ac601f5685c123f175c634612a29cb93", "running": true, "restarts": 0, "changed": false }
+    ]
+  },
+  "verification": {
+    "web_typecheck_lint_build": true,
+    "web_unit_passed": 60,
+    "focused_browser_passed": 9,
+    "fixture_pages_desktop_and_phone": true,
+    "local_production_build_under_production_csp": true,
+    "api_readyz": 200,
+    "public_http": { "/": 200, "/sign-in": 200, "/files": 307, "/og.png": 200, "/manifest.webmanifest": 200, "/icon.svg": 200 },
+    "live_csp_matches_tested": true,
+    "production_browser": {
+      "identity": "existing signed-in browser session (not si:saket-agents)",
+      "read_only": true,
+      "pages": ["/sign-in", "/files"],
+      "browser_errors": [],
+      "horizontal_overflow": false
+    }
+  },
+  "limitations": [
+    "No si:saket-agents browser session was created; the live signed-in check was a read-only look at an existing session.",
+    "The full e2e suite, which needs a local Accounts stack, was not run."
+  ]
+}

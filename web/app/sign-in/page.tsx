@@ -41,7 +41,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const back = safeReturnPath(one(query.return_to) ?? appConfig.home);
   const session = await getSession();
   const start = `/auth/sign-in${back !== "/" ? `?return_to=${encodeURIComponent(back)}` : ""}`;
-  const accounts = accountsOrigin();
+  const accounts = await accountsOrigin();
 
   if (error === "access_denied") {
     return (
@@ -56,7 +56,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
               You’re not signed in, and nothing was shared. You can sign in whenever you like.
             </p>
             <div className={styles.actions}>
-              <Action href={start} size="lg" className={styles.cta}>Sign In to {appConfig.name}<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" /></Action>
+              <Action href={start} size="lg" className={styles.cta}>{`Sign In to ${appConfig.name}`}<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" /></Action>
               <Action href="/" size="lg" variant="ghost" className={styles.cta}>Back to the Home Page</Action>
             </div>
           </section>
@@ -86,7 +86,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
           {session && !error && !reason ? (
             <>
               <p className={styles.signedIn}>You’re signed in as <strong>{session.account.display_name}</strong> ({session.account.id}).</p>
-              <Action href={back} size="lg" className={styles.cta}>Continue to {appConfig.name}<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" /></Action>
+              <Action href={back} size="lg" className={styles.cta}>{`Continue to ${appConfig.name}`}<ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" /></Action>
               <Action href={`/auth/sign-in?prompt=select_account&return_to=${encodeURIComponent(back)}`} size="lg" variant="ghost" className={styles.cta}>Use Another Account</Action>
             </>
           ) : (

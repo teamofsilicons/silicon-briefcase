@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde_yaml::{Mapping, Value};
 
-const EXPECTED_OPERATIONS: [&str; 71] = [
+const EXPECTED_OPERATIONS: [&str; 76] = [
     "listShareReview",
     "decideShareReview",
     "allowReviewSender",
@@ -46,6 +46,8 @@ const EXPECTED_OPERATIONS: [&str; 71] = [
     "readEntryContent",
     "readFileOnBehalfOfMember",
     "readOrganizationUsage",
+    "readEntryPreview",
+    "readStorageUsage",
     "readNotifications",
     "reserveDelegatedUpload",
     "resolvePermanentUrl",
@@ -57,11 +59,14 @@ const EXPECTED_OPERATIONS: [&str; 71] = [
     "revokePermission",
     "searchFiles",
     "transferDelegatedUpload",
+    "transferDelegatedUploadDirectly",
     "trashEntryOnBehalfOfMember",
     "updateEntry",
     "uploadFile",
+    "uploadFileDirectly",
     "listInvitations",
     "createInvitation",
+    "createUploadTicket",
     "revokeInvitation",
     "changeExpiringShare",
     "makeEntryPermanent",
@@ -240,7 +245,7 @@ fn the_served_operation_registry_matches_the_published_contract() -> anyhow::Res
 #[test]
 fn the_contract_is_version_five_with_accounts_security() -> anyhow::Result<()> {
     let document = serde_yaml::from_str::<Value>(include_str!("../openapi.yaml"))?;
-    assert_eq!(document["info"]["version"].as_str(), Some("5.3.0"));
+    assert_eq!(document["info"]["version"].as_str(), Some("5.5.0"));
     assert_eq!(
         document["info"]["version"].as_str(),
         Some(silicon_briefcase::api::versioning::CONTRACT_VERSION)
@@ -253,9 +258,9 @@ fn the_contract_is_version_five_with_accounts_security() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Operations the service still serves for older clients but the official
-/// client no longer calls. Each answers 410 and records nothing.
-const RETIRED_FOR_CLIENTS: [&str; 0] = [];
+/// Operations only the website's own server calls: it asks for a ticket so that
+/// a page can send a file here. Apps and people have their own access token.
+const WEBSITE_ONLY: [&str; 1] = ["createUploadTicket"];
 
 #[test]
 fn official_client_consumes_the_exact_published_operations() -> anyhow::Result<()> {
@@ -271,7 +276,7 @@ fn official_client_consumes_the_exact_published_operations() -> anyhow::Result<(
         {
             if let Some(id) = operation["operationId"]
                 .as_str()
-                .filter(|id| !RETIRED_FOR_CLIENTS.contains(id))
+                .filter(|id| !WEBSITE_ONLY.contains(id))
             {
                 actual.insert((
                     id.to_owned(),

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { BRAND_NAME, Wordmark } from "@/components/foundation/brand/app-mark";
 import { appConfig } from "@/lib/app.config";
 import { serverEnv } from "@/lib/server/env";
+import { accountsOrigin } from "@/lib/server/site";
 import { safeReturnPath } from "@/lib/server/session";
 import { DeviceSignIn } from "./device-sign-in";
 import styles from "../sign-in.module.css";
@@ -22,9 +23,9 @@ export default async function DevicePage({ searchParams }: { searchParams: Promi
       <div className={styles.column}>
         <a href="/" className={styles.brand} aria-label={`${BRAND_NAME}, home`}><Wordmark /></a>
         <section data-sq="surface" className={styles.card} aria-labelledby="device-title">
-          <h1 id="device-title" className={styles.title}>Sign in to {appConfig.name}</h1>
+          <h1 id="device-title" className={styles.title}>{`Sign in to ${appConfig.name}`}</h1>
           <p className={styles.lede}>This local app connects to your live Briefcase. Changes you make here affect your files.</p>
-          <DeviceSignIn accountsUrl={env.accountsUrl} back={back} />
+          <DeviceSignIn accountsUrl={await accountsOrigin()} back={back} />
         </section>
       </div>
     </main>

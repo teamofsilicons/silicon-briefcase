@@ -41,7 +41,7 @@ use super::{
         state::AppState,
         validation,
     },
-    content,
+    content::{self, DeliveryQuery},
 };
 
 /// Registered fixed path for delegated folder creation.
@@ -255,7 +255,8 @@ pub(crate) async fn read_file(
             HeaderValue::from_str(&range).map_err(|_| AppError::bad_request("invalid_range"))?;
         bound_headers.insert(header::RANGE, value);
     }
-    content::serve(&state, &bound_headers, &context, entry_id, intent).await
+    let how = DeliveryQuery::default();
+    content::serve(&state, &bound_headers, &context, entry_id, intent, how).await
 }
 
 /// Moves an entry to the recoverable bin using ordinary subtree-delete checks.

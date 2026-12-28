@@ -6,7 +6,11 @@
 //! uuids. Custodian facts come from the cache, refreshed by lookups (budgeted)
 //! and by `silicon.custodian_changed` webhooks.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 use silicon_accounts_client::{
     AccountForApp, AccountKind, AccountSummary, ProofKind, ProofVerification, WebhookEvent,
@@ -55,6 +59,8 @@ pub struct AccountDirectory {
     store: AccountStore,
     ttl: Duration,
     proof_issuers: ProofIssuers,
+    /// When this copy last asked for the email of a Carbon that has none here.
+    emails_asked: Mutex<HashMap<String, Instant>>,
 }
 
 impl std::fmt::Debug for AccountDirectory {
@@ -80,6 +86,7 @@ impl AccountDirectory {
             store,
             ttl: settings.account_cache_ttl,
             proof_issuers: settings.proof_issuers.clone(),
+            emails_asked: Mutex::default(),
         }
     }
 
@@ -175,6 +182,13 @@ impl AccountDirectory {
                 );
             }
         }
+        if kind == ActorKind::Carbon
+            && record.email.is_none()
+            && shares_email(claims.scope.as_deref())
+            && self.may_ask_for_email(uuid.as_str())
+        {
+            self.learn_email(token).await;
+        }
         Ok(Actor {
             uuid,
             kind,
@@ -186,6 +200,43 @@ impl AccountDirectory {
                 issued_at: claims.iat,
             },
         })
+    }
+
+    /// Reads the email a Carbon shared when it signed in, so that mail about
+    /// shares reaches it. Any request does this, because the website never asks
+    /// for `/me`. A failure only delays it.
+    async fn learn_email(&self, token: &str) {
+        let learned = match self.gateway.userinfo(token).await {
+            Ok(info) => self
+                .store
+                .apply_snapshot(&snapshot_from_account(&info.account, true))
+                .await
+                .map(drop)
+                .map_err(database_error),
+            Err(error) => Err(error.into()),
+        };
+        if let Err(error) = learned {
+            tracing::warn!(
+                event = "accounts_email_lookup_failed",
+                error = %error,
+                "could not read the email a Carbon shared"
+            );
+        }
+    }
+
+    /// Whether to ask now: once per cache lifetime, for a Carbon may share its
+    /// email and still have none.
+    fn may_ask_for_email(&self, uuid: &str) -> bool {
+        let mut asked = self
+            .emails_asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        asked.retain(|_, at| at.elapsed() < self.ttl);
+        if asked.contains_key(uuid) {
+            return false;
+        }
+        asked.insert(uuid.to_owned(), Instant::now());
+        true
     }
 
     /// Verifies a User verification proof another app sent for `scope`.
@@ -724,9 +775,7 @@ impl AccountDirectory {
         if stale && let Some(token) = access_token {
             match self.gateway.userinfo(token).await {
                 Ok(info) => {
-                    let shared_email = actor
-                        .scope()
-                        .is_some_and(|scope| scope.split_whitespace().any(|item| item == "email"));
+                    let shared_email = shares_email(actor.scope());
                     return self
                         .store
                         .apply_snapshot(&snapshot_from_account(&info.account, shared_email))
@@ -778,6 +827,11 @@ impl AccountDirectory {
         let ttl = time::Duration::try_from(self.ttl).unwrap_or(time::Duration::MAX);
         record.refreshed_at + ttl > OffsetDateTime::now_utc()
     }
+}
+
+/// Whether the account let Briefcase know its email when it signed in.
+fn shares_email(scope: Option<&str>) -> bool {
+    scope.is_some_and(|scope| scope.split_whitespace().any(|item| item == "email"))
 }
 
 /// Refuses a token issued before the account's sign-ins ended.

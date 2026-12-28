@@ -46,16 +46,16 @@ logs a warning at start when it is empty. Production value to configure at cutov
 inventory; Browser and Interface are outside this batch but already call these routes):
 
 ```
-briefcase.uploads.reserve=waveform|extend|browser|interface
-briefcase.uploads.commit=waveform|extend|browser|interface
-briefcase.uploads.status=waveform|extend|browser|interface
+briefcase.uploads.reserve=waveform|extend|browser|interface|starter
+briefcase.uploads.commit=waveform|extend|browser|interface|starter
+briefcase.uploads.status=waveform|extend|browser|interface|starter
 briefcase.uploads.cancel=waveform|extend|browser|interface
 briefcase.entries.list=waveform|browser|interface
 briefcase.files.read=waveform|extend|browser|interface
-briefcase.folders.create=interface
+briefcase.folders.create=interface|starter
 briefcase.entries.trash=extend
 briefcase.invitations.create=extend|interface
-briefcase.link_access.update=interface
+briefcase.link_access.update=interface|starter
 ```
 
 The scope strings are the old OBO endpoint ids (`domain::delegation::DELEGATED_SCOPES`); the legacy

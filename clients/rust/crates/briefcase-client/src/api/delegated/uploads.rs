@@ -1,6 +1,6 @@
 //! Private byte staging followed by a separate, freshly authorized publication.
 
-use std::{fmt, path::Path};
+use std::{fmt, path::Path, sync::Arc};
 
 use reqwest::{
     Method,
@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::sealed::Operation as _;
 use super::{DelegatedManifest, DelegatedOperation, Proof, non_nil, sealed};
-use crate::{Client, Error, Result, UploadSource, guess_content_type};
+use crate::{Client, Error, FileHashes, Result, UploadSource, guess_content_type};
 
 const MAX_UPLOAD_BYTES: u64 = 5 * 1024 * 1024 * 1024 * 1024;
 
@@ -286,7 +286,7 @@ impl UploadCapability {
         self.0.expose_secret()
     }
 
-    fn into_header(self) -> Result<HeaderValue> {
+    fn header(&self) -> Result<HeaderValue> {
         let mut value = HeaderValue::from_str(self.expose_secret())
             .map_err(|_| Error::Configuration("invalid upload capability header".into()))?;
         value.set_sensitive(true);
@@ -409,12 +409,52 @@ impl Client {
         let url = self.api_url(&["obo", "uploads", &upload_id.to_string(), "content"])?;
         let request = self
             .anonymous_request(Method::PUT, url)
-            .header("x-briefcase-upload-capability", capability.into_header()?)
+            .header("x-briefcase-upload-capability", capability.header()?)
             .header(CONTENT_LENGTH, size)
             .header(CONTENT_TYPE, "application/octet-stream")
             .body(body)
             .timeout(self.transfer_timeout());
         self.receive_json(request).await
+    }
+
+    /// Sends more than 8 MiB straight to storage, several parts at once, with
+    /// Briefcase only handing out the links. Smaller content, and a drive that
+    /// takes no direct uploads, go through [`Client::transfer_delegated_upload`].
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Client::transfer_delegated_upload`]. When the final answer is lost,
+    /// the repeated call is a not-found error because the capability is spent: ask
+    /// [`Client::delegated_upload_status`] whether the bytes are staged.
+    pub async fn transfer_delegated_upload_directly(
+        &self,
+        upload_id: Uuid,
+        capability: UploadCapability,
+        source: &UploadSource,
+    ) -> Result<DelegatedUploadStatus> {
+        non_nil(upload_id, "upload_id")?;
+        if let UploadSource::File(path) = source {
+            open_regular_file(path).await?;
+        }
+        let hashes = FileHashes::of(source.clone()).await?;
+        let body = serde_json::json!({ "part_sha256": hashes.part_sha256 });
+        let url = self.api_url(&["obo", "uploads", &upload_id.to_string(), "parts"])?;
+        let header = capability.header()?;
+        let ask = || {
+            self.anonymous_request(Method::POST, url.clone())
+                .header("x-briefcase-upload-capability", header.clone())
+                .json(&body)
+                .timeout(self.transfer_timeout())
+        };
+        if hashes.part_sha256.len() > 1
+            && let Some(status) = self
+                .send_directly(&Arc::new(source.clone()), &hashes, ask)
+                .await?
+        {
+            return Ok(status);
+        }
+        self.transfer_delegated_upload(upload_id, capability, source)
+            .await
     }
 
     /// Transfer an already-open immutable staging file with only its upload capability.
@@ -445,7 +485,7 @@ impl Client {
         let url = self.api_url(&["obo", "uploads", &upload_id.to_string(), "content"])?;
         let request = self
             .anonymous_request(Method::PUT, url)
-            .header("x-briefcase-upload-capability", capability.into_header()?)
+            .header("x-briefcase-upload-capability", capability.header()?)
             .header(CONTENT_LENGTH, metadata.len())
             .header(CONTENT_TYPE, "application/octet-stream")
             .body(reqwest::Body::wrap_stream(

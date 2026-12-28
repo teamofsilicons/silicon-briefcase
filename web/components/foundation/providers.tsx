@@ -17,6 +17,7 @@ import { SquircleRuntime } from "@/components/foundation/squircle/squircle";
 import type { SessionView } from "@/lib/account";
 import { createQueryClient } from "@/lib/client/query";
 import { startSessionKeeper } from "@/lib/client/session";
+import { DirectTransfersProvider } from "@/lib/client/upload";
 import { connectToasts } from "@/lib/notify";
 import { applyTheme } from "@/lib/theme";
 import styles from "./providers.module.css";
@@ -28,7 +29,8 @@ function ToastBridge() {
   return null;
 }
 
-export function Providers({ session, children }: { session: SessionView; children: ReactNode }) {
+/** `direct`: the server has TRANSFER_ORIGINS, so large files may skip this site. */
+export function Providers({ session, direct, children }: { session: SessionView; direct: boolean; children: ReactNode }) {
   const [client] = useState(createQueryClient);
 
   // The boot script painted the stored theme; from here the theme store keeps <html> in sync.
@@ -47,7 +49,7 @@ export function Providers({ session, children }: { session: SessionView; childre
         <SiliconProvider link={Link}>
           <ToastStackProvider>
             <SquircleRuntime />
-            {children}
+            <DirectTransfersProvider value={direct}>{children}</DirectTransfersProvider>
             <ToastBridge />
             <ToastStack label="Notifications" className={styles.toasts} />
           </ToastStackProvider>

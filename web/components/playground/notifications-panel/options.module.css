@@ -57,7 +57,7 @@ button.row, .file, .thing, .plainButton { cursor: pointer; }
 .fresh .sentence b { font-weight: var(--weight-medium); }
 .told { align-items: flex-start; }
 .glued { display: inline-block; max-width: 100%; }
-.inline { display: inline-grid; margin-inline-end: var(--space-tight); vertical-align: -3px; }
+.inline { display: inline-grid; margin-inline-end: var(--space-tight); vertical-align: text-bottom; }
 .inline > span { width: 16px; height: 16px; }
 .inline svg { width: 16px; height: 16px; }
 

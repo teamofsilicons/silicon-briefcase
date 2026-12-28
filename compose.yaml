@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16.9-bookworm
+    image: postgres:18-alpine
     environment:
       POSTGRES_DB: briefcase
       POSTGRES_USER: briefcase
@@ -13,11 +13,11 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
-      - briefcase-postgres:/var/lib/postgresql/data
+      - briefcase-postgres-18:/var/lib/postgresql
       - ./deploy/postgres:/docker-entrypoint-initdb.d:ro
 
   postgres-test:
-    image: postgres:16.9-bookworm
+    image: postgres:18-alpine
     environment:
       POSTGRES_DB: briefcase_test
       POSTGRES_USER: briefcase
@@ -30,7 +30,7 @@ services:
     ports:
       - "127.0.0.1:5434:5432"
     volumes:
-      - briefcase-test-postgres:/var/lib/postgresql/data
+      - briefcase-test-postgres-18:/var/lib/postgresql
       - ./deploy/postgres:/docker-entrypoint-initdb.d:ro
 
   minio:
@@ -67,6 +67,6 @@ services:
         && mc mb --ignore-existing local/briefcase-local
 
 volumes:
-  briefcase-postgres:
-  briefcase-test-postgres:
+  briefcase-postgres-18:
+  briefcase-test-postgres-18:
   briefcase-minio:

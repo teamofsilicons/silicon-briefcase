@@ -90,6 +90,22 @@ BEGIN
 END;
 $$;
 
+-- Recounts what each account stores in `p_orgs`: the trigger that keeps these
+-- tallies is off while files change drives.
+CREATE OR REPLACE FUNCTION pg_temp.link_actor_usage(p_orgs text[])
+RETURNS void
+LANGUAGE sql
+AS $$
+    DELETE FROM briefcase.actor_storage_usage WHERE org_id = ANY (p_orgs);
+    INSERT INTO briefcase.actor_storage_usage (org_id, actor_type, actor_id, stored_bytes)
+    SELECT entry.org_id, entry.owner_type, entry.owner_id, sum(version.size_bytes)
+      FROM briefcase.entry_versions AS version
+      JOIN briefcase.entries AS entry
+        ON entry.org_id = version.org_id AND entry.entry_id = version.entry_id
+     WHERE entry.org_id = ANY (p_orgs)
+     GROUP BY entry.org_id, entry.owner_type, entry.owner_id;
+$$;
+
 -- Addresses from before personal drives: every moved entry, every alias the
 -- 2.0.0 identifier migration kept for them, and each structural folder whose
 -- contents moved (its address leads to the folder that holds them now).

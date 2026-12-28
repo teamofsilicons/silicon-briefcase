@@ -250,6 +250,24 @@ Resources:
             Status: Enabled
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
+          # Few files are read again after their first days. They stay readable at once, for a fifth of the price;
+          # S3 leaves those under 128 KB where they are.
+          - Id: files-to-glacier-instant-retrieval
+            Status: Enabled
+            Prefix: accounts/
+            Transitions:
+              - StorageClass: GLACIER_IR
+                TransitionInDays: 3
+      # Senders far from the bucket store parts through the nearest CloudFront location.
+      AccelerateConfiguration:
+        AccelerationStatus: Enabled
+      # Browsers store parts with signed links; the link, not the page's address, is the permission.
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [PUT]
+            AllowedOrigins: ["*"]
+            AllowedHeaders: ["*"]
+            MaxAge: 3600
       Tags:
         - Key: Service
           Value: silicon-briefcase
@@ -596,8 +614,8 @@ Resources:
             cat > /etc/silicon-briefcase/api.env <<EOF
             BRIEFCASE_ENVIRONMENT=production
             BRIEFCASE_BIND_ADDR=0.0.0.0:8080
-            BRIEFCASE_PUBLIC_BASE_URL=https://$PUBLIC_HOST/api/v1/
-            BRIEFCASE_PUBLIC_SITE_BASE_URL=$PUBLIC_SITE_BASE_URL
+            SILICON_BRIEFCASE_BACKEND_URL=https://$PUBLIC_HOST
+            SILICON_BRIEFCASE_URL=$PUBLIC_SITE_BASE_URL
             BRIEFCASE_REQUEST_TIMEOUT_SECONDS=15
             BRIEFCASE_UPLOAD_TIMEOUT_SECONDS=900
             BRIEFCASE_RESTORE_TIMEOUT_SECONDS=172800
@@ -641,7 +659,7 @@ Resources:
             cat > /etc/silicon-briefcase/worker.env <<EOF
             BRIEFCASE_ENVIRONMENT=production
             BRIEFCASE_WORKER_DATABASE_URL=$WORKER_DB_URL
-            BRIEFCASE_PUBLIC_SITE_BASE_URL=$PUBLIC_SITE_BASE_URL
+            SILICON_BRIEFCASE_URL=$PUBLIC_SITE_BASE_URL
             BRIEFCASE_TEST_WORKER_DATABASE_URL=$TEST_WORKER_DB_URL
             BRIEFCASE_DATABASE_MAX_CONNECTIONS=8
             BRIEFCASE_DATABASE_MIN_CONNECTIONS=1
@@ -721,10 +739,9 @@ Resources:
       LaunchTemplate:
         LaunchTemplateId: !Ref LaunchTemplate
         Version: !GetAtt LaunchTemplate.LatestVersionNumber
-      TargetGroupARNs:
-        - !If [SharedLoadBalancer, !Ref ApiTargetGroup, !Ref "AWS::NoValue"]
-        - !If [DedicatedLoadBalancer, !Ref DedicatedTargetGroupArn, !Ref "AWS::NoValue"]
-      HealthCheckType: ELB
+      # Nginx on the host takes the traffic directly; no load balancer is in front of it.
+      TargetGroupARNs: []
+      HealthCheckType: EC2
       HealthCheckGracePeriod: 1200
       NewInstancesProtectedFromScaleIn: false
       Tags:

@@ -16,7 +16,7 @@ use crate::error::{IncompatibleContract, OperationMismatch};
 pub const API_VERSION: &str = "v1";
 
 /// Version of the published contract document this build was written against.
-pub const CONTRACT_VERSION: &str = "5.3.0";
+pub const CONTRACT_VERSION: &str = "5.5.0";
 
 /// One operation and the revision this build was written against.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,9 +47,9 @@ const fn operation(
 
 /// Every operation this client calls, with the revision it expects.
 ///
-/// Mirrors the service catalogue (contract 5.3.0).
+/// Mirrors the service catalogue (contract 5.5.0).
 /// Briefcase records no telemetry.
-pub const OPERATIONS: [OperationRevision; 71] = [
+pub const OPERATIONS: [OperationRevision; 75] = [
     operation(
         "listShareReview",
         "1.0.0",
@@ -122,6 +122,12 @@ pub const OPERATIONS: [OperationRevision; 71] = [
         "PUT",
         "/obo/uploads/{upload_id}/content",
     ),
+    operation(
+        "transferDelegatedUploadDirectly",
+        "1.0.0",
+        "POST",
+        "/obo/uploads/{upload_id}/parts",
+    ),
     operation("readApiVersion", "1.0.0", "GET", "/version"),
     operation("readAccountsInfo", "1.0.0", "GET", "/accounts"),
     operation("readAccount", "1.0.0", "GET", "/me"),
@@ -190,6 +196,7 @@ pub const OPERATIONS: [OperationRevision; 71] = [
         "/entries/{entry_id}/archive",
     ),
     operation("uploadFile", "1.1.0", "POST", "/uploads"),
+    operation("uploadFileDirectly", "1.0.0", "POST", "/uploads/direct"),
     operation("createFileOnBehalfOfMember", "3.0.0", "POST", "/obo/files"),
     operation(
         "createFolderOnBehalfOfMember",
@@ -262,6 +269,13 @@ pub const OPERATIONS: [OperationRevision; 71] = [
         "/entries/{entry_id}/versions/{version_id}/restore",
     ),
     operation("readOrganizationUsage", "2.0.0", "GET", "/usage"),
+    operation(
+        "readEntryPreview",
+        "1.0.0",
+        "GET",
+        "/entries/{entry_id}/preview",
+    ),
+    operation("readStorageUsage", "1.0.0", "GET", "/usage/storage"),
     operation("listBin", "1.1.0", "GET", "/bin"),
     operation("restoreEntry", "1.0.0", "POST", "/bin/{entry_id}/restore"),
     operation(

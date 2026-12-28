@@ -11,7 +11,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Download, Info, UserPlus, X } from "lucide-react";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
-import { contentUrl, entryUrl, type Entry } from "@/lib/briefcase/types";
+import { useDirectTransfers } from "@/lib/client/upload";
+import { contentUrl, directUrl, entryUrl, type Entry } from "@/lib/briefcase/types";
 import { api } from "@/lib/client/api";
 import { notify } from "@/lib/notify";
 import { DeleteForm, EntryMenu, MoveForm, type RunAction } from "./entry-actions";
@@ -85,6 +86,7 @@ export function Lightbox({ entry: initial, context, index, count, more, opener, 
   onChanged: (entry: Entry, gone: boolean) => void;
   onClose: () => void;
 }) {
+  const direct = useDirectTransfers();
   const entry = useEntry(initial);
   const name = useShownName(entry);
   const [open, setOpen] = useState<PanelKind | null>(null);
@@ -156,7 +158,7 @@ export function Lightbox({ entry: initial, context, index, count, more, opener, 
             <div className={styles.tools}>
               <span className={styles.wide}>
                 <Button variant="ghost" size="sm" aria-label="Share" title="Share" data-panel="share" aria-haspopup="dialog" aria-expanded={open === "share"} popoverTarget={panelId("share")}><UserPlus {...icon} /></Button>
-                <ButtonLink href={contentUrl(entry.id, true)} variant="ghost" size="sm" aria-label="Download" title="Download"><Download {...icon} /></ButtonLink>
+                <ButtonLink href={directUrl(contentUrl(entry.id, true), direct)} variant="ghost" size="sm" aria-label="Download" title="Download"><Download {...icon} /></ButtonLink>
               </span>
               <Button variant="ghost" size="sm" aria-label="Details" title="Details" data-panel="info" aria-haspopup="dialog" aria-expanded={open === "info"} popoverTarget={panelId("info")}><Info {...icon} /></Button>
               <span className={styles.more}><EntryMenu entry={entry} onAction={run} within="lightbox" /></span>

@@ -7,6 +7,7 @@ export type Entry = {
   updated_at: string | null; created_at: string | null; deleted_at: string | null; self_destruct_at: string | null;
   owner: { type: string; id: string } | null; origin_app_id: string | null; effective_access: string[];
   permanent_url: string;
+  preview_url?: string | null;
 };
 export type EntryPage = { items: Entry[]; next_cursor: string | null };
 export type SharedItem = { entry: Entry; owner: Account; shared_by?: Account[]; shared_at?: string };
@@ -26,6 +27,9 @@ export const size = (bytes: number | null | undefined) => {
 export const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
 export const entryUrl = (id: string, suffix = "") => `/v1/entries/${encodeURIComponent(id)}${suffix}`;
 export const contentUrl = (id: string, download = false) => `/api${entryUrl(id, download ? "/download" : "/content")}`;
+/** With `direct`, a file of 1 MiB or more is answered with a redirect to storage. Not for fetch() or a PDF frame. */
+export const directUrl = (url: string, direct: boolean) => direct ? `${url}${url.includes("?") ? "&" : "?"}direct=true` : url;
+export const previewUrl = (id: string) => `/api${entryUrl(id, "/preview")}`;
 /** What to tell people about a failure. */
 export const message = plainWords;
 

@@ -44,7 +44,10 @@ pub const SCOPES: [(&str, &str); 10] = [
     ("briefcase.link_access.update", "/api/v1/obo/link-access"),
 ];
 
-use crate::{ByteRange, Client, ContentStream, Entry, EntryPage, Error, Result, client::json_body};
+use crate::{
+    ByteRange, Client, ContentStream, Entry, EntryPage, Error, Result, client::json_body,
+    error::transport,
+};
 
 /// HTTP method used for every delegated JSON manifest.
 pub const METHOD: &str = "POST";
@@ -410,11 +413,13 @@ impl Client {
         proof: Proof,
         manifest: &DelegatedManifest<DelegatedReadFile>,
     ) -> Result<ContentStream> {
-        let request = self.delegated_request(proof, manifest)?;
-        let response = self
-            .receive(request.timeout(self.transfer_timeout()))
-            .await?;
-        Ok(ContentStream::new(response))
+        let request = self
+            .delegated_request(proof, manifest)?
+            .timeout(self.transfer_timeout())
+            .build()
+            .map_err(transport)?;
+        let response = self.files.execute(request).await.map_err(transport)?;
+        Self::successful(response).await.map(ContentStream::new)
     }
 
     /// Moves an entry the issuing app created to the bin, with a stable

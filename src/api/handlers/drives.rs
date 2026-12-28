@@ -10,14 +10,18 @@ use axum::{
     response::Response,
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use futures::{StreamExt as _, stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    application::{context::ExecutionContext, service::MetadataServiceError},
-    domain::{account::AccountUuid, actor::ActorKind},
+    application::{
+        context::ExecutionContext,
+        service::{EntryListItem, MetadataServiceError},
+    },
+    domain::{account::AccountUuid, actor::ActorKind, ids::EntryId},
     error::AppError,
     infrastructure::postgres::accounts::AccountRecord,
 };
@@ -177,6 +181,31 @@ async fn shared_rows(
         .map_err(|_| AppError::Internal { category: "shared_lookup" })
 }
 
+/// Drives one request for shared entries reads at the same time.
+const SHARED_DRIVES_AT_ONCE: usize = 4;
+
+/// Reads the owner of one drive and those of its entries the caller may see.
+async fn read_shared_drive(
+    state: &AppState,
+    context: &ExecutionContext,
+    drive: String,
+    ids: Vec<EntryId>,
+) -> Result<Option<(AccountRecord, Vec<(EntryId, EntryListItem)>)>, AppError> {
+    let entered = match drives::enter(state, context.clone(), &drive).await {
+        Ok(entered) => entered,
+        Err(AppError::NotFound) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let uuid = AccountUuid::new(drive).map_err(|_| AppError::Internal {
+        category: "account_uuid",
+    })?;
+    let owner = state.accounts.record(&uuid).await?;
+    let entries = extract::scoped(&entered, state.metadata.visible_entries(&entered, &ids))
+        .await
+        .map_err(metadata_error)?;
+    Ok(Some((owner, entries)))
+}
+
 /// Lists what other accounts shared with the caller, newest share first,
 /// each with the account whose drive holds it (clients group by owner).
 pub(crate) async fn shared(
@@ -208,57 +237,58 @@ pub(crate) async fn shared(
     let mapper = state
         .mapper_for(rows.iter().map(|row| row.drive.clone()))
         .await?;
-    let mut items = Vec::with_capacity(usize::from(limit));
-    let mut last = None;
-    // A page usually spans few drives: resolve each drive (the caller's
-    // relation to its owner, and the owner's record) once per request.
-    let mut resolved: HashMap<String, Option<(ExecutionContext, AccountRecord)>> = HashMap::new();
-    for row in rows.into_iter().take(usize::from(limit)) {
-        last = Some((row.shared_at, row.entry_id));
-        if !resolved.contains_key(&row.drive) {
-            let drive = match drives::enter(&state, context.clone(), &row.drive).await {
-                Ok(entered) => {
-                    let owner = state
-                        .accounts
-                        .record(&AccountUuid::new(row.drive.clone()).map_err(|_| {
-                            AppError::Internal {
-                                category: "account_uuid",
-                            }
-                        })?)
-                        .await?;
-                    Some((entered, owner))
-                }
-                Err(AppError::NotFound) => None,
-                Err(error) => return Err(error),
-            };
-            resolved.insert(row.drive.clone(), drive);
+    let rows: Vec<_> = rows.into_iter().take(usize::from(limit)).collect();
+    let last = rows.last().map(|row| (row.shared_at, row.entry_id));
+    let mut in_drives: HashMap<String, Vec<EntryId>> = HashMap::new();
+    for row in &rows {
+        in_drives
+            .entry(row.drive.clone())
+            .or_default()
+            .push(extract::entry_id(row.entry_id)?);
+    }
+    // Each drive (the caller's relation to its owner, the owner's record and
+    // the entries of this page) is read once, a few drives at a time.
+    let mut owners: HashMap<String, AccountRecord> = HashMap::new();
+    let mut entries: HashMap<EntryId, EntryListItem> = HashMap::new();
+    let mut read = stream::iter(
+        in_drives
+            .into_iter()
+            .map(|(drive, ids)| read_shared_drive(&state, &context, drive, ids)),
+    )
+    .buffer_unordered(SHARED_DRIVES_AT_ONCE);
+    while let Some(drive) = read.next().await {
+        if let Some((owner, found)) = drive? {
+            owners.insert(owner.uuid.clone(), owner);
+            entries.extend(found);
         }
-        let Some(Some((entered, owner))) = resolved.get(&row.drive) else {
+    }
+    drop(read);
+    let mut sharers: Vec<String> = rows.iter().flat_map(|row| row.sharers.clone()).collect();
+    sharers.sort_unstable();
+    sharers.dedup();
+    let sharers: HashMap<String, AccountRecord> = state
+        .accounts
+        .store()
+        .find_all(&sharers)
+        .await
+        .map_err(|_| AppError::Internal {
+            category: "account_cache",
+        })?
+        .into_iter()
+        .map(|account| (account.uuid.clone(), account))
+        .collect();
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let entry_id = extract::entry_id(row.entry_id)?;
+        // The share ended or the entry moved to the bin since the lookup.
+        let (Some(owner), Some(item)) = (owners.get(&row.drive), entries.remove(&entry_id)) else {
             continue;
         };
-        let entry_id = extract::entry_id(row.entry_id)?;
-        let item =
-            match extract::scoped(entered, state.metadata.visible_entry(entered, entry_id)).await {
-                Ok(item) => item,
-                // The share ended or the entry moved to the bin since the lookup.
-                Err(MetadataServiceError::NotFound) => continue,
-                Err(error) => return Err(metadata_error(error)),
-            };
-        let mut shared_by = Vec::new();
-        for uuid in row.sharers {
-            if let Some(account) =
-                state
-                    .accounts
-                    .store()
-                    .find(&uuid)
-                    .await
-                    .map_err(|_| AppError::Internal {
-                        category: "account_cache",
-                    })?
-            {
-                shared_by.push(account_json(&account));
-            }
-        }
+        let shared_by: Vec<_> = row
+            .sharers
+            .iter()
+            .filter_map(|uuid| sharers.get(uuid).map(account_json))
+            .collect();
         items.push(json!({
             "owner": account_json(owner),
             "shared_at": row.shared_at,

@@ -18,6 +18,7 @@ import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import { HoldToConfirm } from "@teamofsilicons/silicon-ui/hold-to-confirm";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@teamofsilicons/silicon-ui/tabs";
 import { api } from "@/lib/client/api";
+import { ORGANIZATIONS_URL } from "@/lib/endpoints";
 import { useSessionView } from "@/lib/client/session";
 import { plural } from "@/lib/format";
 import { notify } from "@/lib/notify";
@@ -39,7 +40,6 @@ const icon = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
 /** A member's photo: a saved contact's, or their initials. */
 const MemberPhoto = ({ member }: { member: Member }) => { const known = usePerson(member); return <PersonAvatar person={{ ...known, id: member.id, display_name: member.display_name }} />; };
 
-const ORGANIZATIONS_SITE = "https://organizations.teamofsilicons.com/";
 
 /** Your organizations, or what to do when this account has none; each action is on the page once. */
 export function OrganizationsHome() {
@@ -58,7 +58,7 @@ export function OrganizationsHome() {
           </Section>
         ) : (
           <Start image={organizationsArt} title="Bring your team into Briefcase" description="This is your personal account. Use a work account to share files with your team."
-            note={<>No organization yet? <a href={ORGANIZATIONS_SITE} target="_blank" rel="noreferrer">Create or join one</a></>}>
+            note={<>No organization yet? <a href={ORGANIZATIONS_URL} target="_blank" rel="noreferrer">Create or join one</a></>}>
             <Button size="sm" onClick={addAccount}>Add Work Account</Button>
           </Start>
         )}

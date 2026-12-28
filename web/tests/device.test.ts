@@ -11,7 +11,7 @@ import { refreshSession } from "../lib/server/tokens";
 import { applyTestEnv, json, mockFetch, TEST_ENV, tokenBody } from "./env";
 
 const local = { NODE_ENV: "development", LOCAL_DEVICE_SIGN_IN: "1", APP_SECRET: undefined };
-const origin = TEST_ENV.PUBLIC_URL;
+const origin = TEST_ENV.SILICON_BRIEFCASE_URL;
 const host = new URL(origin).host;
 const authorization = { user_code: "WDJB-MJHT", device_code: "sad_device_private", interval: 5, expires_in: 600 };
 const request = (action: string, cookie = "", headers = {}) => new NextRequest(origin + "/auth/device", {
@@ -26,8 +26,8 @@ test("device sign-in needs opt-in, a local dev server and trusted service URLs",
   const env = { ...TEST_ENV, ...local };
   assert.equal(readEnv(env).appSecret, null);
   assert.throws(() => readEnv({ ...env, NODE_ENV: "production" }), /only available on the development server/);
-  assert.throws(() => readEnv({ ...env, PUBLIC_URL: "https://briefcase.example" }), /loopback PUBLIC_URL/);
-  assert.throws(() => readEnv({ ...env, APP_API_URL: "http://api.example" }), /must use HTTPS/);
+  assert.throws(() => readEnv({ ...env, SILICON_BRIEFCASE_URL: "https://briefcase.example" }), /loopback SILICON_BRIEFCASE_URL/);
+  assert.throws(() => readEnv({ ...env, SILICON_BRIEFCASE_BACKEND_URL: "http://api.example" }), /must use HTTPS/);
   assert.throws(() => readEnv({ ...env, LOCAL_DEVICE_SIGN_IN: undefined }), /APP_SECRET is not set/);
   assert.equal((await device(request("start", "", { origin: "https://other.example" }))).status, 403);
   assert.equal((await device(request("start", "", { host: "other.example" }))).status, 403);
@@ -35,9 +35,9 @@ test("device sign-in needs opt-in, a local dev server and trusted service URLs",
   assert.equal((await device(request("start"))).status, 404);
 });
 
-test("local sign-in keeps the requested file path and rejects off-site destinations", () => {
+test("local sign-in keeps the requested file path and rejects off-site destinations", async () => {
   for (const [target, expected] of [["/files?path=Work", "/files?path=Work"], ["//host.example", "/"]]) {
-    const response = signIn(new NextRequest(origin + "/auth/sign-in?return_to=" + encodeURIComponent(target), { headers: { host } }));
+    const response = await signIn(new NextRequest(origin + "/auth/sign-in?return_to=" + encodeURIComponent(target), { headers: { host } }));
     const location = new URL(response.headers.get("location")!);
     assert.equal(location.origin, origin);
     assert.equal(location.pathname, "/sign-in/device");
@@ -62,7 +62,7 @@ test("device approval creates a browser session and refreshes and revokes it as 
   assert.ok(!cookie.includes(authorization.device_code));
   const handle = cookie.split(";")[0];
   const poll = () => device(request(authorization.user_code, handle));
-  assert.equal(mock.calls[0].url, TEST_ENV.ACCOUNTS_API_URL + "/v1/device/authorize");
+  assert.equal(mock.calls[0].url, TEST_ENV.SILICON_ACCOUNTS_BACKEND_URL + "/v1/device/authorize");
   assert.equal(JSON.parse(String(mock.calls[0].init.body)).client_id, "briefcase");
   assert.equal((await device(request(authorization.user_code))).status, 410);
   assert.equal((await device(request("AAAA-BBBB", handle))).status, 410);
@@ -91,7 +91,7 @@ test("device approval creates a browser session and refreshes and revokes it as 
   assert.ok(refreshed.ok && refreshed.session.rt === "sar_refresh_2");
   const logout = new NextRequest(origin + "/auth/sign-out", { method: "POST", headers: { origin, cookie: cookies } });
   assert.equal((await signOut(logout)).status, 204);
-  assert.equal(mock.calls.at(-1)?.url, TEST_ENV.ACCOUNTS_API_URL + "/v1/oauth/revoke");
+  assert.equal(mock.calls.at(-1)?.url, TEST_ENV.SILICON_ACCOUNTS_BACKEND_URL + "/v1/oauth/revoke");
   for (const call of mock.calls) assert.equal(new Headers(call.init.headers).has("Authorization"), false);
   for (const call of mock.calls.slice(1)) assert.equal(new URLSearchParams(String(call.init.body)).get("client_id"), "briefcase");
   assert.equal((await (await session(check)).json()).signed_in, false);

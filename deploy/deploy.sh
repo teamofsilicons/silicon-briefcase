@@ -109,6 +109,7 @@ build_and_push() {
   # rather than the laptop's.
   docker buildx build \
     --platform linux/arm64 \
+    --target host \
     --tag "$uri" \
     --file "$REPOSITORY_ROOT/Dockerfile" \
     --provenance false \
@@ -135,8 +136,8 @@ deploy_stack() {
     "PublicHostName=$PUBLIC_HOST"
     "ListenerRulePriority=$LISTENER_RULE_PRIORITY"
   )
-  [ -n "${BRIEFCASE_PUBLIC_SITE_BASE_URL:-}" ] &&
-    parameters+=("PublicSiteBaseUrl=$BRIEFCASE_PUBLIC_SITE_BASE_URL")
+  [ -n "${SILICON_BRIEFCASE_URL:-}" ] &&
+    parameters+=("PublicSiteBaseUrl=$SILICON_BRIEFCASE_URL")
   [ -n "${BRIEFCASE_IAM_BASE_URL:-}" ] &&
     parameters+=("IamBaseUrl=$BRIEFCASE_IAM_BASE_URL")
 

@@ -10,7 +10,7 @@ import { GET as signIn } from "../app/auth/sign-in/route";
 import { POST as signOut } from "../app/auth/sign-out/route";
 import { readPending, sealSession, type StoredSession } from "../lib/server/session";
 import { forgetRefreshes } from "../lib/server/tokens";
-import { json, mockFetch, tokenBody, applyTestEnv } from "./env";
+import { DISCOVERY, json, mockFetch, tokenBody, applyTestEnv } from "./env";
 
 const ACCOUNT = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
 const session = (overrides: Partial<StoredSession> = {}): StoredSession => ({ v: 1, at: "eyJ.a.b", rt: "sar_current", ae: Date.now() + 20 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT, ...overrides });
@@ -24,7 +24,9 @@ beforeEach(() => {
 afterEach(() => restore());
 
 async function startSignIn(returnTo = "/settings") {
-  const response = signIn(new NextRequest(`http://127.0.0.1:4260/auth/sign-in?return_to=${encodeURIComponent(returnTo)}&prompt=login`, { headers: { host: "127.0.0.1:4260" } }));
+  const accounts = mockFetch(() => json(200, DISCOVERY));
+  const response = await signIn(new NextRequest(`http://127.0.0.1:4260/auth/sign-in?return_to=${encodeURIComponent(returnTo)}&prompt=login`, { headers: { host: "127.0.0.1:4260" } }));
+  accounts.restore();
   const location = new URL(response.headers.get("location")!);
   const pending = cookieValue(response.headers.get("set-cookie") ?? "", "briefcase_signin");
   return { response, location, pending };
@@ -48,13 +50,31 @@ test("starting a sign-in sends the browser to the hosted pages with PKCE S256 an
   assert.ok(!pending.includes(entry!.v), "the verifier is sealed, never readable in the cookie");
 });
 
-test("a sign-in started on another host goes to PUBLIC_URL first (once), and a prefetch starts nothing", () => {
-  const bounced = signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items", { headers: { host: "localhost:4260" } }));
+test("only another Silicon Accounts is asked where its sign-in page is, and a sign-in waits for the answer", async () => {
+  const request = () => signIn(new NextRequest("http://127.0.0.1:4260/auth/sign-in?return_to=/items", { headers: { host: "127.0.0.1:4260" } }));
+  const mock = mockFetch(() => json(503, {}));
+  restore = mock.restore;
+  applyTestEnv({ SILICON_ACCOUNTS_BACKEND_URL: undefined });
+  assert.match((await request()).headers.get("location")!, /^https:\/\/accounts\.teamofsilicons\.com\/authorize\?app_id=briefcase&/);
+  assert.equal(mock.calls.length, 0);
+
+  applyTestEnv({ SILICON_ACCOUNTS_BACKEND_URL: "https://backend.accounts.example" });
+  const failed = await request();
+  assert.equal(failed.headers.get("location"), "http://127.0.0.1:4260/sign-in?error=accounts_unreachable&return_to=%2Fitems");
+  assert.equal(failed.headers.get("set-cookie"), null);
+  await request();
+  assert.deepEqual(mock.calls.map(call => call.url), ["https://backend.accounts.example/.well-known/openid-configuration"], "a failed answer is not asked for again at once");
+});
+
+test("a sign-in started on another host goes to SILICON_BRIEFCASE_URL first (once), and a prefetch starts nothing", async () => {
+  const accounts = mockFetch(() => json(200, DISCOVERY));
+  restore = accounts.restore;
+  const bounced = await signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items", { headers: { host: "localhost:4260" } }));
   assert.equal(bounced.status, 307);
   assert.equal(bounced.headers.get("location"), "http://127.0.0.1:4260/auth/sign-in?return_to=%2Fitems&bounced=1");
-  const again = signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items&bounced=1", { headers: { host: "localhost:4260" } }));
+  const again = await signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items&bounced=1", { headers: { host: "localhost:4260" } }));
   assert.equal(again.status, 303, "never a loop");
-  const prefetch = signIn(new NextRequest("http://127.0.0.1:4260/auth/sign-in", { headers: { host: "127.0.0.1:4260", "next-router-prefetch": "1" } }));
+  const prefetch = await signIn(new NextRequest("http://127.0.0.1:4260/auth/sign-in", { headers: { host: "127.0.0.1:4260", "next-router-prefetch": "1" } }));
   assert.equal(prefetch.status, 204);
   assert.equal(prefetch.headers.get("set-cookie"), null);
 });

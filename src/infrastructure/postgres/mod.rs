@@ -120,6 +120,16 @@ impl TenantContext {
     }
 }
 
+/// The tests' shared database with every migration applied. The user of the tests is called like
+/// our schema, so without a fixed path a second connection would look for the migrations elsewhere.
+#[cfg(test)]
+pub(crate) async fn test_pool(url: &str) -> anyhow::Result<PgPool> {
+    let options = PgConnectOptions::from_str(url)?.options([("search_path", "public")]);
+    let pool = PgPool::connect_with(options).await?;
+    migrate(&pool).await?;
+    Ok(pool)
+}
+
 /// Creates and verifies a bounded PostgreSQL pool.
 ///
 /// # Errors
@@ -192,26 +202,28 @@ pub async fn ready(pool: &PgPool) -> bool {
 
 #[derive(Clone, Copy, Debug, sqlx::FromRow)]
 struct RoleCapabilities {
-    rolsuper: bool,
-    rolbypassrls: bool,
-}
-
-impl RoleCapabilities {
-    const fn bypasses_row_level_security(self) -> bool {
-        self.rolsuper || self.rolbypassrls
-    }
+    /// Superuser or `BYPASSRLS` itself.
+    exempt: bool,
+    /// May become a role that is, with `SET ROLE`.
+    may_become_exempt: bool,
+    /// Owns a table whose rules do not hold back its owner.
+    owns_unforced_table: bool,
 }
 
 /// Verifies that an API connection cannot bypass tenant row-level security.
 ///
 /// # Errors
 ///
-/// Returns an error when the effective role cannot be inspected or has
-/// superuser/`BYPASSRLS` authority.
+/// Returns an error when the effective role cannot be inspected, has
+/// superuser/`BYPASSRLS` authority, may take it, or owns a table whose rules do
+/// not apply to its owner.
 pub async fn verify_tenant_isolated_role(pool: &PgPool) -> anyhow::Result<()> {
     let capabilities = role_capabilities(pool).await?;
-    if capabilities.bypasses_row_level_security() {
+    if capabilities.exempt || capabilities.may_become_exempt {
         bail!("API database role must not be SUPERUSER or BYPASSRLS");
+    }
+    if capabilities.owns_unforced_table {
+        bail!("API database role must not own tables whose row rules skip their owner");
     }
     Ok(())
 }
@@ -224,7 +236,7 @@ pub async fn verify_tenant_isolated_role(pool: &PgPool) -> anyhow::Result<()> {
 /// superuser and `BYPASSRLS` authority.
 pub async fn verify_cross_tenant_role(pool: &PgPool) -> anyhow::Result<()> {
     let capabilities = role_capabilities(pool).await?;
-    if !capabilities.bypasses_row_level_security() {
+    if !capabilities.exempt {
         bail!("worker database role requires SUPERUSER or BYPASSRLS");
     }
     Ok(())
@@ -232,9 +244,21 @@ pub async fn verify_cross_tenant_role(pool: &PgPool) -> anyhow::Result<()> {
 
 async fn role_capabilities(pool: &PgPool) -> anyhow::Result<RoleCapabilities> {
     sqlx::query_as::<_, RoleCapabilities>(
-        "SELECT rolsuper, rolbypassrls \
-           FROM pg_catalog.pg_roles \
-          WHERE rolname = current_user",
+        "SELECT own.rolsuper OR own.rolbypassrls AS exempt, \
+                EXISTS ( \
+                    SELECT 1 FROM pg_catalog.pg_roles AS other \
+                     WHERE (other.rolsuper OR other.rolbypassrls) \
+                       AND pg_catalog.pg_has_role(own.oid, other.oid, 'MEMBER') \
+                ) AS may_become_exempt, \
+                EXISTS ( \
+                    SELECT 1 FROM pg_catalog.pg_class AS held \
+                      JOIN pg_catalog.pg_namespace AS schema ON schema.oid = held.relnamespace \
+                     WHERE schema.nspname = 'briefcase' AND held.relrowsecurity \
+                       AND NOT held.relforcerowsecurity \
+                       AND pg_catalog.pg_has_role(own.oid, held.relowner, 'USAGE') \
+                ) AS owns_unforced_table \
+           FROM pg_catalog.pg_roles AS own \
+          WHERE own.rolname = current_user",
     )
     .fetch_optional(pool)
     .await
@@ -308,31 +332,41 @@ async fn install_transaction_context(
 
 #[cfg(test)]
 mod tests {
-    use super::RoleCapabilities;
+    use super::{verify_cross_tenant_role, verify_tenant_isolated_role};
 
-    #[test]
-    fn role_capability_distinguishes_tenant_and_cross_tenant_principals() {
-        assert!(
-            RoleCapabilities {
-                rolsuper: true,
-                rolbypassrls: false,
-            }
-            .bypasses_row_level_security()
-        );
-        assert!(
-            RoleCapabilities {
-                rolsuper: false,
-                rolbypassrls: true,
-            }
-            .bypasses_row_level_security()
-        );
-        assert!(
-            !RoleCapabilities {
-                rolsuper: false,
-                rolbypassrls: false,
-            }
-            .bypasses_row_level_security()
-        );
+    /// A pool whose statements run as `role`.
+    async fn pool_as(admin: &sqlx::PgPool, role: &'static str) -> anyhow::Result<sqlx::PgPool> {
+        Ok(sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .after_connect(move |connection, _| {
+                Box::pin(async move {
+                    sqlx::query("SELECT set_config('role', $1, false)")
+                        .bind(role)
+                        .execute(connection)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .connect_with((*admin.connect_options()).clone())
+            .await?)
+    }
+
+    #[tokio::test]
+    async fn only_a_user_the_row_rules_hold_for_may_serve_requests() -> anyhow::Result<()> {
+        let Ok(url) = std::env::var("BRIEFCASE_TEST_DATABASE_URL") else {
+            eprintln!("skipping: BRIEFCASE_TEST_DATABASE_URL is not set");
+            return Ok(());
+        };
+        let admin = super::test_pool(&url).await?;
+        let api = pool_as(&admin, "briefcase_api").await?;
+        let worker = pool_as(&admin, "briefcase_worker").await?;
+        verify_tenant_isolated_role(&api).await?;
+        assert!(verify_cross_tenant_role(&api).await.is_err());
+        verify_cross_tenant_role(&worker).await?;
+        for powerful in [&worker, &admin] {
+            assert!(verify_tenant_isolated_role(powerful).await.is_err());
+        }
+        Ok(())
     }
 }
 

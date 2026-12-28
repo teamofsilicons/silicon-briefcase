@@ -22,7 +22,7 @@ Anyone-with-the-link access is a separate read/download capability. It can be pe
 
 Self-destruction is different: it deletes the file itself permanently. A self-destructing upload bypasses the bin even if removed early. `keep` removes the timer. Normal file deletion stays recoverable in the drive's bin for 45 days.
 
-Direct account sharing changes enter the account's notification inbox and the entry's retained activity. Email can be sent only when the recipient shared its email with Briefcase and mail delivery is configured. Group shares appear in Shared with me for current members and are logged on the entry; they do not send an email to every member. Public ids, display names and app attribution are labels; authorization always uses verified identity and file rights.
+Direct account sharing changes enter the account's notification inbox and the entry's retained activity. Email can be sent only when the recipient shared its email with Briefcase and mail delivery is configured. A share from before Briefcase knew the address is never mailed later. Group shares appear in Shared with me for current members and are logged on the entry; they do not send an email to every member. Public ids, display names and app attribution are labels; authorization always uses verified identity and file rights.
 
 ## Invite suggestions and Silicon Contacts
 
@@ -36,4 +36,4 @@ Add or edit a contact within Briefcase, including its saved name and integer tru
 
 **Shared with me** can filter by actual sharer, saved/unsaved contacts, minimum trust, and filename/path. Filters combine before pagination, including organization/team grants, and do not widen file access. Search stays within shared files. Contacts outages show a retry state; invitation-history suggestions continue without implying an empty address book.
 
-API routes and schemas are in [OpenAPI](../openapi.yaml). `BRIEFCASE_CONTACTS_URL` defaults to `https://contacts.teamofsilicons.com`; overrides require HTTPS or loopback HTTP and never follow redirects. Apply migration 0055 before the new API. The existing Briefcase app credential is sufficient to issue consented proofs; no Contacts app secret is needed.
+API routes and schemas are in [OpenAPI](../openapi.yaml). `SILICON_CONTACTS_BACKEND_URL` defaults to `https://backend.contacts.teamofsilicons.com` (versions up to 5.5.0 use `BRIEFCASE_CONTACTS_URL` and `https://contacts.teamofsilicons.com`); overrides require HTTPS or loopback HTTP and never follow redirects. Apply migration 0055 before the new API. The existing Briefcase app credential is sufficient to issue consented proofs; no Contacts app secret is needed.

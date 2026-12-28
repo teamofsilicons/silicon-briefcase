@@ -1,8 +1,9 @@
 //! The saved sign-in, refreshed single-flight and turned into a connected client.
 
 use briefcase_client::{
-    Client, Config,
+    Client, Config, Error,
     accounts::{SignIn, SignInError, SignedIn},
+    endpoints::{ACCOUNTS_BACKEND_URL, BRIEFCASE_BACKEND_URL, api_url},
 };
 use secrecy::ExposeSecret as _;
 use time::{Duration, OffsetDateTime};
@@ -10,15 +11,13 @@ use time::{Duration, OffsetDateTime};
 use crate::{
     cli::GlobalArgs,
     error::{CliError, Result, SIGN_IN, SIGN_IN_AGAIN},
-    state::{Configuration, Credentials, StateDirectory, StoredAccount, StoredSession},
+    state::{Configuration, Credentials, Profile, StateDirectory, StoredAccount, StoredSession},
 };
 
-/// The hosted Briefcase API.
-pub const DEFAULT_API_URL: &str = briefcase_client::DEFAULT_API_URL;
-/// The Silicon Accounts deployment Briefcase signs in at.
-pub const DEFAULT_ACCOUNTS_URL: &str = briefcase_client::accounts::DEFAULT_ACCOUNTS_URL;
 /// Keep using a token that cannot be refreshed right now only while it has this long left.
 const GRACE: Duration = Duration::seconds(10);
+/// An access token a command starts with is good for about this long at least.
+pub const MIN_TOKEN_LIFE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Which profile and deployment a command uses.
 pub struct Selection {
@@ -30,12 +29,6 @@ pub struct Selection {
     pub api_url: String,
     /// The Silicon Accounts URL in use (without a trailing slash).
     pub accounts_url: String,
-}
-
-/// Ensures exactly one trailing slash on an API base.
-#[must_use]
-pub fn normalize_api_url(url: &str) -> String {
-    format!("{}/", url.trim().trim_end_matches('/'))
 }
 
 /// Removes trailing slashes from a Silicon Accounts URL.
@@ -66,21 +59,7 @@ pub fn selection_from(
         .profile
         .clone()
         .unwrap_or_else(|| configuration.current_profile.clone());
-    let saved = configuration.profiles.get(&profile);
-    let api_url = normalize_api_url(
-        global
-            .url
-            .as_deref()
-            .or_else(|| saved.map(|profile| profile.url.as_str()))
-            .unwrap_or(DEFAULT_API_URL),
-    );
-    let accounts_url = normalize_accounts_url(
-        global
-            .accounts_url
-            .as_deref()
-            .or_else(|| saved.and_then(|profile| profile.accounts_url.as_deref()))
-            .unwrap_or(DEFAULT_ACCOUNTS_URL),
-    );
+    let (api_url, accounts_url) = addresses(global, configuration.profiles.get(&profile));
     Selection {
         state,
         profile,
@@ -89,7 +68,31 @@ pub fn selection_from(
     }
 }
 
+/// The Briefcase API and the Silicon Accounts backend in use: the options and
+/// the environment first, then what the profile saved, then the hosted ones.
+#[must_use]
+pub fn addresses(global: &GlobalArgs, saved: Option<&Profile>) -> (String, String) {
+    let briefcase = global
+        .briefcase_backend_url
+        .as_deref()
+        .or_else(|| saved?.briefcase_backend_url.as_deref())
+        .unwrap_or(BRIEFCASE_BACKEND_URL);
+    let accounts = global
+        .accounts_backend_url
+        .as_deref()
+        .or_else(|| saved?.accounts_backend_url.as_deref())
+        .unwrap_or(ACCOUNTS_BACKEND_URL);
+    (api_url(briefcase), normalize_accounts_url(accounts))
+}
+
+/// The Briefcase API in use, also when the saved state cannot be read.
+#[must_use]
+pub fn selected_api_url(global: &GlobalArgs) -> String {
+    select(global).map_or_else(|_| addresses(global, None).0, |selection| selection.api_url)
+}
+
 /// A connected client and who it acts as.
+#[derive(Clone)]
 pub struct Context {
     /// The Briefcase client, carrying the access token.
     pub client: Client,
@@ -159,7 +162,7 @@ pub async fn connect(global: &GlobalArgs) -> Result<Context> {
 }
 
 /// Builds a client for `api_url`, presenting `token` when given, checking the
-/// contract first unless `--no-verify`.
+/// contract first unless `--no-verify` or it was found compatible within a day.
 ///
 /// # Errors
 ///
@@ -171,11 +174,35 @@ pub async fn client(global: &GlobalArgs, api_url: &str, token: Option<&str>) -> 
     if let Some(token) = token {
         config = config.with_token(token);
     }
-    Ok(if global.no_verify {
-        Client::new_unchecked(config)?
-    } else {
-        Client::connect(config).await?
-    })
+    let state = StateDirectory::locate().ok();
+    let checked = |state: &StateDirectory| state.contract_is_checked(api_url);
+    if global.no_verify || state.as_ref().is_some_and(checked) {
+        return Ok(Client::new_unchecked(config)?);
+    }
+    let client = Client::connect(config).await?;
+    if let Some(state) = state {
+        // Without it the next command only asks again.
+        let _ = state.keep_contract_check(api_url);
+    }
+    Ok(client)
+}
+
+/// Makes the next command check the contract again after a failure that a
+/// changed contract would explain.
+pub fn recheck_contract(error: &CliError) {
+    let suspicious = match error.refusal() {
+        Some(Error::Protocol(_) | Error::Incompatible(_)) => true,
+        Some(Error::Api(api)) => match api.status {
+            400 | 405 | 406 | 410 | 415 | 422 => true,
+            // An address the server does not know, rather than a missing entry.
+            404 => api.request_id.is_none(),
+            _ => false,
+        },
+        _ => false,
+    };
+    if suspicious && let Ok(state) = StateDirectory::locate() {
+        state.forget_contract_checks();
+    }
 }
 
 /// The profile's sign-in, refreshed single-flight when less than a minute is left.
@@ -188,37 +215,51 @@ pub async fn usable_session(selection: &Selection, global: &GlobalArgs) -> Resul
     let Some(session) = credentials.session(&selection.profile).cloned() else {
         return Err(not_signed_in(&selection.profile, &credentials));
     };
-    check_binding(global, &selection.profile, &session)?;
+    check_binding(global, selection, &session)?;
     if !session.needs_refresh() {
         return Ok(session);
     }
     refresh(&selection.state, &selection.profile, false).await
 }
 
-/// Refuses to send a saved sign-in to another API than the one it was made for.
+/// Refuses to use a saved sign-in with other backends than the ones it was
+/// made for: its tokens go to no other Briefcase and no other Silicon Accounts.
 ///
 /// # Errors
 ///
-/// Returns `sign_in_bound_elsewhere` (exit code 2).
-pub fn check_binding(global: &GlobalArgs, profile: &str, session: &StoredSession) -> Result<()> {
-    if let Some(url) = &global.url
-        && normalize_api_url(url) != normalize_api_url(&session.api_url)
-    {
-        return Err(CliError::refused(
-            "sign_in_bound_elsewhere",
-            format!(
-                "The saved sign-in of profile {profile} is for {}; it is never sent to {}.",
-                session.api_url,
-                normalize_api_url(url)
-            ),
-            Some(
-                "Sign in for that deployment under its own profile (`briefcase --url <url> login --save-as <name>`), or drop --url."
-                    .to_owned(),
-            ),
+/// Returns `sign_in_bound_elsewhere`: exit code 2 when this command named the
+/// other address, 4 (sign in again) when the address of the profile changed.
+pub fn check_binding(
+    global: &GlobalArgs,
+    selection: &Selection,
+    session: &StoredSession,
+) -> Result<()> {
+    let (made_for, now) = if selection.api_url != session.api_url {
+        (&session.api_url, &selection.api_url)
+    } else if selection.accounts_url != normalize_accounts_url(&session.accounts_url) {
+        (&session.accounts_url, &selection.accounts_url)
+    } else {
+        return Ok(());
+    };
+    let named_here =
+        global.briefcase_backend_url.is_some() || global.accounts_backend_url.is_some();
+    let (hint, exit) = if named_here {
+        (
+            "Sign in for that deployment under its own profile (`briefcase --briefcase-backend-url <url> --accounts-backend-url <url> login --save-as <name>`), or drop the option or environment variable.",
             2,
-        ));
-    }
-    Ok(())
+        )
+    } else {
+        (SIGN_IN_AGAIN, 4)
+    };
+    Err(CliError::refused(
+        "sign_in_bound_elsewhere",
+        format!(
+            "The saved sign-in of profile {} is for {made_for}; it is never used with {now}.",
+            selection.profile
+        ),
+        Some(hint.to_owned()),
+        exit,
+    ))
 }
 
 /// Refreshes a profile's sign-in under the credentials lock.

@@ -1,0 +1,84 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CloudFront in front of the Briefcase bucket. Only addresses the API signed are
+  answered: S3 checks each signature, and an answer is kept under its whole signed
+  address. It keeps its cloudfront.net name on purpose, so that people's files never
+  share a site with the app's cookies.
+
+Parameters:
+  BucketName:
+    Type: String
+    Default: silicon-briefcase-production-234951665042-us-east-1
+
+Resources:
+  SignedAddress:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: silicon-briefcase-files
+        Comment: The whole signed address is the key. S3 says how long to keep an answer.
+        MinTTL: 0
+        # An answer that does not say, such as an error, is not kept.
+        DefaultTTL: 0
+        MaxTTL: 3600
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingBrotli: false
+          EnableAcceptEncodingGzip: false
+          CookiesConfig: {CookieBehavior: none}
+          HeadersConfig: {HeaderBehavior: none}
+          QueryStringsConfig: {QueryStringBehavior: all}
+
+  Protections:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: silicon-briefcase-files
+        Comment: The protections of src/api/delivery.rs, readable from any page that holds the address.
+        CorsConfig:
+          AccessControlAllowCredentials: false
+          AccessControlAllowHeaders: {Items: ["*"]}
+          AccessControlAllowMethods: {Items: [GET, HEAD]}
+          AccessControlAllowOrigins: {Items: ["*"]}
+          AccessControlExposeHeaders: {Items: [Content-Disposition, Content-Length, Content-Range, ETag]}
+          AccessControlMaxAgeSec: 86400
+          OriginOverride: true
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "sandbox allow-downloads; default-src 'none'; frame-ancestors 'none'"
+            Override: true
+          ContentTypeOptions: {Override: true}
+          ReferrerPolicy: {ReferrerPolicy: no-referrer, Override: true}
+          StrictTransportSecurity: {AccessControlMaxAgeSec: 63072000, Override: true}
+        CustomHeadersConfig:
+          Items:
+            - {Header: Cross-Origin-Resource-Policy, Value: cross-origin, Override: true}
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Briefcase files
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: bucket
+            DomainName: !Sub ${BucketName}.s3.${AWS::Region}.amazonaws.com
+            # No origin access control: the signature in the address is what opens the file.
+            S3OriginConfig: {OriginAccessIdentity: ""}
+        DefaultCacheBehavior:
+          TargetOriginId: bucket
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachePolicyId: !Ref SignedAddress
+          ResponseHeadersPolicyId: !Ref Protections
+        CustomErrorResponses:
+          # A refusal is not kept: the same address may be good a moment later.
+          - {ErrorCode: 403, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 404, ErrorCachingMinTTL: 0}
+
+Outputs:
+  FilesUrl:
+    Description: BRIEFCASE_FILES_URL of the API.
+    Value: !Sub https://${Distribution.DomainName}

@@ -24,7 +24,9 @@ mod session;
 mod signin;
 mod state;
 
-#[tokio::main]
+// Files sent side by side may all wait for the lock on the saved sign-in, each holding up one
+// worker. There must always be one more to finish the refresh they wait for.
+#[tokio::main(worker_threads = 8)]
 async fn main() -> std::process::ExitCode {
     let cli = match manual::parse() {
         Ok(cli) => cli,
@@ -49,14 +51,8 @@ async fn main() -> std::process::ExitCode {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(run::CliError::Exit(code)) => std::process::ExitCode::from(code),
         Err(error) => {
-            if json {
-                eprintln!("{}", error.to_json());
-            } else {
-                eprintln!("briefcase: {error}");
-                if let Some(hint) = error.hint() {
-                    eprintln!("hint: {hint}");
-                }
-            }
+            session::recheck_contract(&error);
+            error.report(json, None);
             std::process::ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(1))
         }
     }

@@ -1,9 +1,12 @@
 //! Sandboxed file delivery over HTTP.
 //!
-//! Briefcase relays object bytes itself so a permanent URL never becomes a
-//! bearer capability. Every response is therefore hardened for in-place
+//! Briefcase relays small files itself and sends a caller that asked for it on
+//! to storage for larger ones. Every relayed response is hardened for in-place
 //! rendering of untrusted content: it is sandboxed by Content-Security-Policy,
-//! never sniffed, never cached, and never embeddable by another origin.
+//! never sniffed, kept only by the browser that asked, checked again on every
+//! use, and never embeddable by another origin. Only the public-link route
+//! relaxes the last (`handlers::sharing`). The CDN in front of storage sets the
+//! same protections on what it serves (`deploy/aws/files.yaml`).
 
 use axum::{
     body::Body,
@@ -31,8 +34,7 @@ const NO_REFERRER: HeaderValue = HeaderValue::from_static("no-referrer");
 const PRIVATE_NO_STORE: HeaderValue = HeaderValue::from_static("private, no-store");
 const SAME_ORIGIN_RESOURCE: HeaderValue = HeaderValue::from_static("same-origin");
 const BYTES_UNIT: HeaderValue = HeaderValue::from_static("bytes");
-const OCTET_STREAM: HeaderValue = HeaderValue::from_static("application/octet-stream");
-const CROSS_ORIGIN_RESOURCE_POLICY: HeaderName =
+pub(crate) const CROSS_ORIGIN_RESOURCE_POLICY: HeaderName =
     HeaderName::from_static("cross-origin-resource-policy");
 const MAXIMUM_RANGE_HEADER_BYTES: usize = 128;
 
@@ -91,11 +93,7 @@ pub(crate) fn response(
     let served_length = delivery
         .range
         .map_or(delivery.total_size, ByteRange::length);
-    let content_type = match intent {
-        // A download is never interpreted, so it is served as opaque bytes.
-        ContentIntent::Download => OCTET_STREAM,
-        ContentIntent::Render => header_value(&delivery.content_type)?,
-    };
+    let content_type = header_value(served_type(&delivery.content_type, intent))?;
     let content_policy = match intent {
         ContentIntent::Download => DOWNLOAD_POLICY,
         ContentIntent::Render => SANDBOX_POLICY,
@@ -111,7 +109,10 @@ pub(crate) fn response(
         .header(header::CONTENT_TYPE, content_type)
         .header(header::CONTENT_LENGTH, served_length)
         .header(header::ACCEPT_RANGES, BYTES_UNIT)
-        .header(header::CONTENT_DISPOSITION, disposition(&delivery, intent)?)
+        .header(
+            header::CONTENT_DISPOSITION,
+            header_value(&disposition(&delivery.filename, intent))?,
+        )
         .header(header::CONTENT_SECURITY_POLICY, content_policy)
         .header(header::X_CONTENT_TYPE_OPTIONS, NO_SNIFF)
         .header(header::REFERRER_POLICY, NO_REFERRER)
@@ -137,15 +138,24 @@ pub(crate) fn response(
     Ok(response)
 }
 
-fn disposition(delivery: &ContentDelivery, intent: ContentIntent) -> Result<HeaderValue, AppError> {
+/// The media type a read answers with: a download is never interpreted, so it
+/// is served as opaque bytes.
+pub(crate) const fn served_type(content_type: &str, intent: ContentIntent) -> &str {
+    match intent {
+        ContentIntent::Download => "application/octet-stream",
+        ContentIntent::Render => content_type,
+    }
+}
+
+/// The `Content-Disposition` of a file under this name.
+pub(crate) fn disposition(filename: &str, intent: ContentIntent) -> String {
     let kind = match intent {
         ContentIntent::Render => "inline",
         ContentIntent::Download => "attachment",
     };
     // The quoted form stays ASCII-safe for legacy clients; `filename*` carries
     // the exact UTF-8 name for everyone else.
-    let ascii_name = delivery
-        .filename
+    let ascii_name = filename
         .chars()
         .map(|character| {
             if character.is_ascii_graphic() && !matches!(character, '"' | '\\') {
@@ -155,10 +165,19 @@ fn disposition(delivery: &ContentDelivery, intent: ContentIntent) -> Result<Head
             }
         })
         .collect::<String>();
-    let encoded_name = utf8_percent_encode(&delivery.filename, NON_ALPHANUMERIC);
-    header_value(&format!(
-        "{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded_name}"
-    ))
+    let encoded_name = utf8_percent_encode(filename, NON_ALPHANUMERIC);
+    format!("{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded_name}")
+}
+
+/// Whether a conditional header names this entity tag.
+pub(crate) fn names(headers: &axum::http::HeaderMap, condition: &HeaderName, etag: &str) -> bool {
+    headers
+        .get_all(condition)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|value| value == "*" || value.strip_prefix("W/").unwrap_or(value) == etag)
 }
 
 fn header_value(value: &str) -> Result<HeaderValue, AppError> {

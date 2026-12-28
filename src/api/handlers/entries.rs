@@ -6,17 +6,19 @@ use axum::{
         Path, Query, State,
         rejection::{JsonRejection, PathRejection, QueryRejection},
     },
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
+use tracing::warn;
 use uuid::Uuid;
 
 use crate::{
     application::{
         context::ExecutionContext,
         service::{
-            CONTENTS_PAGE_SIZE, CreateFolderCommand, InitialPermission, ListBinQuery,
-            ListEntriesQuery as ServiceListEntriesQuery, MetadataRepository as _, PageRequest,
-            RestoreBinEntryCommand, SearchQuery, UpdateEntryCommand,
+            CONTENTS_PAGE_SIZE, CreateFolderCommand, EntryListItem, InitialPermission,
+            ListBinQuery, ListEntriesQuery as ServiceListEntriesQuery, MetadataRepository as _,
+            PageRequest, RestoreBinEntryCommand, SearchQuery, UpdateEntryCommand,
         },
     },
     domain::{
@@ -25,6 +27,7 @@ use crate::{
         filter::FilterQuery,
         ids::EntryId,
         permission::{AccessRight, EntryVisibility, GrantedAccess},
+        preview::render_svg,
     },
     error::AppError,
 };
@@ -189,6 +192,69 @@ pub(crate) async fn get_entry(
     ))
 }
 
+/// Returns a generated preview image for a visible file. The worker normally
+/// serves the persisted image, while the deterministic fallback keeps the API
+/// useful immediately after an upload.
+pub(crate) async fn preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<Uuid>, PathRejection>,
+) -> Result<Response, AppError> {
+    let entry_id = extract::entry_id(extract::path(path)?)?;
+    let resource = entry_id.to_string();
+    let context = extract::authenticate(&state, &headers, Action::ReadContent, &resource).await?;
+    let context = drives::for_entry(&state, context, entry_id).await?;
+    let item = state
+        .metadata
+        .visible_entry(&context, entry_id)
+        .await
+        .map_err(metadata_error)?;
+    let EntryListItem::Full(view) = item else {
+        return Err(AppError::NotFound);
+    };
+    if view.entry.kind != crate::domain::entry::EntryKind::File {
+        return Err(AppError::NotFound);
+    }
+    let persisted = state
+        .metadata
+        .entry_preview(&context, entry_id)
+        .await
+        .map_err(metadata_error)?;
+    let (content_type, bytes) = persisted.map_or_else(
+        || {
+            (
+                "image/svg+xml".to_owned(),
+                render_svg(
+                    view.entry.name.as_str(),
+                    view.entry.content_type.as_deref(),
+                    view.entry.size,
+                    None,
+                ),
+            )
+        },
+        |preview| (preview.content_type, preview.bytes),
+    );
+    let mut response = (
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_str(&content_type).map_err(|_| AppError::Internal {
+                category: "preview_content_type",
+            })?,
+        )],
+        bytes,
+    )
+        .into_response();
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("inline"),
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    Ok(response)
+}
+
 /// Returns the retained "who did what, when" history of one entry.
 pub(crate) async fn entry_activity(
     State(state): State<AppState>,
@@ -327,9 +393,25 @@ pub(crate) async fn search(
     let query = SearchQuery::new(query.q, query.limit.unwrap_or(20))
         .map_err(|_| AppError::validation("invalid_search"))?;
     let contexts = search_scope(&state, context.clone()).await?;
-    let results = extract::scoped(&context, state.metadata.search_drives(&contexts, &query))
-        .await
-        .map_err(metadata_error)?;
+    let embedding = if let Some(gemini) = &state.gemini {
+        match gemini.embed_query(&query.query).await {
+            Ok(vector) => Some(vector),
+            Err(error) => {
+                warn!(event = "search_embedding_failed", error = %error, "falling back to lexical search");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let results = extract::scoped(
+        &context,
+        state
+            .metadata
+            .search_drives_with_embedding(&contexts, &query, embedding.as_deref()),
+    )
+    .await
+    .map_err(metadata_error)?;
     let drives = results
         .iter()
         .map(|result| result.entry.entry.organization_id.as_str().to_owned())

@@ -229,7 +229,7 @@ pub(super) async fn run(global: &GlobalArgs, args: &AppRequestArgs, output: Outp
     // Validated before any network call; the value is never echoed.
     let proof = Proof::new(proof)?;
     // A proof is the whole credential: no saved sign-in is loaded or sent.
-    let client = session::client(global, &api_url(global), None).await?;
+    let client = session::client(global, &session::selected_api_url(global), None).await?;
     let result = prepared
         .execute(&client, proof, destination, capability_destination, output)
         .await;
@@ -298,7 +298,7 @@ pub(super) async fn transfer(
         prompt_secret("Private upload capability: ")?
     };
     let capability = UploadCapability::new(capability)?;
-    let client = session::client(global, &api_url(global), None).await?;
+    let client = session::client(global, &session::selected_api_url(global), None).await?;
     let result = client
         .transfer_delegated_upload(upload_id, capability, &UploadSource::File(file.to_owned()))
         .await;
@@ -314,14 +314,6 @@ pub(super) async fn transfer(
             Err(error.into())
         }
     }
-}
-
-/// The API URL: `--url`, else the saved profile's, else the hosted service.
-fn api_url(global: &GlobalArgs) -> String {
-    session::select(global).map_or_else(
-        |_| session::normalize_api_url(global.url.as_deref().unwrap_or(session::DEFAULT_API_URL)),
-        |selection| selection.api_url,
-    )
 }
 
 fn upload_status(status: &DelegatedUploadStatus, output: Output) {

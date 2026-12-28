@@ -1,6 +1,6 @@
 # HTTP operation reference
 
-Generated from the current [OpenAPI contract](../../openapi.yaml). API namespace `/api/v1`, contract 5.3.0. [Authentication and conventions](README.md) apply. Schemas in OpenAPI are authoritative. For workflows and request examples, see [Build an interface](../interfaces.md).
+Generated from the current [OpenAPI contract](../../openapi.yaml). API namespace `/api/v1`, contract 5.5.0. [Authentication and conventions](README.md) apply. Schemas in OpenAPI are authoritative. For workflows and request examples, see [Build an interface](../interfaces.md).
 
 ## List this account’s organizations and available sharing targets
 
@@ -345,11 +345,30 @@ Briefcase relays the bytes itself, so the response is always bound to a current 
 | --- | --- | --- |
 | `entry_id` | path | yes |
 | `Range` | header | no |
+| `direct` | query | no |
+| `light` | query | no |
 
 | Response | Meaning |
 | --- | --- |
 | 200 | Complete file bytes |
 | 206 | Requested byte range of the file |
+| 304 | The file is still the one If-None-Match names |
+| 307 | The file is at `Location`, for up to two hours |
+| default | Error |
+
+## Read the generated preview image for a file
+
+`GET /entries/{entry_id}/preview` · `readEntryPreview`
+
+Returns the private inline image generated for the current file version. Interfaces can use this URL for thumbnails or a document preview when a format-specific renderer is unavailable. The response is private and is not cacheable across accounts.
+
+| Parameter | Location | Required |
+| --- | --- | --- |
+| `entry_id` | path | yes |
+
+| Response | Meaning |
+| --- | --- |
+| 200 | SVG or PNG preview image |
 | default | Error |
 
 ## Download current file bytes as an attachment
@@ -362,11 +381,15 @@ Streams file bytes or a tar.zst folder archive. Folder archives include only ent
 | --- | --- | --- |
 | `entry_id` | path | yes |
 | `Range` | header | no |
+| `direct` | query | no |
+| `light` | query | no |
 
 | Response | Meaning |
 | --- | --- |
 | 200 | Complete file bytes |
 | 206 | Requested byte range of the file |
+| 304 | The file is still the one If-None-Match names |
+| 307 | The file is at `Location`, for up to two hours |
 | default | Error |
 
 ## Upload a file of any supported size
@@ -393,6 +416,41 @@ Two limits apply to the drive the file lands in, whoever uploads it: 100 GiB of 
 | 413 | The file exceeds the 5 TiB maximum |
 | 429 | The drive's daily upload allowance is spent; Retry-After gives the seconds until it resets at 00:00 UTC |
 | 507 | The drive has no storage capacity left |
+| default | Error |
+
+## Upload a file straight to storage, in parts
+
+`POST /uploads/direct` · `uploadFileDirectly`
+
+The fast way to send a file larger than 8 MiB: the bytes never pass through Briefcase, and several parts can travel at once. Send the file's name, size and SHA-256 with the SHA-256 of every part. The part size is the file's size divided by 1,000, rounded up to a whole MiB and never under 8 MiB; the last part is what is left.
+
+Storage answers `202` with a link for every part it does not hold yet. `PUT` each part to its `url` with exactly the `headers` listed for it and no credentials, then repeat this same call with the same Idempotency-Key: `201` is the stored file, and another `202` lists what is still missing. That one rule covers a lost connection, a restarted sender and expired links. Links last one hour; the upload may be continued for 24.
+
+Everything `POST /uploads` says about the destination, permissions, versions, allowances and `self_destruct_minutes` holds here too. A drive that keeps its files in its owner's own bucket answers `409 direct_upload_unavailable`: use `POST /uploads`. Web pages of any origin may call this with an access token.
+
+| Parameter | Location | Required |
+| --- | --- | --- |
+| `Idempotency-Key` | header | yes |
+
+A request body is required.
+
+| Response | Meaning |
+| --- | --- |
+| 201 | File created, or a new version published on the existing file |
+| 202 | Parts still to send |
+| 429 | The drive's daily upload allowance is spent; Retry-After gives the seconds until it resets at 00:00 UTC |
+| 507 | The drive has no storage capacity left |
+| default | Error |
+
+## Get a ticket for one upload from a page of Briefcase's website
+
+`POST /uploads/tickets` · `createUploadTicket`
+
+For Briefcase's own website, whose server keeps the sign-in and cannot relay large files. The server asks for a ticket with the access token; the page then sends its file to `url` as `POST /uploads` describes, with the ticket in `X-Briefcase-Upload-Ticket` instead of an `Authorization` header. The page cannot read the token inside. A ticket starts uploads for five minutes, only while the sign-in lasts, and is good for no other operation. Only the website's own origin (`SILICON_BRIEFCASE_URL`) may use one from a browser.
+
+| Response | Meaning |
+| --- | --- |
+| 201 | The ticket and where to send the file |
 | default | Error |
 
 ## listPermissions
@@ -605,6 +663,29 @@ Sends only the capability issued by the reservation. Do not send an access token
 | 413 | Content exceeds the reservation or maximum size |
 | default | Error |
 
+## Send a reserved upload straight to storage, in parts
+
+`POST /obo/uploads/{upload_id}/parts` · `transferDelegatedUploadDirectly`
+
+Instead of `PUT …/content`: whoever holds the reservation's capability, a web page of any origin included, sends the bytes to storage itself. The part size is the reserved size divided by 1,000, rounded up to a whole MiB and never under 8 MiB; the last part is what is left.
+
+`202` lists a link for every part storage does not hold yet: `PUT` each to its `url` with exactly the `headers` listed for it, then repeat this call. `200` with state `staged` means every byte arrived, and the app commits as usual; the capability is spent then, so a repeat after a lost answer is `404` and the status operation tells what happened. `409 direct_upload_unavailable` means the drive keeps its files in its owner's own bucket: use `PUT …/content`.
+
+| Parameter | Location | Required |
+| --- | --- | --- |
+| `X-Org-ID` | header | no |
+| `upload_id` | path | yes |
+
+A request body is required.
+
+| Response | Meaning |
+| --- | --- |
+| 200 | Exact bytes are privately staged |
+| 202 | Parts still to send |
+| 404 | No open reservation has this upload id and capability |
+| 409 | Transfer cannot start in the current lifecycle state, or this drive takes no direct uploads |
+| default | Error |
+
 ## Create a child folder for a represented member
 
 `POST /obo/folders/create` · `createFolderOnBehalfOfMember`
@@ -711,6 +792,17 @@ Limits default to 100 GiB of uploads per UTC day and 1 PiB of storage, and eithe
 | 200 | Consumption and limits |
 | default | Error |
 
+## Report used storage for the Carbon and its Silicons
+
+`GET /usage/storage` · `readStorageUsage`
+
+Returns exact retained bytes only. `used_bytes` is the total across the signed-in Carbon and the Silicons it looks after. `carbon_used_bytes` is the Carbon-owned portion, and `silicons` contains one tally per Silicon drive. Limits, tiers and remaining capacity are not included.
+
+| Response | Meaning |
+| --- | --- |
+| 200 | Used storage grouped by owner |
+| default | Error |
+
 ## List a drive's recoverable entries, newest deletion first
 
 `GET /bin` · `listBin`
@@ -769,12 +861,15 @@ The address mirrors the folder structure below the drive's owner, for example `/
 | `owner` | path | yes |
 | `path` | path | yes |
 | `disposition` | query | no |
+| `direct` | query | no |
 | `Range` | header | no |
 
 | Response | Meaning |
 | --- | --- |
 | 200 | Entry metadata, or complete file bytes when a disposition is requested |
 | 206 | Requested byte range of the file |
+| 304 | The file is still the one If-None-Match names |
+| 307 | The file is at `Location`, for up to two hours |
 | 308 | The owner gave up the id the address used; the same address under the owner's current id |
 | default | Error |
 
@@ -971,10 +1066,14 @@ What anyone with the link may read, at `/public/{owner}/{path}`. The owner is a 
 | `path` | path | yes |
 | `view` | query | no |
 | `cursor` | query | no |
+| `direct` | query | no |
+| `light` | query | no |
 
 | Response | Meaning |
 | --- | --- |
 | 200 | Success |
+| 304 | The file is still the one If-None-Match names |
+| 307 | The file is at `Location`, for up to two hours |
 | 308 | The owner gave up the id the address used; the same address under the owner's current id |
 | default | Error |
 

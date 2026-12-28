@@ -60,7 +60,7 @@ pub(super) async fn check_upload(
     transaction: &mut Transaction<'_, Postgres>,
     bytes: u64,
 ) -> Result<(), AppError> {
-    let pending = pending_delegated_bytes(transaction).await?;
+    let pending = pending_bytes(transaction).await?;
     let result = read_usage(transaction)
         .await?
         .admits_upload(with_pending(bytes, pending)?);
@@ -77,7 +77,7 @@ pub(super) async fn check_storage(
     transaction: &mut Transaction<'_, Postgres>,
     bytes: u64,
 ) -> Result<(), AppError> {
-    let pending = pending_delegated_bytes(transaction).await?;
+    let pending = pending_bytes(transaction).await?;
     let result = read_usage(transaction)
         .await?
         .admits_storage(with_pending(bytes, pending)?);
@@ -95,7 +95,7 @@ pub(super) async fn charge_upload(
     bytes: u64,
 ) -> Result<(), AppError> {
     let usage = lock_usage(transaction, bytes).await?;
-    let pending = pending_delegated_bytes(transaction).await?;
+    let pending = pending_bytes(transaction).await?;
     // The daily counter now includes this upload while the stored counter does
     // not: the version row that moves it is inserted next. Asking whether the
     // organization still admits these bytes therefore answers both questions
@@ -120,7 +120,7 @@ pub(super) async fn charge_storage(
     bytes: u64,
 ) -> Result<(), AppError> {
     let usage = lock_usage(transaction, 0).await?;
-    let pending = pending_delegated_bytes(transaction).await?;
+    let pending = pending_bytes(transaction).await?;
     let result = usage.admits_storage(with_pending(bytes, pending)?);
     map_exhaustion(result)
 }
@@ -135,18 +135,24 @@ pub(super) async fn reserve_delegated_upload(
     bytes: u64,
 ) -> Result<(), AppError> {
     let usage = lock_usage(transaction, 0).await?;
-    let pending = pending_delegated_bytes(transaction).await?;
+    let pending = pending_bytes(transaction).await?;
     let result = usage.admits_upload(with_pending(bytes, pending)?);
     map_exhaustion(result)
 }
 
-async fn pending_delegated_bytes(
-    transaction: &mut Transaction<'_, Postgres>,
-) -> Result<u64, AppError> {
+/// What uploads under way may still bring: storage holds their bytes before the counters do.
+async fn pending_bytes(transaction: &mut Transaction<'_, Postgres>) -> Result<u64, AppError> {
     let pending = sqlx::query_scalar::<_, i64>(
-        "SELECT COALESCE(sum(size_bytes), 0)::bigint FROM briefcase.delegated_uploads \
-          WHERE org_id = briefcase.current_org_id() \
-            AND status IN ('reserved', 'receiving', 'staged', 'cleanup_pending')",
+        "SELECT COALESCE(sum(size_bytes), 0)::bigint FROM ( \
+             SELECT size_bytes FROM briefcase.delegated_uploads \
+              WHERE org_id = briefcase.current_org_id() \
+                AND status IN ('reserved', 'receiving', 'staged', 'cleanup_pending') \
+             UNION ALL \
+             SELECT declared_size_bytes FROM briefcase.multipart_uploads \
+              WHERE org_id = briefcase.current_org_id() \
+                AND status IN ('initiated', 'uploading') \
+                AND expires_at > clock_timestamp() \
+         ) AS pending",
     )
     .fetch_one(&mut **transaction)
     .await

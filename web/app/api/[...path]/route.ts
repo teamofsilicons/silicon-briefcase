@@ -1,14 +1,15 @@
 /**
- * /api/* → {APP_API_URL}/*: the API proxy. The browser calls this origin with its sealed session cookie; this handler
+ * /api/* → {SILICON_BRIEFCASE_BACKEND_URL}/api/*: the API proxy. The browser calls this origin with its sealed session cookie; this handler
  * unseals it, refreshes the access token only when it has under 30 seconds left (the browser's session keeper and page
  * loads refresh well before that), and forwards the request to the app's service with `Authorization: Bearer`:
  *
- *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{APP_API_URL}/v1/items?q=x`), the body streamed,
+ *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{SILICON_BRIEFCASE_BACKEND_URL}/api/v1/items?q=x`), the body streamed,
  *   and only the headers in lib/server/forward.ts (cookies and the browser's own Authorization never leave this site).
  *
- * The answer comes back streamed with its status and an allowlist of headers, marked private and no-store. A 401 from
- * the service means the sign-in is no longer accepted: the session cookie is cleared and the browser hears 401, so the
- * page sends the Carbon to sign in again. State-changing requests must come from this site's pages (Origin check).
+ * The answer comes back streamed with its status and an allowlist of headers, private to this browser and not kept
+ * unless the service says it may be. A 401 from the service means the sign-in is no longer accepted: the session cookie
+ * is cleared and the browser hears 401, so the page sends the Carbon to sign in again. State-changing requests must come
+ * from this site's pages (Origin check).
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { EnvError, serverEnv } from "@/lib/server/env";
@@ -79,7 +80,7 @@ async function handle(request: NextRequest): Promise<NextResponse> {
 
   const bodyless = method === "HEAD" || upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
   const response = new NextResponse(bodyless ? null : upstream.body, { status: upstream.status, headers: relayResponseHeaders(upstream.headers) });
-  if (/^v1\/(entries\/[^/]+\/(content|download)|paths\/)/.test(path) && !upstream.headers.get("content-type")?.includes("application/json")) response.headers.set("content-security-policy", "default-src 'none'; sandbox; style-src 'unsafe-inline'");
+  if (/^v1\/(entries\/[^/]+\/(content|download|preview)|paths\/)/.test(path) && !upstream.headers.get("content-type")?.includes("application/json")) response.headers.set("content-security-policy", "default-src 'none'; sandbox; style-src 'unsafe-inline'");
   if (rotated) writeSession(response, session);
   return response;
 }

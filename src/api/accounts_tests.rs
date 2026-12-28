@@ -18,7 +18,7 @@ use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_string_contains, method, path},
+    matchers::{body_string_contains, header as carries, method, path},
 };
 
 use super::{
@@ -94,6 +94,7 @@ async fn fixture_at(
         .await?;
     let server = MockServer::start().await;
     let issuer = TestIssuer::new(11, "k-test", &server.uri());
+    issuer.names_itself(&server).await;
     Mock::given(method("GET"))
         .and(path("/.well-known/jwks.json"))
         .respond_with(ResponseTemplate::new(200).set_body_json(issuer.jwks_json()))
@@ -313,6 +314,55 @@ fn error_code(body: &Value) -> &str {
     body["error"]["code"].as_str().unwrap_or_default()
 }
 
+/// The website never asks for `/me`, so any request has to bring the email a Carbon shared.
+#[tokio::test]
+async fn any_request_learns_a_shared_email_and_no_other() -> anyhow::Result<()> {
+    let Some(f) = fixture("").await? else {
+        return Ok(());
+    };
+    // Who, what its sign-in shares, its email at Silicon Accounts, how often Briefcase may ask.
+    let people = [
+        ("ada", "profile email", Some("ada@people.example"), 1),
+        ("ben", "profile", Some("ben@people.example"), 0),
+        ("cleo", "profile email", None, 1),
+    ];
+    let mut signed_in = Vec::new();
+    for (name, scope, email, asked) in people {
+        let (uuid, id) = (f.uuid(name), f.id(&format!("c:{name}")));
+        let mut claims = f.issuer.claims(&uuid, "carbon", &id, 0, 1_800);
+        claims["scope"] = json!(scope);
+        let token = f.issuer.sign(&claims);
+        Mock::given(method("GET"))
+            .and(path("/v1/userinfo"))
+            .and(carries("authorization", format!("Bearer {token}").as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "uuid": uuid, "membership_id": format!("briefcase:{uuid}"), "kind": "carbon",
+                "id": id, "display_name": name, "pfp_url": "https://pfp.example/a.png",
+                "version": 4, "sub": uuid, "email": email,
+            })))
+            .expect(asked)
+            .mount(&f.server)
+            .await;
+        signed_in.push((uuid, token));
+    }
+    for _ in 0..3 {
+        for (_, token) in &signed_in {
+            let (status, body) = f.bearer(Method::GET, "/api/v1/drives", token, None).await?;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+    }
+    let mut known = Vec::new();
+    for (uuid, _) in &signed_in {
+        known.push(f.account_row(uuid).await?["email"].clone());
+    }
+    assert_eq!(
+        known,
+        [json!("ada@people.example"), Value::Null, Value::Null]
+    );
+    f.server.verify().await;
+    Ok(())
+}
+
 #[tokio::test]
 async fn me_verifies_access_tokens_and_records_the_account() -> anyhow::Result<()> {
     let Some(f) = fixture("").await? else {
@@ -342,6 +392,9 @@ async fn me_verifies_access_tokens_and_records_the_account() -> anyhow::Result<(
         ),
         (json!({"exp": 1_000_000_000_i64}), "token_expired"),
         (json!({"kind": null}), "token_missing_kind"),
+        // An OIDC id_token is signed with the same key but has neither of these.
+        (json!({"fid": null}), "token_missing_claim"),
+        (json!({"mid": null}), "token_missing_claim"),
         (json!({"sub": "not a uuid"}), "token_invalid_subject"),
     ] {
         let mut claims = f.issuer.claims(&ada, "carbon", &ada_id, 0, 1_800);
@@ -593,6 +646,7 @@ async fn sharing_resolves_ids_through_accounts_and_sensitive_changes_introspect(
     assert_eq!(error_code(&body), "token_revoked");
 
     f.server.reset().await;
+    f.issuer.names_itself(&f.server).await;
     Mock::given(method("GET"))
         .and(path("/.well-known/jwks.json"))
         .respond_with(ResponseTemplate::new(200).set_body_json(f.issuer.jwks_json()))
@@ -1505,6 +1559,7 @@ async fn interface_requests_refuse_ended_or_wrong_class_sessions_on_every_surfac
         (503, json!({})),
     ] {
         f.server.reset().await;
+        f.issuer.names_itself(&f.server).await;
         Mock::given(method("POST"))
             .and(path("/v1/oauth/introspect"))
             .respond_with(ResponseTemplate::new(status).set_body_json(answer))
@@ -1546,6 +1601,7 @@ async fn interface_requests_refuse_ended_or_wrong_class_sessions_on_every_surfac
         }
     }
     f.server.reset().await;
+    f.issuer.names_itself(&f.server).await;
     f.stub_introspection(true, &ada).await;
     assert_eq!(
         f.bearer(Method::GET, "/api/v1/entries", &token, None)

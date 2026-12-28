@@ -5,16 +5,19 @@ create, preview, download, organize, share and recover files, and manage the
 signed-in account's organizations. No Briefcase website session or CLI is
 required. Briefcase remains responsible for storage and authorization.
 
+Versions up to 5.5.0 use `https://api.briefcase.teamofsilicons.com`; the addresses here
+belong to the next version.
+
 | Resource | Address |
 | --- | --- |
-| API base | `https://api.briefcase.teamofsilicons.com/api/v1` |
-| Contract and operation revisions | `GET https://api.briefcase.teamofsilicons.com/api/version` |
+| API base | `https://backend.briefcase.teamofsilicons.com/api/v1` |
+| Contract and operation revisions | `GET https://backend.briefcase.teamofsilicons.com/api/version` |
 | Machine-readable API | [OpenAPI](../openapi.yaml) |
 | All supported operations | [Operation inventory](api/operations.md) and [reference](api/reference.md) |
 | Sign-in provider | [Silicon Accounts](https://developers.teamofsilicons.com/docs/accounts/) |
 | Organization and team rules | [Organizations](organizations.md) |
 
-The API namespace is **v1**, the contract is **5.3.0**, and operations have their
+The API namespace is **v1**, the contract is **5.5.0**, and operations have their
 own revisions. Send `Briefcase-Supported-API-Versions: v1`; an unsupported major
 returns 406. Read `/api/version` before integration and compare the operations
 you use. Package/build versions can change independently of the contract.
@@ -26,7 +29,7 @@ including when Accounts issues it through an Interface or Cell:
 
 ```http
 GET /api/v1/me HTTP/1.1
-Host: api.briefcase.teamofsilicons.com
+Host: backend.briefcase.teamofsilicons.com
 Authorization: Bearer <briefcase-access-token>
 Briefcase-Supported-API-Versions: v1
 ```
@@ -131,11 +134,14 @@ every request. UUIDs are illustrative; use IDs returned by earlier calls.
 | Create folder | `POST /entries` | Own/custodial root, or `write` on destination folder |
 | Upload a new file | `POST /uploads` with multipart `file` | `write` on destination folder |
 | Replace file content | Same upload destination and filename | `update` on the existing file; creates a version |
+| Preview image | `GET /entries/FILE_UUID/preview` | Read file; returns a private JPEG, PNG or SVG: the photo itself made small, the first page of a PDF, a frame of a video, the waveform of a sound file, or a card with the file's name |
+| Light sound copy | `GET /entries/FILE_UUID/content?light=true` | Read file; a small Opus copy of a sound file of 1 MiB or more, or the original until it has one |
+| Upload a large file | `POST /uploads/direct` | Same as an upload; see [fast transfers](#fast-transfers) |
 | Preview / download | `GET /entries/FILE_UUID/content` or `/download` | Read file |
 | Download a folder | `GET /entries/FOLDER_UUID/download` | Read; streams accessible content as tar.zst |
 | Inspect archive | `GET /entries/FILE_UUID/archive` | Read; bounded listing |
 | Rename / move | `PATCH /entries/ENTRY_UUID` | Applicable entry and destination rights |
-| Search | `GET /search?q=roadmap&limit=20` | Results are filtered to current access |
+| Search | `GET /search?q=roadmap&limit=20` | Results are filtered to current access; configured Briefcase deployments also rank natural-language matches with Gemini embeddings and fall back to lexical search |
 
 Create a folder using a fresh `Idempotency-Key` of 8–255 printable ASCII
 characters (UUIDs are convenient):
@@ -161,7 +167,7 @@ From your backend, a multipart upload can be sent with standard fetch:
 const body = new FormData();
 body.set("parent_id", folder.id);
 body.set("file", new Blob(["Project roadmap\n"], { type: "text/plain" }), "roadmap.txt");
-const response = await fetch("https://api.briefcase.teamofsilicons.com/api/v1/uploads", {
+const response = await fetch("https://backend.briefcase.teamofsilicons.com/api/v1/uploads", {
   method: "POST",
   headers: {
     Authorization: `Bearer ${accessToken}`,
@@ -185,6 +191,36 @@ Content-Type, Content-Disposition, Content-Range and sandbox headers in your
 proxy. Treat uploaded HTML/SVG and other active content as untrusted. Resolve
 permanent paths with `GET /paths/{owner}/{path}`; URL-encode owner and path
 segments. Account IDs can change, so retain immutable entry/account IDs.
+
+## Fast transfers
+
+Large files need not pass through Briefcase or through your own server.
+
+**Reading.** Add `direct=true` to `/entries/{id}/content`, `/entries/{id}/download`,
+`/paths/{owner}/{path}?disposition=…` or `/public/{owner}/{path}?view=inline|attachment`.
+A file of 1 MiB or more answers `307` with a signed CDN link; a smaller one answers
+with its bytes as before. The link serves byte ranges, allows any origin, and works
+for one to two hours for whoever holds it, even if sharing stops meanwhile. Ask
+Briefcase again rather than storing it. Follow the redirect without your
+`Authorization` header; browsers and `fetch` do this on their own.
+
+**Showing a file to someone else.** Give them a Briefcase address, not the bytes and
+not a signed link: the public address with `direct=true` for a file with link access,
+or your own route that asks Briefcase for the `307` and passes its `Location` on.
+Thumbnails come from `/preview`, or `view=preview` on a public address; do not make your own.
+A public address answers `404` while a file other than a photo has no picture yet.
+
+**Caching.** Answers carry an `ETag`. Keep a copy, send `If-None-Match`, and `304`
+means that it is still current and that you may still read it.
+
+**Sending.** For files over 8 MiB call `POST /uploads/direct` with the name, size,
+SHA-256 and the SHA-256 of every part. `202` lists a link for each missing part: `PUT`
+the parts to them, up to six at once, then repeat the same call. `201` is the stored
+file. Repeating the call is also how an interrupted upload continues, for 24 hours.
+Senders far from the bucket get accelerated links. `409 direct_upload_unavailable`
+means that the drive keeps its files in its owner's own bucket: use `POST /uploads`
+with the same key. Apps acting for an account use
+[`/obo/uploads/{upload_id}/parts`](api/delegated-uploads.md).
 
 ## Share with people, teams and organizations
 
@@ -291,6 +327,7 @@ the discovery calls; Briefcase automatically uses its verified membership.
 | Self-destructing files | Upload with `self_destruct_minutes`; `DELETE /entries/{id}/self-destruct` to keep | 1–43,200 minutes; permanent deletion bypasses bin; keeping requires owner/creator/custodian authority |
 | Activity and sharing logs | `GET /entries/{id}/activity`, `GET /entries/{id}/logs` | Visible entry history; sharing administration rules apply to logs |
 | Notifications | `GET /notifications`, `POST /notifications/read` | Caller's newest 20 notifications; POST with no body marks the whole inbox read |
+| Used storage | `GET /usage/storage` | Exact retained bytes for the Carbon and one tally per custodial Silicon; no limits, tiers or remaining capacity |
 | Storage and quotas | `GET /usage?drive=OWNER`, `PUT /storage/configuration` | Configure owned/custodial drives with the documented S3 bucket/role settings |
 | Incoming shares | `GET` / `PUT /accounts/{account}/incoming-shares` | Account or its Silicon custodian |
 | Legacy Silicon allowances | `GET /silicons/{silicon}/allowed-accounts`, `PUT` / `DELETE /silicons/{silicon}/allowed-accounts/{account}` | Silicon or its custodian |

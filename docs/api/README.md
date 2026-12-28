@@ -1,6 +1,6 @@
 # Briefcase HTTP API
 
-Contract **5.3.0**, served under `/api/v1`. See the [operation inventory](operations.md), [generated reference](reference.md), and [OpenAPI](../../openapi.yaml).
+Contract **5.5.0**, served under `/api/v1`. See the [operation inventory](operations.md), [generated reference](reference.md), and [OpenAPI](../../openapi.yaml).
 
 Build a complete frontend with the [interface API guide](../interfaces.md), including work-account discovery, organization administration and team sharing.
 
@@ -22,6 +22,6 @@ Errors carry a stable code, message and request id. 401 means invalid or ended a
 
 ## Content
 
-Create a folder with `POST /entries`. Upload `multipart/form-data` to `/uploads`; choose `parent_id` or `drive`/`parent_path`, never both. Reuploading the same filename creates the next version. Reads stream `/entries/{id}/content` or `/download`; byte ranges return 206. Folder downloads stream tar.zst. `/archive` lists bounded archive entries. `/versions` is cursor-paginated; restore publishes a new current version.
+Create a folder with `POST /entries`. Upload `multipart/form-data` to `/uploads`; choose `parent_id` or `drive`/`parent_path`, never both. Reuploading the same filename creates the next version. Files larger than 8 MiB go faster through `/uploads/direct`, which hands out links so that the parts go straight to storage. Reads stream `/entries/{id}/content` or `/download`; byte ranges return 206, `If-None-Match` returns 304, and `direct=true` answers with a redirect to a CDN link for files of 1 MiB and more. See [fast transfers](../interfaces.md#fast-transfers). Folder downloads stream tar.zst. `/archive` lists bounded archive entries. `/versions` is cursor-paginated; restore publishes a new current version.
 
 Permanent paths use `/paths/{owner}/{path}`. Without a bearer only explicitly enabled link access is visible. Changed public ids and migrated organization paths redirect to canonical locations. Consumers must retain access checks after redirects.

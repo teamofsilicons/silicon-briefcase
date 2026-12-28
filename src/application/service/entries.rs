@@ -331,6 +331,38 @@ impl MetadataService {
         self.visible_view(context, entry).await
     }
 
+    /// Returns those of these entries that are visible, traversal folders
+    /// included, in one trip to the repository.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MetadataServiceError`] when the request context is invalid or
+    /// repository access fails.
+    pub async fn visible_entries(
+        &self,
+        context: &ExecutionContext,
+        entry_ids: &[EntryId],
+    ) -> Result<Vec<(EntryId, EntryListItem)>, MetadataServiceError> {
+        validate_context(context)?;
+        let items: Vec<_> = self
+            .repository
+            .find_active_entries(context, entry_ids, &[])
+            .await?
+            .into_iter()
+            .filter_map(|entry| {
+                let authorization = entry.authorization(context.authorization());
+                Some((entry.entry.id, entry.into_list_item(authorization)?))
+            })
+            .collect();
+        if !items.is_empty() {
+            let seen: Vec<_> = items.iter().map(|(id, _)| *id).collect();
+            self.repository
+                .record_metadata_access(context, &seen)
+                .await?;
+        }
+        Ok(items)
+    }
+
     async fn visible_view(
         &self,
         context: &ExecutionContext,

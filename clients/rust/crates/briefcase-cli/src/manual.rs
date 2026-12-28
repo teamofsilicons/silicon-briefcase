@@ -24,7 +24,7 @@ pub fn show(topic: Option<&str>, output: Output) -> Result<(), CliError> {
             "guides": GUIDES.iter().map(|(name, _)| name).collect::<Vec<_>>(),
             "usage": "briefcase docs <guide>",
             "repository": "https://github.com/teamofsilicons/silicon-briefcase",
-            "documentation": "https://docs.briefcase.teamofsilicons.com/",
+            "documentation": briefcase_client::endpoints::BRIEFCASE_DOCS_URL,
             "package": "https://crates.io/crates/briefcase-client"
         }));
     }
@@ -43,7 +43,7 @@ pub fn parse() -> std::result::Result<crate::cli::Cli, clap::Error> {
 }
 
 fn annotate(command: &mut clap::Command, context: &str) {
-    *command = std::mem::take(command).after_help(format!("{context}\n\nRead the full offline guide with `briefcase docs cli`. Use --help on a subcommand to go deeper.\nRepository: https://github.com/teamofsilicons/silicon-briefcase\nDocs: https://docs.briefcase.teamofsilicons.com/\nRust package: https://crates.io/crates/briefcase-client"));
+    *command = std::mem::take(command).after_help(format!("{context}\n\nRead the full offline guide with `briefcase docs cli`. Use --help on a subcommand to go deeper.\nRepository: https://github.com/teamofsilicons/silicon-briefcase\nDocs: {}\nRust package: https://crates.io/crates/briefcase-client", briefcase_client::endpoints::BRIEFCASE_DOCS_URL));
     for child in command.get_subcommands_mut() {
         annotate(child, context);
     }
@@ -94,7 +94,7 @@ fn workflow(command: &str) -> &'static str {
             "For apps acting for an account with a Silicon Accounts User verification proof (receiving app `briefcase`, one scope per operation). Apps reach only apps/<app>/ in that account's drive unless Briefcase lists them as first-party. Read `briefcase docs client` before integrating."
         }
         "config" => {
-            "Use `briefcase config show` to inspect saved profiles. `briefcase config home <directory>` moves the state directory. There are no other settings: Silicon Apps keeps briefcase up to date and Briefcase records no telemetry."
+            "Use `briefcase config show` to inspect saved profiles. `briefcase config home <directory>` moves the state directory. `briefcase config set accounts-backend-url <url>` and `briefcase config set briefcase-backend-url <url>` save the addresses a profile signs in at; `unset` goes back to the default. Silicon Apps keeps briefcase up to date and Briefcase records no telemetry."
         }
         "daemon" | "version" => {
             "Silicon Apps installs and updates briefcase (`silicon-apps install briefcase`). An older release's background service is removed with `briefcase daemon uninstall`."

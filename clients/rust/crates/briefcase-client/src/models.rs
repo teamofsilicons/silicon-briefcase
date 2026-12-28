@@ -491,6 +491,9 @@ pub struct Entry {
     pub content_url: Option<Url>,
     /// Authenticated attachment URL for a file.
     pub download_url: Option<Url>,
+    /// Authenticated generated preview-image URL for a file.
+    #[serde(default)]
+    pub preview_url: Option<Url>,
     /// Creator, absent for a traversal folder and for a system folder (the top
     /// of a drive, `apps/`, `apps/{app}/`).
     pub owner: Option<ActorRef>,
@@ -702,6 +705,26 @@ pub struct DriveUsage {
     pub storage: UsageMeasure,
     /// Upload volume within the current UTC day (100 GiB by default).
     pub daily_uploads: DailyUsageMeasure,
+}
+
+/// Storage used by the signed-in Carbon and its Silicons.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct StorageUsage {
+    /// Total retained bytes across the visible drives.
+    pub used_bytes: u64,
+    /// Bytes retained in Carbon-owned drives.
+    pub carbon_used_bytes: u64,
+    /// Per-Silicon tallies.
+    pub silicons: Vec<ActorStorageUsage>,
+}
+
+/// One Silicon's retained storage tally.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ActorStorageUsage {
+    /// Silicon account reference.
+    pub actor: ActorRef,
+    /// Bytes retained across all versions.
+    pub used_bytes: u64,
 }
 
 /// One search hit.

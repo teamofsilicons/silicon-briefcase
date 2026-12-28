@@ -5,6 +5,8 @@ pub(super) mod filter;
 pub(in crate::infrastructure::postgres) mod notifications;
 pub(in crate::infrastructure::postgres) mod review;
 
+use std::collections::HashMap;
+
 use filter as filter_sql;
 
 use async_trait::async_trait;
@@ -20,7 +22,7 @@ use crate::{
         context::ExecutionContext,
         service::{
             ActivityEvent, AuthorizableEntry, CreateFolderMutation, ENTRY_ACTIVITY_HISTORY_SIZE,
-            FileVersionView, GrantPermissionCommand, ListBinQuery, ListEntriesQuery,
+            EntryPreview, FileVersionView, GrantPermissionCommand, ListBinQuery, ListEntriesQuery,
             ListPermissionsQuery, ListVersionsQuery, MetadataRepository, MetadataRepositoryError,
             MutationMetadata, Page, RevokePermissionCommand, SearchCandidate, SearchQuery,
             UpdateEntryCommand,
@@ -33,7 +35,7 @@ use crate::{
         ids::{EntryId, GrantId, VersionId},
         notification::{NotificationInbox, NotificationKind},
         permission::{AccessRight, Capability, GrantedAccess, PermissionGrant},
-        quota::OrganizationUsage,
+        quota::{ActorStorageUsage, OrganizationUsage},
         version::{VersionNumber, VersionSource},
     },
 };
@@ -41,9 +43,10 @@ use crate::{
 use super::{EntryRow, PermissionGrantRow, PostgresRepository, drives, models::entry_columns};
 use common::{
     IdempotencyClaim, OwnedAncestorPrincipal, Result, actor_kind, actor_ref, begin,
-    boundary_columns, build_authorizable, claim_idempotency, complete_idempotency, current_member,
-    decode_access, encode_access, internal, load_entry, map_sql, permission_grant,
-    push_owned_ancestor_access, record_change, resolve_tag_id, retention_deadline, rfc3339,
+    boundary_columns, build_authorizable, build_authorizables, claim_idempotency,
+    complete_idempotency, current_member, decode_access, encode_access, internal, load_entry,
+    map_sql, permission_grant, push_owned_ancestor_access, record_change, resolve_tag_id,
+    retention_deadline, rfc3339,
 };
 
 /// Loads the request drive's root folder with the caller's authorization.
@@ -102,6 +105,168 @@ struct FilteredEntryRow {
 struct SubtreeRow {
     entry_id: Uuid,
     depth: i32,
+}
+
+/// Files compared exactly with a search's meaning, of those nearest by sign.
+const SEMANTIC_SHORTLIST: i64 = 200;
+
+#[allow(clippy::too_many_lines)]
+async fn search_inner(
+    repository: &PostgresRepository,
+    context: &ExecutionContext,
+    query: &SearchQuery,
+    embedding: Option<&[f32]>,
+) -> Result<Vec<SearchCandidate>> {
+    #[derive(sqlx::FromRow)]
+    struct SearchHit {
+        entry_id: Uuid,
+        score: f32,
+        filename_match: bool,
+        content_hits: i64,
+        snippet: Option<String>,
+    }
+
+    let mut request = begin(repository, context).await?;
+    let authorization = context.authorization();
+    let actor = authorization.actor();
+    let creators = authorization.creator_ids();
+    let mut builder = QueryBuilder::<Postgres>::new(
+        "WITH search_query AS ( \
+             SELECT websearch_to_tsquery( \
+                        'simple'::regconfig, briefcase.searchable_text(",
+    );
+    builder.push_bind(query.query.clone());
+    builder.push(
+        ")) AS value, \
+                 ARRAY( \
+                     SELECT term.lexeme \
+                       FROM unnest(to_tsvector( \
+                                'simple'::regconfig, briefcase.searchable_text(",
+    );
+    builder.push_bind(query.query.clone());
+    builder.push(
+        "))) AS term \
+                 ) AS lexemes \
+         ), semantic_query AS (SELECT value AS embedding, briefcase.sign_bits(value) AS signs FROM (SELECT ",
+    );
+    builder.push_bind(embedding.map(<[f32]>::to_vec));
+    // Every file the caller may see is only compared by the signs of its embedding; the exact
+    // score, the word counts and the snippet are worked out for the few that could be answers.
+    builder.push(
+        "::real[] AS value) AS given), \
+         candidates AS MATERIALIZED ( \
+         SELECT document.entry_id, \
+                document.filename_search @@ search_query.value \
+                    OR document.content_search @@ search_query.value AS has_words, \
+                CASE WHEN length(document.embedding_signs) = length(semantic_query.signs) \
+                     THEN bit_count(document.embedding_signs # semantic_query.signs) END AS distance \
+           FROM briefcase.search_documents AS document \
+           JOIN briefcase.entries AS entry \
+             ON entry.org_id = document.org_id AND entry.entry_id = document.entry_id \
+           CROSS JOIN search_query \
+           CROSS JOIN semantic_query \
+          WHERE document.org_id = briefcase.current_org_id() AND entry.deleted_at IS NULL \
+            AND (document.filename_search @@ search_query.value \
+                 OR document.content_search @@ search_query.value \
+                 OR length(document.embedding_signs) = length(semantic_query.signs)) \
+            AND (",
+    );
+    builder.push_bind(authorization.has_owner_rights());
+    builder.push(" OR entry.owner_id = ANY(");
+    builder.push_bind(creators.clone());
+    builder.push(
+        ") OR EXISTS ( \
+             SELECT 1 FROM briefcase.entry_closure AS path \
+               JOIN briefcase.effective_permission_grants AS access_grant \
+                 ON access_grant.org_id = path.org_id \
+                AND access_grant.entry_id = path.ancestor_id \
+              WHERE path.org_id = entry.org_id \
+                AND path.descendant_id = entry.entry_id \
+                AND access_grant.principal_type = ",
+    );
+    builder.push_bind(actor_kind(actor.kind()));
+    builder.push(" AND access_grant.principal_id = ");
+    builder.push_bind(actor.id().as_str().to_owned());
+    builder.push(
+        " AND access_grant.revoked_at IS NULL \
+                AND (path.depth = 0 OR access_grant.inherits_to_descendants) \
+         ) OR ",
+    );
+    push_owned_ancestor_access(&mut builder, OwnedAncestorPrincipal::Creators(&creators));
+    builder.push(
+        ")), shortlist AS ( \
+             SELECT entry_id FROM candidates WHERE has_words \
+              UNION (SELECT entry_id FROM candidates WHERE distance IS NOT NULL \
+                      ORDER BY distance, entry_id LIMIT ",
+    );
+    builder.push_bind(SEMANTIC_SHORTLIST);
+    builder.push(
+        ")) \
+         SELECT document.entry_id, \
+                (2.0 * ts_rank(document.filename_search, search_query.value) \
+                     + ts_rank(document.content_search, search_query.value) \
+                     + COALESCE((SELECT SUM(pair.stored * pair.wanted) \
+                                   FROM unnest(document.embedding, semantic_query.embedding) \
+                                     AS pair(stored, wanted)), 0.0))::real AS score, \
+                document.filename_search @@ search_query.value AS filename_match, \
+                content.hits AS content_hits, \
+                CASE WHEN document.content_search @@ search_query.value \
+                     THEN ts_headline('simple'::regconfig, COALESCE(document.extracted_content, ''), \
+                                      search_query.value, 'MaxFragments=2,MaxWords=24,MinWords=8') \
+                     ELSE NULL END AS snippet \
+           FROM shortlist \
+           JOIN briefcase.search_documents AS document \
+             ON document.org_id = briefcase.current_org_id() AND document.entry_id = shortlist.entry_id \
+           CROSS JOIN search_query \
+           CROSS JOIN semantic_query \
+           CROSS JOIN LATERAL ( \
+                SELECT COALESCE( \
+                           SUM(COALESCE(array_length(word.positions, 1), 0)), \
+                           0 \
+                       )::bigint AS hits \
+                  FROM unnest(document.content_search) AS word \
+                 WHERE word.lexeme = ANY(search_query.lexemes) \
+             ) AS content \
+          ORDER BY filename_match DESC, content_hits DESC, score DESC, document.entry_id LIMIT ",
+    );
+    builder.push_bind(i64::from(query.limit));
+    let rows = builder
+        .build_query_as::<SearchHit>()
+        .fetch_all(&mut *request.transaction)
+        .await
+        .map_err(map_sql)?;
+    let entries = sqlx::query_as::<_, EntryRow>(concat!(
+        "SELECT ",
+        entry_columns!(),
+        " FROM briefcase.entries \
+          WHERE org_id = briefcase.current_org_id() AND entry_id = ANY($1) AND deleted_at IS NULL",
+    ))
+    .bind(rows.iter().map(|row| row.entry_id).collect::<Vec<_>>())
+    .fetch_all(&mut *request.transaction)
+    .await
+    .map_err(map_sql)?;
+    let mut entries: HashMap<Uuid, AuthorizableEntry> =
+        build_authorizables(&mut request.transaction, context, entries)
+            .await?
+            .into_iter()
+            .map(|entry| (entry.entry.id.as_uuid(), entry))
+            .collect();
+    let mut results = Vec::with_capacity(rows.len());
+    for row in rows {
+        // Deleted since the search a moment ago.
+        let Some(entry) = entries.remove(&row.entry_id) else {
+            continue;
+        };
+        results.push(SearchCandidate {
+            entry,
+            score: f64::from(row.score),
+            filename_match: row.filename_match,
+            content_hits: u32::try_from(row.content_hits).map_err(internal_data)?,
+            snippets: row.snippet.into_iter().collect(),
+        });
+    }
+    request.transaction.commit().await.map_err(map_sql)?;
+    Ok(results)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -179,10 +344,7 @@ impl MetadataRepository for PostgresRepository {
         .fetch_all(&mut *request.transaction)
         .await
         .map_err(map_sql)?;
-        let mut entries = Vec::with_capacity(rows.len());
-        for row in rows {
-            entries.push(build_authorizable(&mut request.transaction, context, row).await?);
-        }
+        let entries = build_authorizables(&mut request.transaction, context, rows).await?;
         request.transaction.commit().await.map_err(map_sql)?;
         Ok(entries)
     }
@@ -268,12 +430,14 @@ impl MetadataRepository for PostgresRepository {
             .await
             .map_err(map_sql)?;
         let has_more = rows.len() > usize::from(page_size);
-        let mut items = Vec::with_capacity(usize::from(page_size));
-        for row in rows.into_iter().take(usize::from(page_size)) {
-            let mut entry =
-                build_authorizable(&mut request.transaction, context, row.entry).await?;
-            entry.database_filter_matches = row.database_filter_matches;
-            items.push(entry);
+        let (rows, matches): (Vec<_>, Vec<_>) = rows
+            .into_iter()
+            .take(usize::from(page_size))
+            .map(|row| (row.entry, row.database_filter_matches))
+            .unzip();
+        let mut items = build_authorizables(&mut request.transaction, context, rows).await?;
+        for (entry, matches) in items.iter_mut().zip(matches) {
+            entry.database_filter_matches = matches;
         }
         let next_cursor = if has_more {
             items
@@ -1097,112 +1261,16 @@ impl MetadataRepository for PostgresRepository {
         context: &ExecutionContext,
         query: &SearchQuery,
     ) -> Result<Vec<SearchCandidate>> {
-        #[derive(sqlx::FromRow)]
-        struct SearchHit {
-            entry_id: Uuid,
-            score: f32,
-            filename_match: bool,
-            content_hits: i64,
-            snippet: Option<String>,
-        }
+        search_inner(self, context, query, None).await
+    }
 
-        let mut request = begin(self, context).await?;
-        let authorization = context.authorization();
-        let actor = authorization.actor();
-        let creators = authorization.creator_ids();
-        // Both sides are normalized by the same function, so a term inside a
-        // filename matches the name it belongs to. Visibility is narrowed
-        // before LIMIT, using the same owned-ancestor predicate as policy and
-        // `accessible-to`; otherwise valid results can never reach policy.
-        let mut builder = QueryBuilder::<Postgres>::new(
-            "WITH search_query AS ( \
-                 SELECT websearch_to_tsquery( \
-                            'simple'::regconfig, briefcase.searchable_text(",
-        );
-        builder.push_bind(query.query.clone());
-        builder.push(
-            ")) AS value, \
-                     ARRAY( \
-                         SELECT term.lexeme \
-                           FROM unnest(to_tsvector( \
-                                    'simple'::regconfig, briefcase.searchable_text(",
-        );
-        builder.push_bind(query.query.clone());
-        builder.push(
-            "))) AS term \
-                     ) AS lexemes \
-             ) \
-             SELECT document.entry_id, \
-                    (2.0 * ts_rank(document.filename_search, search_query.value) \
-                         + ts_rank(document.content_search, search_query.value))::real AS score, \
-                    document.filename_search @@ search_query.value AS filename_match, \
-                    content.hits AS content_hits, \
-                    CASE WHEN document.content_search @@ search_query.value \
-                         THEN ts_headline('simple'::regconfig, COALESCE(document.extracted_content, ''), \
-                                          search_query.value, 'MaxFragments=2,MaxWords=24,MinWords=8') \
-                         ELSE NULL END AS snippet \
-               FROM briefcase.search_documents AS document \
-               JOIN briefcase.entries AS entry \
-                 ON entry.org_id = document.org_id AND entry.entry_id = document.entry_id \
-               CROSS JOIN search_query \
-     CROSS JOIN LATERAL ( \
-                    SELECT COALESCE( \
-                               SUM(COALESCE(array_length(word.positions, 1), 0)), \
-                               0 \
-                           )::bigint AS hits \
-                      FROM unnest(document.content_search) AS word \
-                     WHERE word.lexeme = ANY(search_query.lexemes) \
-                 ) AS content \
-              WHERE document.org_id = briefcase.current_org_id() AND entry.deleted_at IS NULL \
-                AND (document.filename_search @@ search_query.value \
-                     OR document.content_search @@ search_query.value) \
-                AND (",
-        );
-        builder.push_bind(authorization.has_owner_rights());
-        builder.push(" OR entry.owner_id = ANY(");
-        builder.push_bind(creators.clone());
-        builder.push(
-            ") OR EXISTS ( \
-                 SELECT 1 FROM briefcase.entry_closure AS path \
-                   JOIN briefcase.effective_permission_grants AS access_grant \
-                     ON access_grant.org_id = path.org_id \
-                    AND access_grant.entry_id = path.ancestor_id \
-                  WHERE path.org_id = entry.org_id \
-                    AND path.descendant_id = entry.entry_id \
-                    AND access_grant.principal_type = ",
-        );
-        builder.push_bind(actor_kind(actor.kind()));
-        builder.push(" AND access_grant.principal_id = ");
-        builder.push_bind(actor.id().as_str().to_owned());
-        builder.push(
-            " AND access_grant.revoked_at IS NULL \
-                    AND (path.depth = 0 OR access_grant.inherits_to_descendants) \
-             ) OR ",
-        );
-        push_owned_ancestor_access(&mut builder, OwnedAncestorPrincipal::Creators(&creators));
-        builder.push(") ORDER BY filename_match DESC, content_hits DESC, score DESC, document.entry_id LIMIT ");
-        builder.push_bind(i64::from(query.limit));
-        let rows = builder
-            .build_query_as::<SearchHit>()
-            .fetch_all(&mut *request.transaction)
-            .await
-            .map_err(map_sql)?;
-        let mut results = Vec::with_capacity(rows.len());
-        for row in rows {
-            let entry_id = EntryId::from_uuid(row.entry_id).map_err(internal_data)?;
-            let entry = load_entry(&mut request.transaction, context, entry_id, false, false)
-                .await?
-                .ok_or_else(|| internal("search projection references missing entry"))?;
-            results.push(SearchCandidate {
-                entry,
-                score: f64::from(row.score),
-                filename_match: row.filename_match,
-                content_hits: u32::try_from(row.content_hits).map_err(internal_data)?,
-                snippets: row.snippet.into_iter().collect(),
-            });
-        }
-        request.transaction.commit().await.map_err(map_sql)?;
-        Ok(results)
+    async fn search_with_embedding(
+        &self,
+        context: &ExecutionContext,
+        query: &SearchQuery,
+        embedding: Option<&[f32]>,
+    ) -> Result<Vec<SearchCandidate>> {
+        search_inner(self, context, query, embedding).await
     }
 
     async fn list_file_versions(
@@ -1336,10 +1404,11 @@ impl MetadataRepository for PostgresRepository {
         .await
         .map_err(map_sql)?;
         let has_more = rows.len() > usize::from(query.page.limit);
-        let mut items = Vec::with_capacity(usize::from(query.page.limit));
-        for row in rows.into_iter().take(usize::from(query.page.limit)) {
-            items.push(build_authorizable(&mut request.transaction, context, row).await?);
-        }
+        let rows = rows
+            .into_iter()
+            .take(usize::from(query.page.limit))
+            .collect();
+        let items = build_authorizables(&mut request.transaction, context, rows).await?;
         let next_cursor = if has_more {
             items
                 .last()
@@ -1638,6 +1707,66 @@ impl MetadataRepository for PostgresRepository {
         Ok(usage)
     }
 
+    async fn load_entry_preview(
+        &self,
+        context: &ExecutionContext,
+        entry_id: EntryId,
+    ) -> Result<Option<EntryPreview>> {
+        let mut request = begin(self, context).await?;
+        let preview = sqlx::query_as::<_, (String, Vec<u8>)>(
+            "SELECT preview.content_type, preview.image_bytes \
+               FROM briefcase.entry_previews AS preview \
+               JOIN briefcase.entries AS entry \
+                 ON entry.org_id = preview.org_id AND entry.entry_id = preview.entry_id \
+              WHERE preview.org_id = briefcase.current_org_id() \
+                AND preview.entry_id = $1 \
+                AND preview.version_id = entry.current_version_id \
+                AND preview.status = 'ready' \
+                AND entry.entry_type = 'file' AND entry.deleted_at IS NULL",
+        )
+        .bind(entry_id.as_uuid())
+        .fetch_optional(&mut *request.transaction)
+        .await
+        .map_err(map_sql)?
+        .map(|(content_type, bytes)| EntryPreview {
+            content_type,
+            bytes,
+        });
+        request.transaction.commit().await.map_err(map_sql)?;
+        Ok(preview)
+    }
+
+    async fn load_actor_storage_usage(
+        &self,
+        context: &ExecutionContext,
+    ) -> Result<Vec<ActorStorageUsage>> {
+        #[derive(sqlx::FromRow)]
+        struct UsageRow {
+            actor_type: String,
+            actor_id: String,
+            stored_bytes: i64,
+        }
+        let mut request = begin(self, context).await?;
+        let rows = sqlx::query_as::<_, UsageRow>(
+            "SELECT actor_type, actor_id, stored_bytes \
+               FROM briefcase.actor_storage_usage \
+              WHERE org_id = briefcase.current_org_id() \
+              ORDER BY actor_type, actor_id",
+        )
+        .fetch_all(&mut *request.transaction)
+        .await
+        .map_err(map_sql)?;
+        request.transaction.commit().await.map_err(map_sql)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(ActorStorageUsage {
+                    actor: actor_ref(&row.actor_type, &row.actor_id)?,
+                    used_bytes: u64::try_from(row.stored_bytes).map_err(internal_data)?,
+                })
+            })
+            .collect()
+    }
+
     async fn mark_notifications_read(
         &self,
         context: &ExecutionContext,
@@ -1690,20 +1819,25 @@ impl MetadataRepository for PostgresRepository {
         entry_ids: &[EntryId],
     ) -> Result<()> {
         let mut request = begin(self, context).await?;
-        for entry_id in entry_ids {
-            PostgresRepository::insert_audit_event(
-                &mut request.transaction,
-                &request.context,
-                &super::NewAuditEvent {
-                    audit_id: Uuid::now_v7(),
-                    entry_id: Some(entry_id.as_uuid()),
-                    action: "entry.metadata_read.v1".to_owned(),
-                    metadata: json!({}),
-                },
-            )
-            .await
-            .map_err(map_sql)?;
-        }
+        let ids: Vec<Uuid> = entry_ids.iter().map(|id| id.as_uuid()).collect();
+        let audit_ids: Vec<Uuid> = ids.iter().map(|_| Uuid::now_v7()).collect();
+        sqlx::query(
+            "INSERT INTO briefcase.audit_events ( \
+                    org_id, audit_id, entry_id, actor_type, actor_id, origin_app_id, \
+                    action, request_id, metadata) \
+             SELECT $1, seen.audit_id, seen.entry_id, $2, $3, $4, 'entry.metadata_read.v1', $5, '{}' \
+               FROM unnest($6::uuid[], $7::uuid[]) AS seen(audit_id, entry_id)",
+        )
+        .bind(request.context.org_id())
+        .bind(request.context.actor_type())
+        .bind(request.context.actor_id())
+        .bind(request.context.origin_app_id())
+        .bind(request.context.request_id())
+        .bind(&audit_ids)
+        .bind(&ids)
+        .execute(&mut *request.transaction)
+        .await
+        .map_err(map_sql)?;
         request.transaction.commit().await.map_err(map_sql)?;
         Ok(())
     }

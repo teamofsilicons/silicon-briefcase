@@ -1,4 +1,8 @@
-use std::{num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{
+    num::{NonZeroU32, NonZeroUsize},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{
     Router,
@@ -24,9 +28,10 @@ use crate::{
         WEBHOOK_TOLERANCE, WebhookSettings,
     },
     infrastructure::{
-        accounts::{AccountDirectory, AccountsGateway},
+        accounts::{AccountDirectory, AccountsGateway, test_support::TestIssuer},
         postgres::{PostgresContentRepository, PostgresRepository, accounts::AccountStore},
-        s3::S3ObjectStore,
+        s3::{S3ObjectStore, staging_storage_target},
+        staging::UploadStaging,
     },
 };
 
@@ -37,7 +42,7 @@ pub(crate) const TEST_APP_SECRET: &str = "sa_app_briefcase_test_secret_012345678
 /// A well-formed webhook signing secret for tests.
 pub(crate) const TEST_WEBHOOK_SECRET: &str = "whsec_briefcase_test_signing_secret_0123456789";
 
-const CONTRACT: [(&str, &str, &str); 71] = [
+const CONTRACT: [(&str, &str, &str); 76] = [
     ("/accounts/{account}/share-review", "get", "200"),
     ("/accounts/{account}/share-review/{id}", "post", "204"),
     (
@@ -71,17 +76,21 @@ const CONTRACT: [(&str, &str, &str); 71] = [
     ("/entries/{entry_id}", "delete", "204"),
     ("/entries/{entry_id}/content", "get", "200"),
     ("/entries/{entry_id}/download", "get", "200"),
+    ("/entries/{entry_id}/preview", "get", "200"),
     ("/paths/{owner}/{path}", "get", "200"),
     ("/paths/{owner}", "get", "200"),
     ("/org/{org_id}/{path}", "get", "200"),
     ("/entries/{entry_id}/archive", "get", "200"),
     ("/uploads", "post", "201"),
+    ("/uploads/direct", "post", "201"),
+    ("/uploads/tickets", "post", "201"),
     ("/obo/files", "post", "410"),
     ("/obo/uploads/reserve", "post", "200"),
     ("/obo/uploads/commit", "post", "200"),
     ("/obo/uploads/status", "post", "200"),
     ("/obo/uploads/cancel", "post", "200"),
     ("/obo/uploads/{upload_id}/content", "put", "200"),
+    ("/obo/uploads/{upload_id}/parts", "post", "200"),
     ("/obo/folders/create", "post", "201"),
     ("/obo/entries/list", "post", "200"),
     ("/obo/files/read", "post", "200"),
@@ -96,6 +105,7 @@ const CONTRACT: [(&str, &str, &str); 71] = [
     ("/permissions/effective", "post", "200"),
     ("/search", "get", "200"),
     ("/usage", "get", "200"),
+    ("/usage/storage", "get", "200"),
     ("/reports", "post", "200"),
     ("/notifications", "get", "200"),
     ("/notifications/read", "post", "200"),
@@ -216,7 +226,7 @@ fn openapi_models_accounts_tokens_and_proofs_explicitly() -> anyhow::Result<()> 
         );
     }
 
-    // Only the capability transfer still names a tenant selector header;
+    // Only the capability transfers still name a tenant selector header;
     // every other operation derives the tenant from the verified credential.
     let text = include_str!("../../openapi.yaml");
     assert_eq!(
@@ -226,8 +236,8 @@ fn openapi_models_accounts_tokens_and_proofs_explicitly() -> anyhow::Result<()> 
     );
     assert_eq!(
         text.matches("#/components/parameters/UploadTenant").count(),
-        1,
-        "only transferDelegatedUpload selects a tenant by header"
+        2,
+        "only the capability transfers select a tenant by header"
     );
     assert!(!text.contains("X-Briefcase-App-Secret"));
     assert!(!text.contains("X-IAM-OBO-Access-Token"));
@@ -358,15 +368,26 @@ async fn system_and_fallback_routes_are_exposed_through_middleware() -> anyhow::
 
 #[tokio::test]
 async fn accounts_discovery_is_public_and_me_needs_an_access_token() -> anyhow::Result<()> {
-    let application = test_router()?;
-    let response = application
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/api/v1/accounts")
-                .body(Body::empty())?,
-        )
-        .await?;
+    let accounts = wiremock::MockServer::start().await;
+    let database = PgPoolOptions::new().connect_lazy("postgres://unused@127.0.0.1:9/unused")?;
+    let (state, server, webhook) = test_state_with_accounts(
+        database,
+        &test_accounts_settings(&accounts.uri(), "")?,
+        None,
+    )?;
+    let application = router(state, &server, &webhook);
+    let discovery = || {
+        Request::builder()
+            .uri("/api/v1/accounts")
+            .body(Body::empty())
+    };
+    // The name tokens carry comes from Silicon Accounts, so it is unknown until that answers.
+    let unanswered = application.clone().oneshot(discovery()?).await?;
+    assert_eq!(unanswered.status(), StatusCode::SERVICE_UNAVAILABLE);
+    TestIssuer::new(1, "k-test", "https://accounts.example")
+        .names_itself(&accounts)
+        .await;
+    let response = application.clone().oneshot(discovery()?).await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response
@@ -378,7 +399,7 @@ async fn accounts_discovery_is_public_and_me_needs_an_access_token() -> anyhow::
     let bytes = axum::body::to_bytes(response.into_body(), 8192).await?;
     let body: serde_json::Value = serde_json::from_slice(&bytes)?;
     assert_eq!(body["app_id"], "briefcase");
-    assert_eq!(body["accounts_url"], "http://127.0.0.1:9");
+    assert_eq!(body["accounts_url"], "https://accounts.example");
     assert_eq!(
         body["delegated_scopes"].as_array().map(Vec::len),
         Some(crate::domain::delegation::DELEGATED_SCOPES.len())
@@ -440,11 +461,8 @@ pub(crate) fn test_accounts_settings(
     accounts_url: &str,
     proof_issuers: &str,
 ) -> anyhow::Result<AccountsSettings> {
-    let url = Url::parse(accounts_url)?;
     Ok(AccountsSettings {
-        public_url: url.clone(),
-        issuer: accounts_url.trim_end_matches('/').to_owned(),
-        api_url: url,
+        backend_url: Url::parse(accounts_url)?,
         app_id: "briefcase".to_owned(),
         app_secret: SecretString::from(TEST_APP_SECRET.to_owned()),
         request_timeout: Duration::from_secs(2),
@@ -482,12 +500,16 @@ pub(crate) fn test_state_with_store(
     let s3 = S3Settings {
         region: "ap-south-1".to_owned(),
         bucket: "briefcase-test".to_owned(),
+        former_bucket: None,
         key_prefix: "organizations".to_owned(),
         endpoint_url: None,
         force_path_style: false,
         encryption: S3Encryption::SseS3,
         temporary_directory: std::env::temp_dir().join("silicon-briefcase-tests"),
+        temporary_max_mib: NonZeroU32::MIN.saturating_add(63),
         operation_timeout: Duration::from_secs(1),
+        files_url: None,
+        accelerate: false,
     };
     let metadata_repository: Arc<dyn MetadataRepository> = Arc::new(repository.clone());
     let concrete_content = Arc::new(PostgresContentRepository::new(repository, s3.clone()));
@@ -510,7 +532,6 @@ pub(crate) fn test_state_with_store(
     let content: Arc<ContentUseCases> = Arc::new(ContentService::new(
         content_repository,
         Arc::clone(&object_store),
-        s3.temporary_directory.clone(),
     ));
     let delegated_uploads: Arc<DelegatedUploadUseCases> = Arc::new(DelegatedUploadService::new(
         delegated_repository,
@@ -544,7 +565,9 @@ pub(crate) fn test_state_with_store(
         max_concurrent_requests: nonzero(32)?,
         max_concurrent_restores: nonzero(2)?,
         shutdown_timeout: Duration::from_secs(1),
+        shutdown_notice: Duration::from_millis(100),
     };
+    let stopping = crate::shutdown::Stopping::default();
     let state = AppState {
         contacts: None,
         accounts: Arc::new(directory),
@@ -552,13 +575,23 @@ pub(crate) fn test_state_with_store(
         metadata: MetadataService::new(metadata_repository),
         content,
         content_adapter: concrete_content,
-        objects: object_store,
         delegated_uploads,
-        database,
+        database: database.clone(),
+        stopping: stopping.clone(),
         contract_database: None,
         mapper: ResponseMapper::new(&server.public_base_url, server.public_site_base_url.clone()),
-        temporary_directory: s3.temporary_directory,
+        upload_tickets: super::upload_ticket::UploadTickets::new(&accounts.app_secret)
+            .map_err(|error| anyhow::anyhow!("{error}"))?,
+        staging: UploadStaging::new(
+            object_store,
+            database,
+            staging_storage_target(&s3),
+            s3.temporary_directory.clone(),
+            64,
+            stopping,
+        ),
         webhook_settings: webhook.clone(),
+        gemini: None,
     };
     Ok((state, server, webhook))
 }

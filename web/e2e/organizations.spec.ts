@@ -11,7 +11,7 @@ async function openSections(page: Page) {
 }
 test.beforeEach(async ({ context, request }) => {
   await request.post(fixture + "/__reset");
-  await context.addCookies([{ name: "briefcase_session", url: "http://127.0.0.1:4190", httpOnly: true, sameSite: "Lax", value: seal({ v: 1, at: "local-ui-access", rt: "local-ui-refresh", ae: Date.now() + 3_600_000, re: Date.now() + 7_200_000, scope: "email", acct: { uuid: "10000000-0000-4000-8000-000000000001", id: "c:ada.example", kind: "carbon", display_name: "Ada Lovelace", pfp_url: null, custodian: null } }, "session", secret) }]);
+  await context.addCookies([{ name: "briefcase_session", url: "http://127.0.0.1:4190", httpOnly: true, sameSite: "Lax", value: seal({ v: 1, accounts: fixture, at: "local-ui-access", rt: "local-ui-refresh", ae: Date.now() + 3_600_000, re: Date.now() + 7_200_000, scope: "email", acct: { uuid: "10000000-0000-4000-8000-000000000001", id: "c:ada.example", kind: "carbon", display_name: "Ada Lovelace", pfp_url: null, custodian: null } }, "session", secret) }]);
 });
 
 test("manage teams, team admins and organization admins within Briefcase", async ({ page, request }) => {
@@ -119,7 +119,7 @@ test("while Briefcase is down each page keeps its title and says so once", async
 });
 
 test("files already on the page stay when they can’t be updated, and a photo that doesn’t load shows initials", async ({ page }) => {
-  await page.context().addCookies([{ name: "briefcase_session", url: "http://127.0.0.1:4190", httpOnly: true, sameSite: "Lax", value: seal({ v: 1, at: "local-ui-access", rt: "local-ui-photo", ae: Date.now() + 3_600_000, re: Date.now() + 7_200_000, scope: "email", acct: { uuid: "10000000-0000-4000-8000-000000000001", id: "c:ada.example", kind: "carbon", display_name: "Ada Lovelace", pfp_url: "https://iris.teamofsilicons.com/gone.png", custodian: null } }, "session", secret) }]);
+  await page.context().addCookies([{ name: "briefcase_session", url: "http://127.0.0.1:4190", httpOnly: true, sameSite: "Lax", value: seal({ v: 1, accounts: fixture, at: "local-ui-access", rt: "local-ui-photo", ae: Date.now() + 3_600_000, re: Date.now() + 7_200_000, scope: "email", acct: { uuid: "10000000-0000-4000-8000-000000000001", id: "c:ada.example", kind: "carbon", display_name: "Ada Lovelace", pfp_url: "https://iris.teamofsilicons.com/gone.png", custodian: null } }, "session", secret) }]);
   await page.route("https://iris.teamofsilicons.com/**", route => route.fulfill({ status: 404 }));
   let down = false;
   await page.route(/\/api\/v1\/entries(\?|$)/, route => route.request().method() === "POST" ? route.fulfill({ status: 201, json: {} }) : down ? route.fulfill({ status: 503, json: { error: { code: "maintenance", message: "Moving." } } }) : route.continue());
@@ -141,7 +141,7 @@ test("files already on the page stay when they can’t be updated, and a photo t
 });
 
 test("a page that can’t open says who isn’t answering, and Try Again brings it back", async ({ page, request }) => {
-  const signIn = (expires: number) => page.context().addCookies([{ name: "briefcase_session", url: "http://127.0.0.1:4190", httpOnly: true, sameSite: "Lax", value: seal({ v: 1, at: "local-ui-access", rt: `local-ui-${expires}`, ae: expires, re: Date.now() + 7_200_000, scope: "email", acct: { uuid: "10000000-0000-4000-8000-000000000001", id: "c:ada.example", kind: "carbon", display_name: "Ada Lovelace", pfp_url: null, custodian: null } }, "session", secret) }]);
+  const signIn = (expires: number) => page.context().addCookies([{ name: "briefcase_session", url: "http://127.0.0.1:4190", httpOnly: true, sameSite: "Lax", value: seal({ v: 1, accounts: fixture, at: "local-ui-access", rt: `local-ui-${expires}`, ae: expires, re: Date.now() + 7_200_000, scope: "email", acct: { uuid: "10000000-0000-4000-8000-000000000001", id: "c:ada.example", kind: "carbon", display_name: "Ada Lovelace", pfp_url: null, custodian: null } }, "session", secret) }]);
   await request.post(fixture + "/__mode", { data: { mode: "accounts-outage" } });
   await signIn(Date.now() - 1000);
   await page.goto("/files");

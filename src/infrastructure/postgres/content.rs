@@ -37,6 +37,7 @@ use crate::{
         storage::EncryptionMode,
     },
     error::AppError,
+    infrastructure::s3::{is_former_location, present_location},
 };
 
 use super::{
@@ -90,15 +91,20 @@ impl PostgresContentRepository {
             None
         };
         let (role_arn, external_id) = role.unzip();
-        let target = StorageTarget {
-            bucket: row.bucket_name,
-            region: row.storage_region,
-            prefix: row.storage_prefix,
-            external_id,
-            role_arn,
-            encryption: parse_encryption(&row.storage_encryption_mode)?,
-            kms_key_arn: row.storage_kms_key_arn,
-        };
+        let (target, provider_version_id) = present_location(
+            &self.platform,
+            row.storage_config_id,
+            StorageTarget {
+                bucket: row.bucket_name,
+                region: row.storage_region,
+                prefix: row.storage_prefix,
+                external_id,
+                role_arn,
+                encryption: parse_encryption(&row.storage_encryption_mode)?,
+                kms_key_arn: row.storage_kms_key_arn,
+            },
+            row.object_version_id,
+        );
         tx.commit().await.map_err(database_error)?;
         Ok(DownloadTarget {
             entry_id: EntryId::from_uuid(entry.id).map_err(internal_error)?,
@@ -107,7 +113,7 @@ impl PostgresContentRepository {
             size: to_u64(row.size_bytes)?,
             target,
             key: object_key(row.object_key)?,
-            provider_version_id: row.object_version_id,
+            provider_version_id,
         })
     }
     /// Composes PostgreSQL with validated platform-storage settings.
@@ -333,6 +339,7 @@ impl ContentRepository for PostgresContentRepository {
                 let row = find_multipart(&mut request.transaction, resource_id, false)
                     .await?
                     .ok_or_else(|| conflict("idempotency_state"))?;
+                stays_in_reach(&self.platform, &row)?;
                 let receipt = multipart_receipt(&row)?;
                 request.transaction.commit().await.map_err(database_error)?;
                 return Ok(Prepared::Replay(receipt));
@@ -357,6 +364,10 @@ impl ContentRepository for PostgresContentRepository {
         .await?;
         let (target, _, _) =
             resolve_write_target(&mut request.transaction, self.platform_target(context)).await?;
+        if command.direct_only && target.role_arn.is_some() {
+            // Nothing is committed, so the ordinary route can use the same key.
+            return Err(conflict("direct_upload_unavailable"));
+        }
         let key = object_key(format!("multipart/{upload_id}/object"))?;
         request.transaction.commit().await.map_err(database_error)?;
         Ok(Prepared::Acquired(MultipartPreparation {
@@ -487,6 +498,7 @@ impl ContentRepository for PostgresContentRepository {
             .await?
             .ok_or(AppError::NotFound)?;
         authorize_multipart_owner(context, &row)?;
+        stays_in_reach(&self.platform, &row)?;
         if !matches!(row.status.as_str(), "initiated" | "uploading")
             || row.expires_at <= OffsetDateTime::now_utc()
         {
@@ -503,7 +515,22 @@ impl ContentRepository for PostgresContentRepository {
         )
         .await?;
         let target = target_for_multipart(&mut request.transaction, &row, &self.platform).await?;
+        let recorded = sqlx::query_as::<_, (String, i64, Vec<u8>)>(
+            "SELECT etag, size_bytes, checksum_sha256 FROM briefcase.multipart_parts \
+              WHERE org_id = briefcase.current_org_id() AND upload_id = $1 AND part_number = $2",
+        )
+        .bind(upload_id.as_uuid())
+        .bind(to_i32(part_number)?)
+        .fetch_optional(&mut *request.transaction)
+        .await
+        .map_err(database_error)?
+        .map(|(etag, size, checksum)| {
+            CompletedPart::new(part_number, etag, to_u64(size)?, checksum_array(&checksum)?)
+                .map_err(internal_error)
+        })
+        .transpose()?;
         let result = MultipartPartTarget {
+            recorded,
             plan,
             target,
             key: object_key(row.object_key)?,
@@ -513,34 +540,32 @@ impl ContentRepository for PostgresContentRepository {
         Ok(result)
     }
 
-    async fn record_multipart_part(
+    async fn record_multipart_parts(
         &self,
         context: &ExecutionContext,
         upload_id: MultipartUploadId,
-        part_number: u32,
-        etag: &str,
-        staged: &StagedContent<'_>,
+        parts: &[CompletedPart],
     ) -> std::result::Result<(), AppError> {
-        if etag.trim().is_empty() {
-            return Err(AppError::validation("invalid_part_etag"));
-        }
         let mut request = content_begin(&self.repository, context).await?;
         let row = find_multipart(&mut request.transaction, upload_id.as_uuid(), true)
             .await?
             .ok_or(AppError::NotFound)?;
         authorize_multipart_owner(context, &row)?;
+        stays_in_reach(&self.platform, &row)?;
         if !matches!(row.status.as_str(), "initiated" | "uploading")
             || row.expires_at <= OffsetDateTime::now_utc()
         {
             return Err(conflict("multipart_not_uploadable"));
         }
         let plan = multipart_plan(&row)?;
-        if plan
-            .expected_part_size(part_number)
-            .map_err(|_| AppError::validation("invalid_part_number"))?
-            != staged.size
-        {
-            return Err(AppError::validation("invalid_part_size"));
+        for part in parts {
+            if plan
+                .expected_part_size(part.part_number())
+                .map_err(|_| AppError::validation("invalid_part_number"))?
+                != part.byte_size()
+            {
+                return Err(AppError::validation("invalid_part_size"));
+            }
         }
         require_upload_parent(
             &mut request.transaction,
@@ -549,16 +574,18 @@ impl ContentRepository for PostgresContentRepository {
             &row.name,
         )
         .await?;
-        PostgresRepository::upsert_multipart_part(
-            &mut request.transaction,
-            upload_id.as_uuid(),
-            part_number,
-            etag,
-            staged.size,
-            &staged.sha256,
-        )
-        .await
-        .map_err(database_error)?;
+        for part in parts {
+            PostgresRepository::upsert_multipart_part(
+                &mut request.transaction,
+                upload_id.as_uuid(),
+                part.part_number(),
+                part.etag(),
+                part.byte_size(),
+                part.checksum_sha256(),
+            )
+            .await
+            .map_err(database_error)?;
+        }
         sqlx::query(
             "UPDATE briefcase.multipart_uploads SET status = 'uploading' \
               WHERE org_id = briefcase.current_org_id() AND upload_id = $1 \
@@ -582,6 +609,7 @@ impl ContentRepository for PostgresContentRepository {
             .await?
             .ok_or(AppError::NotFound)?;
         authorize_multipart_owner(context, &row)?;
+        stays_in_reach(&self.platform, &row)?;
         if multipart_completion_expired(&row.status, row.expires_at, OffsetDateTime::now_utc()) {
             return Err(conflict("multipart_expired"));
         }
@@ -629,7 +657,10 @@ impl ContentRepository for PostgresContentRepository {
         )
         .await
         .map_err(database_error)?;
-        let parts = completion_parts(plan, &stored_parts, &command.parts)?;
+        // An interrupted completion accepted these parts and froze them, so its retry names none.
+        let resumed = row.status == "completing" && command.parts.is_empty();
+        let supplied = (!resumed).then_some(command.parts.as_slice());
+        let parts = completion_parts(plan, &stored_parts, supplied)?;
         if row.status != "completing" {
             let updated = sqlx::query(
                 "UPDATE briefcase.multipart_uploads SET status = 'completing' \
@@ -740,7 +771,11 @@ impl ContentRepository for PostgresContentRepository {
         )
         .await
         .map_err(map_metadata)?;
-        request.transaction.commit().await.map_err(database_error)?;
+        request
+            .transaction
+            .commit()
+            .await
+            .map_err(|error| unknown_commit_error(error, MULTIPART_COMPLETE_OPERATION))?;
         Ok(published)
     }
 
@@ -824,7 +859,8 @@ impl ContentRepository for PostgresContentRepository {
         )
         .await?
         .ok_or(AppError::NotFound)?;
-        let target = target_for_version(&mut request.transaction, &version, &self.platform).await?;
+        let (target, provider_version_id) =
+            target_for_version(&mut request.transaction, &version, &self.platform).await?;
         let result = DownloadTarget {
             entry_id,
             filename: entry.entry.name.as_str().to_owned(),
@@ -832,7 +868,7 @@ impl ContentRepository for PostgresContentRepository {
             size: u64::try_from(version.size_bytes).map_err(|_| internal_integrity())?,
             target,
             key: object_key(version.object_key)?,
-            provider_version_id: version.object_version_id,
+            provider_version_id,
         };
         request.transaction.commit().await.map_err(database_error)?;
         Ok(result)
@@ -925,7 +961,7 @@ impl ContentRepository for PostgresContentRepository {
             }
             IdempotencyClaim::Acquired(None) => return Err(conflict("idempotency_state")),
         };
-        let source_target =
+        let (source_target, source_provider_version_id) =
             target_for_version(&mut request.transaction, &source, &self.platform).await?;
         let (destination_target, _, _) =
             resolve_write_target(&mut request.transaction, self.platform_target(context)).await?;
@@ -938,17 +974,24 @@ impl ContentRepository for PostgresContentRepository {
             &source.checksum_type,
             source.checksum_value,
         )?;
+        let source_was_copied = is_former_location(
+            &self.platform,
+            source.storage_config_id,
+            source_target.role_arn.as_deref(),
+            &source.bucket_name,
+        );
         let result = RestorePreparation {
             entry_id: command.entry_id,
             new_version_id,
             source_target,
             source_key: object_key(source.object_key)?,
-            source_provider_version_id: source.object_version_id,
+            source_provider_version_id,
             destination_target,
             destination_key,
             content_type: source.content_type,
             size: to_u64(source.size_bytes)?,
             checksum,
+            source_was_copied,
         };
         request.transaction.commit().await.map_err(database_error)?;
         Ok(Prepared::Acquired(result))
@@ -1585,18 +1628,24 @@ fn target_from_configuration(
 async fn target_for_multipart(
     transaction: &mut Transaction<'_, Postgres>,
     row: &MultipartUploadRow,
-    _platform: &S3Settings,
+    platform: &S3Settings,
 ) -> std::result::Result<StorageTarget, AppError> {
     match row.storage_backend.as_str() {
-        "platform" if row.storage_config_id.is_none() => Ok(StorageTarget {
-            bucket: row.bucket_name.clone(),
-            region: row.storage_region.clone(),
-            prefix: row.storage_prefix.clone(),
-            role_arn: None,
-            external_id: None,
-            encryption: parse_encryption(&row.storage_encryption_mode)?,
-            kms_key_arn: row.storage_kms_key_arn.clone(),
-        }),
+        "platform" if row.storage_config_id.is_none() => Ok(present_location(
+            platform,
+            None,
+            StorageTarget {
+                bucket: row.bucket_name.clone(),
+                region: row.storage_region.clone(),
+                prefix: row.storage_prefix.clone(),
+                role_arn: None,
+                external_id: None,
+                encryption: parse_encryption(&row.storage_encryption_mode)?,
+                kms_key_arn: row.storage_kms_key_arn.clone(),
+            },
+            None,
+        )
+        .0),
         "organization" => {
             let id = row.storage_config_id.ok_or_else(internal_integrity)?;
             let configuration = find_storage_configuration(transaction, id)
@@ -1619,32 +1668,40 @@ async fn target_for_multipart(
 async fn target_for_version(
     transaction: &mut Transaction<'_, Postgres>,
     row: &EntryVersionRow,
-    _platform: &S3Settings,
-) -> std::result::Result<StorageTarget, AppError> {
+    platform: &S3Settings,
+) -> std::result::Result<(StorageTarget, Option<String>), AppError> {
     match row.storage_backend.as_str() {
-        "platform" if row.storage_config_id.is_none() => Ok(StorageTarget {
-            bucket: row.bucket_name.clone(),
-            region: row.storage_region.clone(),
-            prefix: row.storage_prefix.clone(),
-            role_arn: None,
-            external_id: None,
-            encryption: parse_encryption(&row.storage_encryption_mode)?,
-            kms_key_arn: row.storage_kms_key_arn.clone(),
-        }),
+        "platform" if row.storage_config_id.is_none() => Ok(present_location(
+            platform,
+            None,
+            StorageTarget {
+                bucket: row.bucket_name.clone(),
+                region: row.storage_region.clone(),
+                prefix: row.storage_prefix.clone(),
+                role_arn: None,
+                external_id: None,
+                encryption: parse_encryption(&row.storage_encryption_mode)?,
+                kms_key_arn: row.storage_kms_key_arn.clone(),
+            },
+            row.object_version_id.clone(),
+        )),
         "organization" => {
             let id = row.storage_config_id.ok_or_else(internal_integrity)?;
             let configuration = find_storage_configuration(transaction, id)
                 .await?
                 .ok_or_else(internal_integrity)?;
-            Ok(StorageTarget {
-                bucket: row.bucket_name.clone(),
-                region: row.storage_region.clone(),
-                prefix: row.storage_prefix.clone(),
-                role_arn: Some(configuration.role_arn),
-                external_id: Some(configuration.external_id),
-                encryption: parse_encryption(&row.storage_encryption_mode)?,
-                kms_key_arn: row.storage_kms_key_arn.clone(),
-            })
+            Ok((
+                StorageTarget {
+                    bucket: row.bucket_name.clone(),
+                    region: row.storage_region.clone(),
+                    prefix: row.storage_prefix.clone(),
+                    role_arn: Some(configuration.role_arn),
+                    external_id: Some(configuration.external_id),
+                    encryption: parse_encryption(&row.storage_encryption_mode)?,
+                    kms_key_arn: row.storage_kms_key_arn.clone(),
+                },
+                row.object_version_id.clone(),
+            ))
         }
         _ => Err(internal_integrity()),
     }
@@ -2047,7 +2104,10 @@ async fn publish_next_version(
     sqlx::query(
         "UPDATE briefcase.search_documents \
             SET extracted_content = NULL, extraction_status = 'pending', \
-                extraction_error_code = NULL, indexed_at = NULL \
+                extraction_error_code = NULL, indexed_at = NULL, \
+                embedding = NULL, embedding_model = NULL, embedding_version_id = NULL, \
+                embedding_status = 'pending', embedding_error_code = NULL, \
+                embedding_updated_at = NULL, embedding_attempts = 0 \
           WHERE org_id = briefcase.current_org_id() AND entry_id = $1",
     )
     .bind(entry_id.as_uuid())
@@ -2184,6 +2244,26 @@ fn multipart_receipt(row: &MultipartUploadRow) -> std::result::Result<MultipartR
     })
 }
 
+/// Refuses an unfinished upload whose parts are in the former bucket: they
+/// cannot be finished, so the caller has to start again under a new key.
+fn stays_in_reach(
+    platform: &S3Settings,
+    row: &MultipartUploadRow,
+) -> std::result::Result<(), AppError> {
+    let unfinished = matches!(
+        row.status.as_str(),
+        "initiated" | "uploading" | "completing" | "expired"
+    );
+    if unfinished && is_former_location(platform, row.storage_config_id, None, &row.bucket_name) {
+        return Err(AppError::Explained {
+            status: http::StatusCode::CONFLICT,
+            code: "multipart_expired".into(),
+            message: "This upload has expired. Start it again with a new Idempotency-Key.".into(),
+        });
+    }
+    Ok(())
+}
+
 fn authorize_multipart_owner(
     context: &ExecutionContext,
     row: &MultipartUploadRow,
@@ -2206,17 +2286,19 @@ fn authorize_multipart_owner(
 fn completion_parts(
     plan: MultipartPlan,
     stored: &[MultipartPartRow],
-    client: &[ClientCompletedPart],
+    client: Option<&[ClientCompletedPart]>,
 ) -> std::result::Result<Vec<CompletedPart>, AppError> {
     if stored.len() != usize::try_from(plan.part_count()).map_err(internal_error)?
-        || client.len() != stored.len()
+        || client.is_some_and(|client| client.len() != stored.len())
     {
         return Err(AppError::validation("invalid_multipart_completion"));
     }
     let mut completed = Vec::with_capacity(stored.len());
-    for (stored, supplied) in stored.iter().zip(client) {
+    for (index, stored) in stored.iter().enumerate() {
         let part_number = u32::try_from(stored.part_number).map_err(internal_error)?;
-        if supplied.part_number != part_number || supplied.etag != stored.etag {
+        if client.is_some_and(|client| {
+            client[index].part_number != part_number || client[index].etag != stored.etag
+        }) {
             return Err(AppError::validation("invalid_multipart_completion"));
         }
         let expected = plan
@@ -2446,9 +2528,9 @@ mod tests {
     use time::{Duration, OffsetDateTime};
 
     use super::{
-        MULTIPART_INIT_OPERATION, MultipartAbortDisposition, SMALL_UPLOAD_OPERATION,
-        VERSION_RESTORE_OPERATION, multipart_abort_disposition, multipart_completion_expired,
-        unknown_commit_error,
+        MULTIPART_COMPLETE_OPERATION, MULTIPART_INIT_OPERATION, MultipartAbortDisposition,
+        SMALL_UPLOAD_OPERATION, VERSION_RESTORE_OPERATION, multipart_abort_disposition,
+        multipart_completion_expired, unknown_commit_error,
     };
     use crate::error::AppError;
 
@@ -2457,6 +2539,7 @@ mod tests {
         for operation in [
             SMALL_UPLOAD_OPERATION,
             MULTIPART_INIT_OPERATION,
+            MULTIPART_COMPLETE_OPERATION,
             VERSION_RESTORE_OPERATION,
         ] {
             assert!(matches!(

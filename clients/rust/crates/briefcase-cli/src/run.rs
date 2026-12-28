@@ -1,14 +1,19 @@
 //! Turning a parsed command into calls on the package.
 
-use std::collections::HashSet;
+use std::{
+    collections::{HashSet, VecDeque},
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 use briefcase_client::{
     AccessRight, BucketConfiguration, Client, Destination, Entry, EntryPage, ExpiryChange,
-    IdempotencyKey, ListEntries, NewFolder, NewGrant, PermissionQuery, Upload, guess_content_type,
+    FileHashes, IdempotencyKey, ListEntries, NewFolder, NewGrant, PermissionQuery, Upload,
+    UploadSource, guess_content_type,
 };
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
-use tokio::io::AsyncReadExt as _;
 use uuid::Uuid;
 
 pub use crate::error::{CliError, Result};
@@ -124,7 +129,7 @@ pub async fn run(cli: Cli) -> Result<()> {
         Command::Env { .. } => Err(CliError::retired(
             "`briefcase env`",
             "Testing environments no longer exist. Test against a local Briefcase and a local Silicon Accounts: \
-             `briefcase --url http://127.0.0.1:4101/api/v1/ --accounts-url http://localhost:9590 login --save-as local`.",
+             `briefcase --briefcase-backend-url http://127.0.0.1:4101 --accounts-backend-url http://localhost:9589 login --save-as local`.",
         )),
         Command::System { .. } => Err(CliError::retired(
             "`briefcase system`",
@@ -192,7 +197,7 @@ fn refuse_retired(cli: &Cli) -> Result<()> {
         return Err(CliError::retired(
             "`--test` / `--app-secret`",
             "Testing environments no longer exist. Test against a local Briefcase and a local Silicon Accounts \
-             with their own profile (`--url`, `--accounts-url`, `login --save-as local`).",
+             with their own profile (`--briefcase-backend-url`, `--accounts-backend-url`, `login --save-as local`).",
         ));
     }
     let testing = std::env::var("BRIEFCASE_TEST").is_ok_and(|value| !value.trim().is_empty());
@@ -205,7 +210,7 @@ fn refuse_retired(cli: &Cli) -> Result<()> {
             "testing_environments_retired",
             "BRIEFCASE_TEST is set, but testing environments no longer exist; refusing to run against a real deployment in its place.",
             Some(
-                "Unset BRIEFCASE_TEST. Test against a local Briefcase with its own profile (`--url`, `--accounts-url`)."
+                "Unset BRIEFCASE_TEST. Test against a local Briefcase with its own profile (`--briefcase-backend-url`, `--accounts-backend-url`)."
                     .to_owned(),
             ),
             2,
@@ -407,38 +412,65 @@ async fn stable_upload_destination_id(
     }
 }
 
-async fn file_identity(path: &std::path::Path) -> Result<(String, String)> {
+/// Names a local file by its canonical path and hashes its content.
+async fn file_identity(path: &std::path::Path) -> Result<(String, FileHashes)> {
     let canonical = tokio::fs::canonicalize(path)
         .await
         .map_err(|source| CliError::Io {
             path: path.display().to_string(),
             source,
         })?;
-    let mut file = tokio::fs::File::open(path)
-        .await
-        .map_err(|source| CliError::Io {
-            path: path.display().to_string(),
-            source,
-        })?;
-    let mut digest = Sha256::new();
-    let mut buffer = vec![0_u8; 64 * 1024];
-    loop {
-        let read = file
-            .read(&mut buffer)
-            .await
-            .map_err(|source| CliError::Io {
-                path: path.display().to_string(),
-                source,
-            })?;
-        if read == 0 {
-            break;
+    let hashes = match FileHashes::of(UploadSource::File(path.to_owned())).await {
+        Err(briefcase_client::Error::Io { path, source }) => {
+            return Err(CliError::Io { path, source });
         }
-        digest.update(&buffer[..read]);
+        hashes => hashes?,
+    };
+    Ok((canonical.display().to_string(), hashes))
+}
+
+// ---- several files at once ----------------------------------------------------
+
+/// Files one command moves at the same time.
+const AT_ONCE: usize = 4;
+
+/// Runs one job per file and reports each in the order the files were named.
+///
+/// One file fails the command as such. Of several, each failure is said when
+/// its turn comes, the others go on, and the first decides the exit code.
+///
+/// shortcut: a slow file holds back the start of the fourth after it, count
+/// only unfinished jobs if that ever costs real time.
+async fn each_file<T: Send + 'static>(
+    output: Output,
+    at_once: usize,
+    jobs: Vec<(String, impl Future<Output = Result<T>> + Send + 'static)>,
+    mut done: impl FnMut(T),
+) -> Result<()> {
+    let several = jobs.len() > 1;
+    let mut jobs = jobs.into_iter();
+    let mut running = VecDeque::new();
+    let mut exit = None;
+    loop {
+        while running.len() < at_once
+            && let Some((file, job)) = jobs.next()
+        {
+            running.push_back((file, tokio::spawn(job)));
+        }
+        let Some((file, job)) = running.pop_front() else {
+            return exit.map_or(Ok(()), |code| Err(CliError::Exit(code)));
+        };
+        match job.await {
+            Ok(Ok(result)) => done(result),
+            Ok(Err(error)) if several => {
+                session::recheck_contract(&error);
+                error.report(output.is_json(), Some(&file));
+                exit = exit.or_else(|| u8::try_from(error.exit_code()).ok());
+            }
+            Ok(Err(error)) => return Err(error),
+            Err(error) => std::panic::resume_unwind(error.into_panic()),
+        }
     }
-    Ok((
-        canonical.display().to_string(),
-        format!("{:x}", digest.finalize()),
-    ))
 }
 
 // ---- drives -------------------------------------------------------------------
@@ -761,64 +793,36 @@ async fn put(global: &GlobalArgs, args: &PutArgs, output: Output) -> Result<()> 
         return Err(CliError::usage("--name works with a single file"));
     }
     let mut context = session::connect(global).await?;
-    let target_destination = destination(&mut context, &args.destination).await?;
+    let mut destination = destination(&mut context, &args.destination).await?;
+    // One lookup of the folder serves every file. Where it is hidden, each file finds its own way.
+    if args.sources.len() > 1
+        && let Ok(folder) = stable_destination_id(&mut context, &destination, None).await
+    {
+        destination = Destination::Id(folder);
+    }
+    let names: HashSet<_> = args
+        .sources
+        .iter()
+        .map(|source| source.file_name())
+        .collect();
+    // Files of one name become versions of one entry, in the order they were named.
+    let at_once = if names.len() < args.sources.len() {
+        1
+    } else {
+        AT_ONCE
+    };
+    let jobs = args.sources.iter().map(|source| {
+        let job = put_file(
+            global.clone(),
+            context.clone(),
+            args.clone(),
+            source.clone(),
+            destination.clone(),
+        );
+        (source.display().to_string(), job)
+    });
     let mut stored = Vec::with_capacity(args.sources.len());
-    for source in &args.sources {
-        let mut upload = Upload::file(target_destination.clone(), source.clone())?;
-        if let Some(name) = &args.name {
-            upload = upload.named(name.clone());
-        }
-        if let Some(Lifetime(minutes)) = args.self_destruct {
-            upload = upload.self_destructing(minutes);
-        }
-        let content_type = args
-            .content_type
-            .clone()
-            .unwrap_or_else(|| guess_content_type(&upload.file_name).to_owned());
-        upload = upload.with_content_type(content_type);
-
-        let (canonical_source, content_sha256) = file_identity(source).await?;
-        let destination = args.destination.to_string();
-        let address = request_fingerprint(&serde_json::json!({
-            "source": &canonical_source,
-            "destination": &destination,
-            "file_name": &upload.file_name,
-        }))?;
-        let scope = format!("entry:put:{}:{address}", context.profile);
-        let mut intent = serde_json::json!({
-            "operation": "upload-file",
-            "profile": &context.profile,
-            "url": context.client.config().api_base().as_str(),
-            "source": canonical_source,
-            "destination": destination,
-            "file_name": &upload.file_name,
-            "content_type": &upload.content_type,
-            "content_sha256": content_sha256,
-        });
-        if let Some(minutes) = upload.self_destruct_minutes {
-            intent["self_destruct_minutes"] = minutes.into();
-        }
-        let fingerprint = request_fingerprint(&intent)?;
-        let recovered = durable_pending(&scope, &fingerprint)?;
-        let destination_id =
-            stable_upload_destination_id(&mut context, &upload, recovered.as_ref()).await?;
-        let pending = prepare_durable_mutation(&scope, &fingerprint, None, Some(destination_id))?;
-        upload.destination =
-            Destination::Id(pending.destination_id.ok_or_else(|| {
-                CliError::usage("the pending upload has no destination identifier")
-            })?);
-        upload.idempotency_key = Some(IdempotencyKey::new(pending.idempotency_key.clone())?);
-        let entry = context.client.upload(&upload).await.map_err(|error| {
-            CliError::explained(error, |error| {
-                (error.code() == Some("self_destruct_requires_new_file")).then(|| {
-                    format!(
-                        "--self-destruct applies only to a new file, and `{}` already exists in that folder; upload under another name with --name, or drop --self-destruct to publish a new version of the existing file",
-                        upload.file_name
-                    )
-                })
-            })
-        })?;
-        finish_durable_mutation(&scope, &pending)?;
+    let result = each_file(output, at_once, jobs.collect(), |(source, entry)| {
         if !output.is_json() {
             println!(
                 "{} → {} ({}){}",
@@ -834,56 +838,238 @@ async fn put(global: &GlobalArgs, args: &PutArgs, output: Output) -> Result<()> 
             );
         }
         stored.push(entry);
-    }
-    if output.is_json() {
+    })
+    .await;
+    if output.is_json() && (result.is_ok() || args.sources.len() > 1) {
         output.json(&stored);
     }
-    Ok(())
+    result
+}
+
+async fn put_file(
+    global: GlobalArgs,
+    mut context: Context,
+    args: PutArgs,
+    source: PathBuf,
+    destination: Destination,
+) -> Result<(PathBuf, Entry)> {
+    let mut upload = Upload::file(destination, source.clone())?;
+    if let Some(name) = &args.name {
+        upload = upload.named(name.clone());
+    }
+    if let Some(Lifetime(minutes)) = args.self_destruct {
+        upload = upload.self_destructing(minutes);
+    }
+    let content_type = args
+        .content_type
+        .clone()
+        .unwrap_or_else(|| guess_content_type(&upload.file_name).to_owned());
+    upload = upload.with_content_type(content_type);
+
+    let (canonical_source, hashes) = file_identity(&source).await?;
+    let destination = args.destination.to_string();
+    let address = request_fingerprint(&serde_json::json!({
+        "source": &canonical_source,
+        "destination": &destination,
+        "file_name": &upload.file_name,
+    }))?;
+    let scope = format!("entry:put:{}:{address}", context.profile);
+    let mut intent = serde_json::json!({
+        "operation": "upload-file",
+        "profile": &context.profile,
+        "url": context.client.config().api_base().as_str(),
+        "source": canonical_source,
+        "destination": destination,
+        "file_name": &upload.file_name,
+        "content_type": &upload.content_type,
+        "content_sha256": &hashes.sha256,
+    });
+    if let Some(minutes) = upload.self_destruct_minutes {
+        intent["self_destruct_minutes"] = minutes.into();
+    }
+    let fingerprint = request_fingerprint(&intent)?;
+    let recovered = durable_pending(&scope, &fingerprint)?;
+    let destination_id =
+        stable_upload_destination_id(&mut context, &upload, recovered.as_ref()).await?;
+    let pending = prepare_durable_mutation(&scope, &fingerprint, None, Some(destination_id))?;
+    upload.destination = Destination::Id(
+        pending
+            .destination_id
+            .ok_or_else(|| CliError::usage("the pending upload has no destination identifier"))?,
+    );
+    upload.idempotency_key = Some(IdempotencyKey::new(pending.idempotency_key.clone())?);
+    let mut started = Instant::now();
+    let mut result = context.client.upload_hashed(&upload, &hashes).await;
+    // A large upload can outlast the access token it began with; repeating it
+    // sends only the parts still missing. A refusal right away is about something else.
+    while let Err(error) = &result
+        && error.is_unauthenticated()
+        && started.elapsed() > session::MIN_TOKEN_LIFE
+    {
+        context = session::connect(&global).await?;
+        started = Instant::now();
+        result = context.client.upload_hashed(&upload, &hashes).await;
+    }
+    let entry = result.map_err(|error| {
+        CliError::explained(error, |error| {
+            (error.code() == Some("self_destruct_requires_new_file")).then(|| {
+                format!(
+                    "--self-destruct applies only to a new file, and `{}` already exists in that folder; upload under another name with --name, or drop --self-destruct to publish a new version of the existing file",
+                    upload.file_name
+                )
+            })
+        })
+    })?;
+    finish_durable_mutation(&scope, &pending)?;
+    Ok((source, entry))
 }
 
 async fn get(global: &GlobalArgs, args: &GetArgs, output: Output) -> Result<()> {
+    let several = args.targets.len() > 1;
+    if args.output.is_some() && several {
+        return Err(CliError::usage("--output works with a single target"));
+    }
     let mut context = session::connect(global).await?;
-    let entry = resolve_entry(&mut context, &args.target).await?;
-    let destination = args.output.clone().unwrap_or_else(|| {
-        std::path::PathBuf::from(if entry.is_folder() {
-            format!(
-                "{}.tar.zst",
-                if entry.name.is_empty() {
-                    "drive"
-                } else {
-                    &entry.name
-                }
-            )
+    let own_drive = |target: &Target| matches!(target, Target::Path { drive: None, .. });
+    if several && args.targets.iter().any(own_drive) {
+        context.own_uuid().await?;
+    }
+    let written = Arc::default();
+    let jobs = args.targets.iter().map(|target| {
+        let job = get_target(
+            context.clone(),
+            target.clone(),
+            args.output.clone(),
+            output,
+            Arc::clone(&written),
+        );
+        (target.to_string(), job)
+    });
+    let mut downloaded = Vec::with_capacity(args.targets.len());
+    let result = each_file(output, AT_ONCE, jobs.collect(), |download: Download| {
+        if output.is_json() {
+            downloaded.push(download);
         } else {
-            entry.name.clone()
+            println!(
+                "{} → {} ({})",
+                download.path,
+                download.written_to,
+                human_size(download.bytes)
+            );
+        }
+    })
+    .await;
+    if output.is_json() {
+        if several {
+            output.json(&downloaded);
+        } else if let Some(download) = downloaded.first() {
+            output.json(download);
+        }
+    }
+    result
+}
+
+/// What `get` says about one target, in the order JSON always had.
+#[derive(Serialize)]
+struct Download {
+    bytes: u64,
+    /// Looked up only for JSON, the one place that prints it.
+    entry_id: Option<Uuid>,
+    path: String,
+    written_to: String,
+}
+
+async fn get_target(
+    mut context: Context,
+    target: Target,
+    destination: Option<PathBuf>,
+    output: Output,
+    written: Arc<Mutex<HashSet<String>>>,
+) -> Result<Download> {
+    let (entry, stream, path) = match &target {
+        Target::Id(id) => {
+            let client = &context.client;
+            let (entry, stream) = tokio::try_join!(client.entry(*id), client.download(*id))?;
+            let path = entry.path.clone();
+            (Some(entry), stream, path)
+        }
+        Target::Path { drive, path } if !path.is_empty() => {
+            let owner = match drive {
+                Some(drive) => drive.clone(),
+                None => context.own_uuid().await?,
+            };
+            let client = &context.client;
+            if output.is_json() {
+                let (entry, stream) = tokio::try_join!(
+                    client.entry_at(&owner, path),
+                    client.download_at(&owner, path)
+                )?;
+                let path = entry.path.clone();
+                (Some(entry), stream, path)
+            } else {
+                let stream = client.download_at(&owner, path).await?;
+                (None, stream, plain_path(path))
+            }
+        }
+        _ => {
+            let entry = resolve_entry(&mut context, &target).await?;
+            let stream = context.client.download(entry.id).await?;
+            let path = entry.path.clone();
+            (Some(entry), stream, path)
+        }
+    };
+    let destination = destination.unwrap_or_else(|| {
+        let name = match path.rsplit('/').next() {
+            Some(name) if !name.is_empty() => name,
+            _ => "drive",
+        };
+        // Only a folder is served as this type; a file is always an octet stream.
+        PathBuf::from(match stream.content_type() {
+            Some("application/zstd") => format!("{name}.tar.zst"),
+            _ => name.to_owned(),
         })
     });
-    let written = context
-        .client
-        .download_to_file(entry.id, &destination)
-        .await?;
-    if output.is_json() {
-        output.json(&serde_json::json!({
-            "entry_id": entry.id,
-            "path": entry.path,
-            "written_to": destination.display().to_string(),
-            "bytes": written,
-        }));
-    } else {
-        println!(
-            "{} → {} ({})",
-            entry.path,
-            destination.display(),
-            human_size(written)
-        );
+    let written_to = destination.display().to_string();
+    // Some file systems take names that differ only in case for one file.
+    let first = written
+        .lock()
+        .is_ok_and(|mut written| written.insert(written_to.to_lowercase()));
+    if !first {
+        return Err(CliError::usage(format!(
+            "another file of this command is written to {written_to}; download this one by itself with --output"
+        )));
     }
-    Ok(())
+    let bytes = stream.write_to_file(&destination).await?;
+    Ok(Download {
+        bytes,
+        entry_id: entry.map(|entry| entry.id),
+        path,
+        written_to,
+    })
+}
+
+/// A typed path the way Briefcase stores it.
+fn plain_path(path: &str) -> String {
+    let segments = path.split('/').map(str::trim);
+    let segments = segments.filter(|segment| !matches!(*segment, "" | "." | ".."));
+    segments.collect::<Vec<_>>().join("/")
 }
 
 async fn cat(global: &GlobalArgs, args: &TargetArgs, output: Output) -> Result<()> {
     let mut context = session::connect(global).await?;
-    let id = entry_id(&mut context, &args.target).await?;
-    let mut stream = context.client.read_content(id, None).await?;
+    let mut stream = match &args.target {
+        Target::Path { drive, path } if !path.is_empty() => {
+            let owner = match drive {
+                Some(drive) => drive.clone(),
+                None => context.own_uuid().await?,
+            };
+            context.client.read_content_at(&owner, path).await?
+        }
+        target => {
+            let id = entry_id(&mut context, target).await?;
+            context.client.read_content(id, None).await?
+        }
+    };
     while let Some(chunk) = stream.chunk().await? {
         output.bytes(&chunk).map_err(|source| CliError::Io {
             path: "standard output".to_owned(),
@@ -1480,7 +1666,15 @@ fn configure(global: &GlobalArgs, command: &ConfigCommand, output: Output) -> Re
                 println!("profile     {profile}");
                 println!("state       {}", state.path().display());
                 for (name, saved) in &configuration.profiles {
-                    println!("  {name:<10} {}", saved.url);
+                    let (api_url, accounts_url) = session::addresses(
+                        &GlobalArgs {
+                            briefcase_backend_url: None,
+                            accounts_backend_url: None,
+                            ..global.clone()
+                        },
+                        Some(saved),
+                    );
+                    println!("  {name:<10} {api_url} (sign-in: {accounts_url})");
                 }
             }
         }
@@ -1494,20 +1688,55 @@ fn configure(global: &GlobalArgs, command: &ConfigCommand, output: Output) -> Re
                 output.note(TELEMETRY_REMOVED);
             }
         }
-        ConfigCommand::Set { key, .. } | ConfigCommand::Unset { key } => {
+        ConfigCommand::Set { key, value } => {
+            let address = crate::cli::parse_backend(value).map_err(CliError::usage)?;
+            save_address(global, key, Some(&address), output)?;
+        }
+        ConfigCommand::Unset { key } => save_address(global, key, None, output)?,
+    }
+    Ok(())
+}
+
+/// Saves one of the profile's addresses, or goes back to the hosted one.
+fn save_address(
+    global: &GlobalArgs,
+    key: &str,
+    address: Option<&str>,
+    output: Output,
+) -> Result<()> {
+    let state = StateDirectory::locate()?;
+    let _lock = state.lock_credentials()?;
+    let mut configuration = state.configuration()?;
+    let name = global
+        .profile
+        .clone()
+        .unwrap_or_else(|| configuration.current_profile.clone());
+    let profile = configuration.profiles.entry(name.clone()).or_default();
+    let saved = match key.trim().to_ascii_lowercase().as_str() {
+        "accounts-backend-url" => &mut profile.accounts_backend_url,
+        "briefcase-backend-url" => &mut profile.briefcase_backend_url,
+        _ => {
             return Err(CliError::usage(format!(
-                "unknown setting `{key}`; Briefcase has no settings to change (Silicon Apps keeps briefcase up to date)"
+                "unknown setting `{key}`; use `accounts-backend-url` or `briefcase-backend-url`"
             )));
         }
+    };
+    *saved = address.map(str::to_owned);
+    state.save_configuration(&configuration)?;
+    if output.is_json() {
+        output.json(&serde_json::json!({"profile": name, "setting": key.trim(), "value": address}));
+    } else {
+        output.note(&format!(
+            "Profile {name} now uses {} for {}. Sign in again if you were signed in with another address.",
+            address.unwrap_or("the default"),
+            key.trim()
+        ));
     }
     Ok(())
 }
 
 async fn version(global: &GlobalArgs, output: Output) -> Result<()> {
-    let api_url = session::select(global).map_or_else(
-        |_| session::normalize_api_url(global.url.as_deref().unwrap_or(session::DEFAULT_API_URL)),
-        |selection| selection.api_url,
-    );
+    let api_url = session::selected_api_url(global);
     let served = match briefcase_client::Config::new(&api_url).and_then(Client::new_unchecked) {
         Ok(client) => client.version().await.ok(),
         Err(_) => None,

@@ -10,7 +10,8 @@ import { Button } from "@teamofsilicons/silicon-ui/button";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { Drawer, DrawerContent } from "@teamofsilicons/silicon-ui/drawer";
 import { systemFolder } from "@/lib/briefcase/directory";
-import { contentUrl, date, size, type Entry } from "@/lib/briefcase/types";
+import { useDirectTransfers } from "@/lib/client/upload";
+import { contentUrl, directUrl, date, size, type Entry } from "@/lib/briefcase/types";
 import { useSessionView } from "@/lib/client/session";
 import { Mark } from "./directory-view";
 import { EntryMenu, type RunAction } from "./entry-actions";
@@ -37,6 +38,7 @@ export function EntryDetail({ entry: initial, context, narrow, here, opener, onA
   onAction: RunAction;
   onClose: () => void;
 }) {
+  const direct = useDirectTransfers();
   const entry = useEntry(initial);
   const name = useShownName(entry);
   const { account } = useSessionView();
@@ -84,7 +86,7 @@ export function EntryDetail({ entry: initial, context, narrow, here, opener, onA
         <div className={styles.actions}>
           {file || here ? null : <Button variant="secondary" size="sm" onClick={run("open")}><FolderOpen {...icon} />Open</Button>}
           {system ? null : <Button variant="secondary" size="sm" onClick={run("share")}><UserPlus {...icon} />Share</Button>}
-          <ButtonLink href={contentUrl(entry.id, true)} variant="secondary" size="sm"><Download {...icon} />Download</ButtonLink>
+          <ButtonLink href={directUrl(contentUrl(entry.id, true), direct)} variant="secondary" size="sm"><Download {...icon} />Download</ButtonLink>
           {narrow ? <span className={styles.more}>{menu}</span> : null}
         </div>
       )}

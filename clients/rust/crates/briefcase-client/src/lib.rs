@@ -16,7 +16,7 @@
 //!
 //! # async fn example() -> briefcase_client::Result<()> {
 //! let client = Client::connect(
-//!     Config::new("https://api.briefcase.teamofsilicons.com/api/v1/")?
+//!     Config::new(briefcase_client::DEFAULT_API_URL)?
 //!         .with_token(std::env::var("BRIEFCASE_TOKEN").unwrap_or_default()),
 //! )
 //! .await?;
@@ -27,7 +27,7 @@
 //!     println!("{}  {}", entry.path, entry.name);
 //! }
 //!
-//! // One upload operation, whatever the file weighs.
+//! // One upload call, whatever the file weighs; large files go straight to storage.
 //! let entry = client
 //!     .upload(&Upload::file(Destination::path("notes"), "./report.pdf")?)
 //!     .await?;
@@ -86,6 +86,7 @@ mod api;
 mod client;
 mod config;
 mod contract;
+pub mod endpoints;
 mod error;
 mod media;
 pub mod models;
@@ -100,8 +101,8 @@ pub use api::delegated::{
     UploadCapability,
 };
 pub use api::{
-    BugReport, ContentStream, ExpiryChange, Invitation, InvitationPage, Invite, LinkAccess,
-    LogEvent, LogPage, PublicEntry, PublicPage, Recipient, ReportReceipt,
+    BugReport, ContentStream, ExpiryChange, FileHashes, Invitation, InvitationPage, Invite,
+    LinkAccess, LogEvent, LogPage, PublicEntry, PublicPage, Recipient, ReportReceipt,
 };
 pub use client::{Client, IdempotencyKey};
 pub use config::{
@@ -115,14 +116,14 @@ pub use error::{ApiError, Error, IncompatibleContract, OperationMismatch, Result
 pub use media::{DEFAULT_CONTENT_TYPE, guess_content_type};
 pub use models::{
     AccessRight, Account, AccountKind, AccountRef, AccountSummary, AccountsInfo, ActivityEvent,
-    ActorRef, ActorType, AllowedAccount, AllowedAccounts, ArchiveItem, ArchiveItemType,
-    ArchiveListing, BucketConfiguration, BucketConfigurationState, BucketConfigurationStatus,
-    DailyUsageMeasure, Drive, DriveList, DriveRelation, DriveUsage, EffectiveAccess,
-    EffectivePermission, EncryptionMode, Entry, EntryPage, EntryType, EntryVisibility, FileVersion,
-    FileVersionPage, IncomingShares, Moved, Notification, NotificationDecision, NotificationInbox,
-    NotificationKind, NotificationSubject, PermissionGrant, PermissionInspection, RenderKind,
-    SearchResult, ServiceStatus, ShareOffer, ShareReviewDecision, ShareReviewPage, SharedEntry,
-    SharedPage, UsageMeasure,
+    ActorRef, ActorStorageUsage, ActorType, AllowedAccount, AllowedAccounts, ArchiveItem,
+    ArchiveItemType, ArchiveListing, BucketConfiguration, BucketConfigurationState,
+    BucketConfigurationStatus, DailyUsageMeasure, Drive, DriveList, DriveRelation, DriveUsage,
+    EffectiveAccess, EffectivePermission, EncryptionMode, Entry, EntryPage, EntryType,
+    EntryVisibility, FileVersion, FileVersionPage, IncomingShares, Moved, Notification,
+    NotificationDecision, NotificationInbox, NotificationKind, NotificationSubject,
+    PermissionGrant, PermissionInspection, RenderKind, SearchResult, ServiceStatus, ShareOffer,
+    ShareReviewDecision, ShareReviewPage, SharedEntry, SharedPage, StorageUsage, UsageMeasure,
 };
 pub use requests::{
     ByteRange, Destination, EntryUpdate, ListEntries, NewFolder, NewGrant, PermissionQuery, Upload,

@@ -30,7 +30,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (kept && kept.at > Date.now() - KEEP) return json(200, kept.info);
   let info: AppInfo = { id: app, name: app, logo_url: null };
   try {
-    const response = await fetch(`${env.accountsApiUrl}/v1/apps/${app}/public`, { headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4_000) });
+    const response = await fetch(`${env.accountsBackendUrl}/v1/apps/${app}/public`, { headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(4_000) });
     if (!response.ok && response.status !== 404) return json(502, errorBody("app_unavailable", "Silicon Accounts did not describe this app.", "Try again in a moment."));
     if (response.ok) {
       const body = (await response.json()) as { name?: unknown; logo_url?: unknown };

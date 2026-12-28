@@ -1,15 +1,67 @@
 # Briefcase base-tier hosting
 
 The current production topology is a single ARM64 EC2 instance with Nginx TLS
-termination and systemd-managed API, worker, and browser containers. There is no
+termination and the API, worker and website as systemd services. There is no
 load balancer or autoscaling refresh in this deployment path. The older
 CloudFormation/ASG scripts are retained for infrastructure history and must not
 be used to update the base-tier host.
 
-## Current Accounts and Organizations release
+## Releases
 
-Use `install-accounts-runtime.sh`, `install-accounts-web.sh`,
-`accounts-api.nginx.conf`, and `accounts-browser.nginx.conf` for the current runtime.
+`install-native.sh` runs Briefcase on the host itself, without containers. The
+`service-images` workflow builds `briefcase-native-arm64.tar.gz` for it: the three
+programs, the website, Node and the script. Copy the tarball to a folder on disk
+(`/tmp` is in memory), then run as root, with the sha256 and the commit from the build:
+
+```sh
+echo "SHA256  briefcase-native-arm64.tar.gz" | sha256sum --check &&
+tar -xzf briefcase-native-arm64.tar.gz ./install-native.sh &&
+bash install-native.sh briefcase-native-arm64.tar.gz SHA256 COMMIT
+```
+
+Add `web` or `backend` to release only that part. The script checks everything and
+runs the migrations while the running version still serves. Then it switches the API
+and worker, and after them the website, and waits until they answer. A failure at any
+point brings back what ran before: the containers the first time, the previous release
+later. The containers are stopped and disabled, never deleted.
+
+- **Go back by hand:** `bash /opt/silicon-briefcase/current-backend/install-native.sh rollback`,
+  with `web` or `backend` for one part. Migrations stay, so check first that the older
+  programs can use the newer tables.
+- **Settings** stay in `/etc/silicon-briefcase/accounts/{api,worker}.env` and
+  `/etc/silicon-briefcase/accounts-web.env`. Settings that are not in the AWS secret go in
+  `api.extra.env`, `worker.extra.env` or `accounts-web.extra.env` beside them, one
+  `KEY=value` a line; they win over the first file. Every release turns both into the
+  `*.systemd.env` file the service reads, so run the same release again after a change.
+  The live host has these, none of them secret:
+
+  ```sh
+  # accounts/api.extra.env
+  BRIEFCASE_FILES_URL=https://d2o00dsgh91dpx.cloudfront.net
+  BRIEFCASE_S3_ACCELERATE=true
+  BRIEFCASE_DATABASE_MAX_CONNECTIONS=10
+  # accounts/worker.extra.env
+  BRIEFCASE_RENDER_FUNCTION=silicon-briefcase-production-render
+  BRIEFCASE_DATABASE_MAX_CONNECTIONS=4
+  # accounts-web.extra.env, one line: the files CDN and both upload addresses of the bucket
+  TRANSFER_ORIGINS=https://d2o00dsgh91dpx.cloudfront.net,https://silicon-briefcase-production-234951665042-us-east-1.s3-accelerate.amazonaws.com,https://silicon-briefcase-production-234951665042-us-east-1.s3.us-east-1.amazonaws.com
+  ```
+- **Logs:** `journalctl -u briefcase-api`, `-u briefcase-worker` or `-u briefcase-web`.
+- **On disk:** the last three releases in `/opt/silicon-briefcase/releases`; the links
+  `current-*` and `previous-*` beside it say what runs and what ran before.
+- **Memory:** the first release adds a 1 GB swap file. The host has 910 MB, and without swap
+  one busy moment makes the kernel kill a service.
+
+`install-accounts-runtime.sh` and `install-accounts-web.sh` release the containers. They
+also copy the AWS secret into the settings files, which `install-native.sh` does not:
+after a change in the secret, make the same change in the settings files.
+
+`accounts-api.nginx.conf` (the backend, `backend.briefcase.teamofsilicons.com`) and
+`accounts-browser.nginx.conf` (the website) are the public ingress. The website is to
+run on Vercel (`web/vercel.json`); once `briefcase.teamofsilicons.com` points there and
+its sign-ins have been checked, remove its service, files and settings from this host.
+Nginx compresses text answers of 1 KB or more. A compressed file download has a weak
+`ETag` (`W/"..."`) and no `Content-Length`; part of a file (206) is never compressed.
 The website on port **4319** is the only public Briefcase UI. IAM callbacks are
 rejected and old `/browser/*` and `/assets/*` routes return 410. Historical file
 addresses go to the Accounts resolver; no request is forwarded to the IAM web.
@@ -20,13 +72,14 @@ deploy the Briefcase API/worker, web, and matching CLI/client. Follow the concre
 migration history; removing IAM authentication does not authorize deleting files.
 
 The following host notes describe the historical runtime. Do not install its
-`backend.nginx.conf` or `browser.nginx.conf` over the Accounts ingress.
+`browser.nginx.conf` over the Accounts ingress. The host may still have a
+`base-tier.conf` that answers 410 for `backend.briefcase.teamofsilicons.com`; remove
+it when `accounts-api.nginx.conf` takes that name, or Nginx may keep using it.
 
 ## Ingress and uploads
 
-Install `backend.nginx.conf` as `/etc/nginx/conf.d/base-tier.conf` and
-`browser.nginx.conf` as `/etc/nginx/conf.d/briefcase-web.conf`. Existing Certbot
-certificates remain at the paths in these files. Back up both configurations,
+Install `browser.nginx.conf` as `/etc/nginx/conf.d/briefcase-web.conf`. Existing
+Certbot certificates remain at the paths in it. Back up the configuration,
 run `nginx -t`, and reload Nginx only after validation succeeds. A reload keeps
 existing connections alive.
 
@@ -35,6 +88,42 @@ and browser upload locations receive the 5 TiB application ceiling. JSON and
 webhook routes retain their lower limits. Raw uploads disable Nginx request
 buffering so the proxy does not stage large bodies on its own disk. Their
 900-second upstream read/write timeouts match the API upload deadline.
+
+## CloudFront in front of the website and API
+
+`deploy/aws/cloudfront.yaml` puts CloudFront in front of one host name. People
+connect to a nearby edge, and AWS's own network carries the bytes to this host.
+It decides nothing: every request still reaches Nginx and is authorized here, and
+only `/_next/static/*` is cached. Use one stack per name, so each moves alone.
+
+1. Install `cloudfront-realip.conf` in `/etc/nginx/conf.d/` and
+   `network.sysctl.conf` as `/etc/sysctl.d/60-briefcase-network.conf`. Run
+   `nginx -t`, reload Nginx, then `sysctl --system`. Both are safe without
+   CloudFront. Refresh the address list from AWS's `ip-ranges.json`
+   (`CLOUDFRONT_ORIGIN_FACING`) when logs start showing CloudFront addresses.
+2. Create the stack. `OriginDomain` is a name that keeps pointing straight at
+   this host: `docs.briefcase.teamofsilicons.com`. Never `HostName`, which would loop,
+   and never move that name to CloudFront. `CertificateArn` is the us-east-1 certificate for
+   `*.briefcase.teamofsilicons.com`.
+
+   ```sh
+   aws cloudformation deploy --stack-name briefcase-cdn-api \
+     --template-file deploy/aws/cloudfront.yaml --parameter-overrides \
+     HostName=backend.briefcase.teamofsilicons.com OriginDomain=docs.briefcase.teamofsilicons.com CertificateArn=ARN
+   ```
+
+3. Test it before any DNS change, with the real name and certificate:
+   `curl --connect-to HOST:443:DISTRIBUTION.cloudfront.net:443 https://HOST/...`.
+   Check sign-in, a byte range, a download and an upload over two minutes long.
+4. Move the name with `deploy/dns.sh --host HOST --value DISTRIBUTION.cloudfront.net`.
+   Read the dry run first: Namecheap replaces the whole zone. Then run
+   `certbot renew --dry-run` on this host.
+
+To move back, run `deploy/dns.sh --host HOST --type A --value ELASTIC_IP --apply`,
+and keep the stack until the old answers have expired.
+
+CloudFront waits 120 seconds for an answer once an upload has arrived. A file that
+takes longer to store gets a 504; its retry sends only the missing parts to S3.
 
 ## Browser temporary storage
 
@@ -79,13 +168,16 @@ Do not roll database migrations backward as an application rollback step.
 
 Briefcase records no telemetry: `install-accounts-runtime.sh` never copies
 `BRIEFCASE_TELEMETRY*` keys from the secret and names any it finds for removal.
+It keeps `BRIEFCASE_GEMINI_*` settings that exist only in the server's env files
+and removes every other setting the secret no longer has, naming both. When the
+API does not become ready or the worker keeps restarting, it puts the previous
+settings and units back.
 
 ## Documentation
 
-Build and check `docs-site`, then build `Dockerfile.docs` from the repository
-root. This scratch image packages only `/docs`; it is an immutable content
-artifact and is never run. Pin it by its ECR digest, create a stopped container,
-and use `docker cp <container>:/docs/. <release-directory>` to extract it.
+Build and check `docs-site`, pack `docs-site/dist` into a tarball, and extract it on
+the host after comparing its SHA-256. Docker is stopped and disabled there since 5.5.0;
+the units of the old containers start it again if they are ever needed.
 Store releases beneath `/var/www/briefcase-docs/releases/<commit>`. After extraction,
 explicitly run `chmod 0755 <release-directory>` so Nginx can traverse the release
 even when the deployment shell uses `umask 077`. Check that nested directories are

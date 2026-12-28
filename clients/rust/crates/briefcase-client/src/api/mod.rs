@@ -6,11 +6,13 @@
 mod access;
 mod content;
 pub mod delegated;
+mod direct;
 mod drives;
 mod entries;
 mod organizations;
 
 pub use content::ContentStream;
+pub use direct::FileHashes;
 
 mod sharing;
 pub use sharing::*;

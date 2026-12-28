@@ -142,6 +142,7 @@ BEGIN
     END LOOP;
 
     PERFORM pg_temp.link_rekey(ARRAY(SELECT org FROM link_legacy_orgs), p_run, true);
+    PERFORM pg_temp.link_actor_usage(touched || ARRAY(SELECT org FROM link_legacy_orgs));
     DELETE FROM briefcase.legacy_path_aliases WHERE run_id = p_run;
     UPDATE briefcase.identity_link_runs
        SET status = 'reverted', reverted_at = clock_timestamp(), reverted_by_run = pg_temp.link_run_id()

@@ -498,7 +498,7 @@ fn tar_entries_within(
 
 // ----------------------------------------------------------------- 7z ----
 
-/// Lists a 7z archive from a local copy of it.
+/// Lists a 7z archive that can be read in any order.
 ///
 /// # Errors
 ///

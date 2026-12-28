@@ -13,6 +13,7 @@ ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
+COPY --chown=node:node web/request-timeout.mjs ./
 USER node
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["node", "--import", "./request-timeout.mjs", "server.js"]

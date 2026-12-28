@@ -21,6 +21,7 @@ import { Start } from "@/components/foundation/page/start";
 import { LoadFailed, LoadNote } from "@/components/foundation/feedback/load-failed";
 import { AccountChip } from "@/components/foundation/account/account-chip";
 import { api } from "@/lib/client/api";
+import { CONTACTS_URL } from "@/lib/endpoints";
 import { notify } from "@/lib/notify";
 import { message } from "@/lib/briefcase/types";
 import { contactPerson, matchesPerson, type Contact, type Person } from "@/lib/briefcase/people";
@@ -36,7 +37,6 @@ import styles from "./people.module.css";
 /** A list this short is read, not searched. */
 const FEW = 8;
 const icon = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
-const CONTACTS_SITE = "https://contacts.teamofsilicons.com/";
 
 export function ContactEditor({ initial, onClose, onSaved }: { initial?: Person; onClose: () => void; onSaved?: (person: Person) => void }) {
   const cache = useQueryClient();
@@ -101,7 +101,7 @@ export function ContactsPage() {
       <Button size="sm" onClick={() => setEditing("new")}><Plus size={16} strokeWidth={2} aria-hidden="true" />Add Contact</Button>
       <RowMenu name="Silicon Contacts">
         <AccountMenuItem icon={<Share2 {...icon} />} href="/shared?contacts=saved">Files from contacts</AccountMenuItem>
-        <AccountMenuItem icon={<ArrowUpRight {...icon} />} href={CONTACTS_SITE} target="_blank" rel="noreferrer">Open Silicon Contacts</AccountMenuItem>
+        <AccountMenuItem icon={<ArrowUpRight {...icon} />} href={CONTACTS_URL} target="_blank" rel="noreferrer">Open Silicon Contacts</AccountMenuItem>
         <AccountMenuSeparator />
         <AccountMenuItem icon={<Unplug {...icon} />} onClick={() => { if (!busy) void connect(false); }}>Disconnect Contacts</AccountMenuItem>
       </RowMenu>
@@ -113,7 +113,7 @@ export function ContactsPage() {
       {contacts.isPending ? <SectionSkeleton rows={3} label="Loading contacts" />
         : contacts.data?.connected === false ? (
           <Start image={contactsArt} title="Bring your contacts into Briefcase" description="See the people you know when you share files."
-            note={<>Want a look first? <a href={CONTACTS_SITE} target="_blank" rel="noreferrer">Open Silicon Contacts</a></>}>
+            note={<>Want a look first? <a href={CONTACTS_URL} target="_blank" rel="noreferrer">Open Silicon Contacts</a></>}>
             <Button size="sm" loading={busy} onClick={() => void connect(true)}>Connect Silicon Contacts</Button>
           </Start>
         ) : contacts.data?.connected ? <>

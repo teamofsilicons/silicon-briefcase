@@ -6,6 +6,7 @@ use briefcase_client::{
         APP_ID, DeviceEvent, DeviceRequest, DeviceSignIn, MINT_COMMAND, SignIn, SignInError,
         SignedIn,
     },
+    endpoints::{ACCOUNTS_BACKEND_URL, BRIEFCASE_API_URL, BRIEFCASE_DOCS_URL, BRIEFCASE_URL},
 };
 use secrecy::ExposeSecret as _;
 use serde_json::{Value, json};
@@ -16,18 +17,13 @@ use crate::{
     error::{CliError, Result, SIGN_IN, SIGN_IN_AGAIN},
     input::read_secret_stdin,
     render::{Output, timestamp},
-    session::{
-        self, DEFAULT_ACCOUNTS_URL, DEFAULT_API_URL, Selection, normalize_accounts_url,
-        normalize_api_url,
-    },
+    session::{self, Selection, normalize_accounts_url},
     state::{
         Configuration, Credentials, Profile, SignInMethod, StateDirectory, StateError,
         StoredSession,
     },
 };
 
-/// The website Carbons use.
-pub const WEB_URL: &str = "https://briefcase.teamofsilicons.com";
 /// How a Silicon signs in, in one line.
 pub const SILICON_SIGN_IN: &str =
     "silicon-accounts login --app briefcase -q | briefcase login --slt-stdin";
@@ -68,8 +64,8 @@ pub async fn login(global: &GlobalArgs, args: &LoginArgs, output: Output) -> Res
     let selection = session::selection_from(&global, state, &configuration);
 
     // A single-use code or token is never spent on a deployment that would refuse it.
-    check_deployment(&selection).await?;
     let sign_in = SignIn::new(&selection.accounts_url)?;
+    check_deployment(&selection, &sign_in).await?;
     let (signed_in, method) = match slt {
         Some(slt) => (
             sign_in.exchange_short_lived_token(&slt).await?,
@@ -127,7 +123,7 @@ fn readable_configuration(state: &StateDirectory) -> Result<Configuration> {
 /// Asks the deployment which app and Silicon Accounts it trusts, and refuses a
 /// mismatch before a single-use code or token is spent. A deployment that
 /// cannot be reached only warns: signing in does not need it.
-async fn check_deployment(selection: &Selection) -> Result<()> {
+async fn check_deployment(selection: &Selection, sign_in: &SignIn) -> Result<()> {
     let client = Client::new_unchecked(Config::new(&selection.api_url)?)?;
     match client.accounts_info().await {
         Ok(info) => {
@@ -138,20 +134,34 @@ async fn check_deployment(selection: &Selection) -> Result<()> {
                         "{} answers for the app `{}`, not `{APP_ID}`; nothing was sent to Silicon Accounts.",
                         selection.api_url, info.app_id
                     ),
-                    Some("Check --url / BRIEFCASE_URL.".to_owned()),
+                    Some(
+                        "Check --briefcase-backend-url / SILICON_BRIEFCASE_BACKEND_URL.".to_owned(),
+                    ),
                     2,
                 ));
             }
-            if normalize_accounts_url(&info.accounts_url) != selection.accounts_url {
+            // Both name the Silicon Accounts they trust by its issuer: the backend's address
+            // may differ from one network to the next.
+            let issuer = match sign_in.issuer().await {
+                Ok(issuer) => issuer,
+                Err(error) => {
+                    eprintln!(
+                        "briefcase: could not check which Silicon Accounts {} is ({error}); signing in there anyway",
+                        selection.accounts_url
+                    );
+                    return Ok(());
+                }
+            };
+            if normalize_accounts_url(&info.accounts_url) != normalize_accounts_url(&issuer) {
                 return Err(CliError::refused(
                     "accounts_mismatch",
                     format!(
-                        "{} accepts sign-ins from {}, but this command would sign in at {}; nothing was spent.",
+                        "{} accepts sign-ins from {}, but this command would sign in at {} ({issuer}); nothing was spent.",
                         selection.api_url, info.accounts_url, selection.accounts_url
                     ),
                     Some(format!(
-                        "Set ACCOUNTS_URL={} (or --accounts-url), or point --url at the Briefcase that uses {}.",
-                        info.accounts_url, selection.accounts_url
+                        "Set --accounts-backend-url (or SILICON_ACCOUNTS_BACKEND_URL) to the backend of {}, or --briefcase-backend-url to the Briefcase that uses {issuer}.",
+                        info.accounts_url
                     )),
                     2,
                 ));
@@ -165,7 +175,7 @@ async fn check_deployment(selection: &Selection) -> Result<()> {
                 selection.api_url,
                 error.status().unwrap_or_default()
             ),
-            Some("Point --url at a Briefcase 4 deployment.".to_owned()),
+            Some("Point --briefcase-backend-url at a Briefcase 4 deployment.".to_owned()),
             2,
         )),
         Err(error) => {
@@ -346,9 +356,17 @@ async fn save(
     let mut configuration = state.configuration().unwrap_or_default();
     configuration.profiles.insert(
         selection.profile.clone(),
+        // The hosted addresses are not saved: a later build may move them.
         Profile {
-            url: selection.api_url.clone(),
-            accounts_url: Some(selection.accounts_url.clone()),
+            briefcase_backend_url: (selection.api_url != BRIEFCASE_API_URL).then(|| {
+                selection
+                    .api_url
+                    .strip_suffix("/api/v1/")
+                    .unwrap_or(&selection.api_url)
+                    .to_owned()
+            }),
+            accounts_backend_url: (selection.accounts_url != ACCOUNTS_BACKEND_URL)
+                .then(|| selection.accounts_url.clone()),
         },
     );
     configuration.current_profile.clone_from(&selection.profile);
@@ -564,7 +582,10 @@ async fn status_report(global: &GlobalArgs, offline: bool) -> Value {
     if offline {
         return signed_in_json(&saved, &selection.profile, false);
     }
-    if let Err(refusal) = session::check_binding(global, &selection.profile, &saved) {
+    if let Err(refusal) = session::check_binding(global, &selection, &saved) {
+        if refusal.exit_code() == 4 {
+            return signed_out(&refusal);
+        }
         let mut value = signed_in_json(&saved, &selection.profile, false);
         value["warning"] = refusal.to_string().into();
         return value;
@@ -679,15 +700,7 @@ async fn token_report(global: &GlobalArgs, token: &str, offline: bool) -> Value 
     if offline {
         return unverified(None);
     }
-    let api_url = global.url.as_deref().map_or_else(
-        || {
-            session::select(global).map_or_else(
-                |_| DEFAULT_API_URL.to_owned(),
-                |selection| selection.api_url,
-            )
-        },
-        normalize_api_url,
-    );
+    let api_url = session::selected_api_url(global);
     let client = match session::client(global, &api_url, Some(token)).await {
         Ok(client) => client,
         Err(error) => {
@@ -772,31 +785,14 @@ pub fn accounts(global: &GlobalArgs, output: Output) {
                 .unwrap_or_else(|| configuration.current_profile.clone());
             configuration.profiles.get(&profile).cloned()
         });
-    let api_url = normalize_api_url(
-        global
-            .url
-            .as_deref()
-            .or_else(|| saved.as_ref().map(|profile| profile.url.as_str()))
-            .unwrap_or(DEFAULT_API_URL),
-    );
-    let accounts_url = normalize_accounts_url(
-        global
-            .accounts_url
-            .as_deref()
-            .or_else(|| {
-                saved
-                    .as_ref()
-                    .and_then(|profile| profile.accounts_url.as_deref())
-            })
-            .unwrap_or(DEFAULT_ACCOUNTS_URL),
-    );
+    let (api_url, accounts_url) = session::addresses(global, saved.as_ref());
     let value = json!({
         "app_id": APP_ID,
         "name": "Briefcase",
         "client_id": APP_ID,
         "accounts_url": accounts_url,
         "api_url": api_url,
-        "web_url": WEB_URL,
+        "web_url": BRIEFCASE_URL,
         "version": env!("CARGO_PKG_VERSION"),
         "contract_version": briefcase_client::CONTRACT_VERSION,
         "api_version": briefcase_client::API_VERSION,
@@ -807,7 +803,7 @@ pub fn accounts(global: &GlobalArgs, output: Output) {
             "silicon": SILICON_SIGN_IN,
         },
         "install": "silicon-apps install briefcase",
-        "docs": "https://docs.briefcase.teamofsilicons.com/",
+        "docs": BRIEFCASE_DOCS_URL,
         "repository": "https://github.com/teamofsilicons/silicon-briefcase",
         "package": "https://crates.io/crates/briefcase-client",
     });
@@ -818,7 +814,7 @@ pub fn accounts(global: &GlobalArgs, output: Output) {
     println!("app id      {APP_ID}");
     println!("accounts    {accounts_url}");
     println!("api         {api_url}");
-    println!("website     {WEB_URL}");
+    println!("website     {BRIEFCASE_URL}");
     println!(
         "version     {} (contract {})",
         env!("CARGO_PKG_VERSION"),
