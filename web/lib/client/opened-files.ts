@@ -1,7 +1,7 @@
 "use client";
 
 /** The files and folders each account opened in this browser, so the search can offer them at once and put the ones opened
- *  most and latest first. They go when the sign-in ends (kept-previews.ts). */
+ *  most and latest first. They go on explicit sign-out (kept-previews.ts). */
 import type { FoundEntry } from "@/lib/briefcase/search";
 
 const KEY = "briefcase-opened";

@@ -104,7 +104,7 @@ async fn fixture_at(
         .and(path("/v1/oauth/introspect"))
         .respond_with(|request: &wiremock::Request| {
             use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-            let subject = url::form_urlencoded::parse(&request.body)
+            let claims = url::form_urlencoded::parse(&request.body)
                 .find(|(key, _)| key == "token")
                 .and_then(|(_, token)| {
                     token
@@ -113,9 +113,9 @@ async fn fixture_at(
                         .and_then(|payload| URL_SAFE_NO_PAD.decode(payload).ok())
                 })
                 .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-                .and_then(|claims| claims["sub"].as_str().map(str::to_owned));
+                .unwrap_or_default();
             ResponseTemplate::new(200).set_body_json(json!({
-                "active": subject.is_some(), "sub": subject,
+                "active": claims["sub"].is_string(), "sub": claims["sub"], "exp": claims["exp"],
                 "token_type": "access_token", "client_id": "briefcase"
             }))
         })
@@ -408,12 +408,7 @@ async fn me_verifies_access_tokens_and_records_the_account() -> anyhow::Result<(
             .await?;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{code}: {body}");
         assert_eq!(error_code(&body), code, "{body}");
-        assert!(
-            !body["error"]["message"]
-                .as_str()
-                .unwrap_or_default()
-                .is_empty()
-        );
+        assert_ne!(body["error"]["message"].as_str().unwrap_or_default(), "");
     }
     Ok(())
 }
@@ -450,6 +445,17 @@ async fn work_account_can_open_organizations_and_keep_id_history() -> anyhow::Re
         let (status, body) = f.bearer(Method::GET, route, &token, None).await?;
         assert_eq!(status, StatusCode::OK, "{route}: {body}");
     }
+    let requests = f.server.received_requests().await.unwrap_or_default();
+    let checks = requests
+        .iter()
+        .filter(|r| r.url.path() == "/v1/oauth/introspect")
+        .count();
+    let groups = organizations
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .len();
+    assert_eq!((checks, groups), (1, 1));
 
     let changed = json!({
         "uuid": account, "membership_id": format!("briefcase:{account}"),
@@ -655,7 +661,7 @@ async fn sharing_resolves_ids_through_accounts_and_sensitive_changes_introspect(
     f.stub_account(&bob, &bob_id, carbon_summary(&bob, &bob_id))
         .await;
     f.stub_introspection(true, &ada).await;
-    // The same token is rechecked; no inactive or active answer is cached.
+    // Sharing always asks live, even after an inactive answer.
     let (status, grant) = f
         .bearer(
             Method::POST,
@@ -1537,7 +1543,8 @@ async fn interface_requests_refuse_ended_or_wrong_class_sessions_on_every_surfac
     let entry = folder["id"]
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("missing entry"))?;
-    // Reuse the token that just succeeded: revocation must take effect without a webhook.
+    // With the feed disconnected, even the same token must be rechecked
+    // after the fallback window, on every surface, without a webhook.
     for (status, answer) in [
         (200, json!({"active":false})),
         (
@@ -1588,6 +1595,9 @@ async fn interface_requests_refuse_ended_or_wrong_class_sessions_on_every_surfac
             ),
             (Method::POST, "/api/v1/uploads".to_owned(), None),
         ] {
+            tokio::time::pause();
+            tokio::time::advance(std::time::Duration::from_secs(181)).await;
+            tokio::time::resume();
             let (actual, response) = f.bearer(method, &route, &token, body).await?;
             assert_eq!(
                 actual,

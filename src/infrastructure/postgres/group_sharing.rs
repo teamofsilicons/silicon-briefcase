@@ -75,7 +75,7 @@ impl PostgresRepository {
         let grant: Uuid = sqlx::query_scalar(
             "INSERT INTO briefcase.group_permission_grants(org_id,entry_id,grant_id,principal_type,principal_id,display_name,access_mask,inherits_to_descendants,granted_by_type,granted_by_id,expires_at) VALUES(briefcase.current_org_id(),$1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $10::integer IS NULL THEN NULL ELSE clock_timestamp()+make_interval(mins=>$10) END) ON CONFLICT(org_id,entry_id,principal_type,principal_id) WHERE revoked_at IS NULL AND expires_at IS NULL DO UPDATE SET access_mask=EXCLUDED.access_mask,inherits_to_descendants=EXCLUDED.inherits_to_descendants,display_name=EXCLUDED.display_name RETURNING grant_id"
         ).bind(id.as_uuid()).bind(proposed).bind(&target.kind).bind(&target.id).bind(&target.name).bind(common::encode_access(access)).bind(inherit).bind(actor_kind(actor.kind())).bind(actor.id().as_str()).bind(lifetime.map(LifetimeMinutes::as_i32)).fetch_one(&mut *r.transaction).await.map_err(db)?;
-        record_change(&mut r.transaction, &r.context, Some(id.as_uuid()), "permission.group_granted.v1", "entry", &id.to_string(), json!({"grant_id":grant,"type":target.kind,"group":target.id,"access":access.rights().collect::<Vec<_>>()})).await.map_err(repo_error)?;
+        record_change(&mut r.transaction, &r.context, Some(id.as_uuid()), "permission.group_granted.v1", json!({"grant_id":grant,"type":target.kind,"group":target.id,"access":access.rights().collect::<Vec<_>>()})).await.map_err(repo_error)?;
         common::complete_idempotency(
             &mut r.transaction,
             &r.context,
@@ -133,8 +133,6 @@ impl PostgresRepository {
                     &r.context,
                     Some(id.as_uuid()),
                     "permission.group_revoked.v1",
-                    "entry",
-                    &id.to_string(),
                     json!({"grant_id":grant}),
                 )
                 .await
@@ -208,8 +206,6 @@ impl PostgresRepository {
                 &r.context,
                 Some(id.as_uuid()),
                 "permission.group_expiry_changed.v1",
-                "entry",
-                &id.to_string(),
                 json!({"grant_id":grant}),
             )
             .await

@@ -4,7 +4,7 @@ use std::{
     any::Any,
     pin::Pin,
     task::{Context, Poll},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -19,16 +19,27 @@ use futures::{Stream, StreamExt as _};
 use tracing::{Instrument as _, info, info_span};
 use uuid::Uuid;
 
-use crate::{
-    config::endpoints::VERSION_POLICY_URL, error::AppError, request_context, shutdown::Stopping,
-};
+use crate::{error::AppError, request_context, shutdown::Stopping};
+
+/// Keep the original bytes of paths and queries, including escaped file names.
+pub(crate) async fn version_prefix(mut request: Request, next: Next) -> Result<Response, AppError> {
+    if request.uri().path().starts_with("/v1/") {
+        let mut parts = request.uri().clone().into_parts();
+        if let Some(path) = parts.path_and_query {
+            parts.path_and_query = Some(
+                format!("/api{path}")
+                    .parse()
+                    .map_err(|_| AppError::bad_request("invalid_path"))?,
+            );
+            *request.uri_mut() =
+                http::Uri::from_parts(parts).map_err(|_| AppError::bad_request("invalid_path"))?;
+        }
+    }
+    Ok(next.run(request).await)
+}
 
 /// Negotiates and enforces the contract on every versioned request.
-pub(crate) async fn contract(
-    axum::extract::State(state): axum::extract::State<super::state::AppState>,
-    request: Request,
-    next: Next,
-) -> Response {
+pub(crate) async fn contract(request: Request, next: Next) -> Response {
     use super::versioning::{self, SELECTED_VERSION_HEADER, SUPPORTED_VERSIONS_HEADER};
     if request.uri().path() != "/api/version" && !request.uri().path().starts_with("/api/v1/") {
         return next.run(request).await;
@@ -42,44 +53,16 @@ pub(crate) async fn contract(
     let Some(selected) = versioning::select(advertised.and_then(|v| v.to_str().ok())) else {
         return AppError::UnsupportedApiVersion.into_response();
     };
-    let status = if let Some(database) = &state.contract_database {
-        sqlx::query_scalar::<_, Option<String>>("SELECT briefcase.observe_api_contract($1)")
-            .bind(selected)
-            .fetch_one(database)
-            .await
-    } else {
-        Ok(Some("active".to_owned()))
-    };
-    let deprecated=match status {
-        Ok(Some(status)) if status=="active" => false,
-        Ok(Some(status)) if status=="deprecated" => true,
-        Ok(_) => return (axum::http::StatusCode::GONE, axum::Json(serde_json::json!({"error":{"code":"api_version_sunset","message":"This API version has been retired."}}))).into_response(),
-        Err(_) => return AppError::DependencyUnavailable{dependency:"contract_registry"}.into_response(),
-    };
     let mut response = next.run(request).await;
     response.headers_mut().insert(
         SELECTED_VERSION_HEADER,
-        axum::http::HeaderValue::from_static("v1"),
+        axum::http::HeaderValue::from_static(selected),
     );
     response.headers_mut().append(
         axum::http::header::VARY,
         axum::http::HeaderValue::from_static("Briefcase-Supported-API-Versions"),
     );
-    if deprecated {
-        response
-            .headers_mut()
-            .insert("deprecation", axum::http::HeaderValue::from_static("true"));
-        response
-            .headers_mut()
-            .append(axum::http::header::LINK, deprecation_link());
-    }
     response
-}
-
-fn deprecation_link() -> axum::http::HeaderValue {
-    format!("<{VERSION_POLICY_URL}>; rel=\"deprecation\"")
-        .parse()
-        .unwrap_or_else(|_| axum::http::HeaderValue::from_static(""))
 }
 
 /// Runs one request inside a validated request-ID scope and tracing span.
@@ -111,7 +94,9 @@ pub async fn request_scope(mut request: Request, next: Next) -> Response {
     span.record("status", response.status().as_u16());
     let latency_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
     span.record("latency_ms", latency_ms);
-    info!(parent: &span, "HTTP request completed");
+    if !matches!(route.as_str(), "/health" | "/healthz" | "/readyz") {
+        info!(parent: &span, "HTTP request completed");
+    }
     if let Ok(value) = request_id.parse() {
         response.headers_mut().insert(request_id_header(), value);
     }
@@ -119,11 +104,7 @@ pub async fn request_scope(mut request: Request, next: Next) -> Response {
 }
 
 /// Enforces one route group's complete processing deadline.
-pub async fn enforce_timeout(
-    timeout: std::time::Duration,
-    request: Request,
-    next: Next,
-) -> Response {
+pub async fn enforce_timeout(timeout: Duration, request: Request, next: Next) -> Response {
     match tokio::time::timeout(timeout, next.run(request)).await {
         Ok(response) => response,
         Err(_) => AppError::Timeout.into_response(),
@@ -204,8 +185,13 @@ pub(crate) async fn give_back_connection(
     response
 }
 
-/// Lets a sender finish sending what a stopping copy no longer takes. Closing the
-/// connection in the middle of it could lose the answer that says why.
+/// How much of a refused file is still read, and for how long.
+const REFUSED_BYTES: usize = 16 << 20;
+const REFUSED_TIME: Duration = Duration::from_secs(5);
+
+/// Lets a sender finish sending what was refused, for example without a sign-in. Closing the
+/// connection in the middle of it could lose the answer that says why. A stopping copy reads
+/// everything, since its senders come back with the same file.
 pub(crate) async fn read_on_after_a_refusal(
     State(stopping): State<Stopping>,
     request: Request,
@@ -242,10 +228,21 @@ impl Stream for ReadToTheEnd {
 
 impl Drop for ReadToTheEnd {
     fn drop(&mut self) {
-        if let Some(mut rest) = self.body.take()
-            && self.stopping.uploads_are_over()
-        {
+        let Some(mut rest) = self.body.take() else {
+            return;
+        };
+        if self.stopping.uploads_are_over() {
             tokio::spawn(async move { while let Some(Ok(_)) = rest.next().await {} });
+        } else {
+            tokio::spawn(tokio::time::timeout(REFUSED_TIME, async move {
+                let mut read = 0;
+                while let Some(Ok(bytes)) = rest.next().await {
+                    read += bytes.len();
+                    if read > REFUSED_BYTES {
+                        break;
+                    }
+                }
+            }));
         }
     }
 }

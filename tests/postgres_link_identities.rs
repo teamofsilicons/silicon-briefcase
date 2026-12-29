@@ -157,7 +157,7 @@ impl World {
         sqlx::query(
             "INSERT INTO briefcase.entry_previews (org_id, entry_id, version_id) \
              SELECT org_id, entry_id, current_version_id FROM briefcase.entries \
-              WHERE current_version_id IS NOT NULL",
+              WHERE current_version_id IS NOT NULL ON CONFLICT (org_id,entry_id) DO NOTHING",
         )
         .execute(&mut world.superuser().await?)
         .await?;
@@ -205,23 +205,19 @@ impl World {
 }
 
 fn paths(snapshot: &Value, drive: &str) -> Vec<String> {
-    snapshot["entries"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry[0] == drive)
-                .filter_map(|entry| entry[1].as_str().map(ToOwned::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    snapshot["entries"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry[0] == drive)
+            .filter_map(|entry| entry[1].as_str().map(ToOwned::to_owned))
+            .collect()
+    })
 }
 
 fn rows<'a>(snapshot: &'a Value, key: &str) -> Vec<&'a Value> {
     snapshot[key]
         .as_array()
-        .map(|rows| rows.iter().collect())
-        .unwrap_or_default()
+        .map_or_default(|rows| rows.iter().collect())
 }
 
 #[tokio::test]
@@ -232,7 +228,7 @@ async fn migrations_apply_to_an_empty_database_and_upgrade_origin_main() -> anyh
     let applied = empty
         .value("SELECT to_jsonb(count(*)) FROM _sqlx_migrations WHERE success")
         .await?;
-    assert_eq!(applied, json!(67));
+    assert_eq!(applied, json!(69));
     empty.drop().await?;
 
     let Some(upgraded) = World::create(true).await? else {
@@ -627,8 +623,7 @@ async fn a_corrected_mapping_undoes_the_run_in_place_first() -> anyhow::Result<(
     let (undone, direct) = (corrected.snapshot().await?, fresh.snapshot().await?);
     for key in direct
         .as_object()
-        .map(|map| map.keys().cloned().collect::<Vec<_>>())
-        .unwrap_or_default()
+        .map_or_default(|map| map.keys().cloned().collect::<Vec<_>>())
     {
         assert_eq!(
             undone[&key], direct[&key],

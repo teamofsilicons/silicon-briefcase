@@ -23,7 +23,8 @@ use crate::{
     },
     config::S3Settings,
     domain::{
-        account::storage_key, ids::EntryId, multipart::MAX_UPLOAD_BYTES, permission::Capability,
+        account::storage_key, ids::EntryId, lifetime::LifetimeMinutes, multipart::MAX_UPLOAD_BYTES,
+        permission::Capability,
     },
     error::AppError,
     infrastructure::{
@@ -59,6 +60,7 @@ struct UploadRow {
     size_bytes: i64,
     expected_sha256: Vec<u8>,
     destination_entry_id: Option<Uuid>,
+    self_destruct_minutes: Option<i32>,
     proposed_entry_id: Uuid,
     status: String,
     expires_at: OffsetDateTime,
@@ -233,6 +235,9 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         )
         .await?
         .map(|(id, _)| id.as_uuid());
+        if destination.is_some() && command.self_destruct.is_some() {
+            return Err(conflict("self_destruct_requires_new_file"));
+        }
         let (count, bytes) = sqlx::query_as::<_, (i64, i64)>(
             "SELECT count(*), COALESCE(sum(size_bytes), 0)::bigint FROM briefcase.delegated_uploads WHERE org_id = briefcase.current_org_id() AND status IN ('reserved','receiving','staged','cleanup_pending')",
         ).fetch_one(&mut *request.transaction).await.map_err(database_error)?;
@@ -253,7 +258,7 @@ impl DelegatedUploadRepository for PostgresContentRepository {
         let proposed = EntryId::new();
         let key = object_key(format!("delegated/{upload_id}/object"))?;
         sqlx::query(
-            "INSERT INTO briefcase.delegated_uploads (org_id,upload_id,operation_id,testing_environment_id,control_version,iam_organization_id,iam_principal_id,iam_membership_id,actor_type,actor_id,origin_app_id,request_hash,capability_hash,parent_id,parent_path,name,content_type,size_bytes,expected_sha256,destination_entry_id,proposed_entry_id,expires_at,storage_backend,storage_config_id,bucket_name,storage_region,storage_prefix,storage_role_arn,storage_external_id,storage_encryption_mode,storage_kms_key_arn,object_key) VALUES (briefcase.current_org_id(),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)",
+            "INSERT INTO briefcase.delegated_uploads (org_id,upload_id,operation_id,testing_environment_id,control_version,iam_organization_id,iam_principal_id,iam_membership_id,actor_type,actor_id,origin_app_id,request_hash,capability_hash,parent_id,parent_path,name,content_type,size_bytes,expected_sha256,destination_entry_id,proposed_entry_id,expires_at,storage_backend,storage_config_id,bucket_name,storage_region,storage_prefix,storage_role_arn,storage_external_id,storage_encryption_mode,storage_kms_key_arn,object_key,self_destruct_minutes) VALUES (briefcase.current_org_id(),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32)",
         ).bind(upload_id).bind(command.operation_id).bind(Option::<Uuid>::None)
             .bind(identity.control_version).bind(identity.organization).bind(identity.principal).bind(identity.membership)
             .bind(identity.actor_type).bind(identity.actor_id).bind(identity.application)
@@ -262,7 +267,9 @@ impl DelegatedUploadRepository for PostgresContentRepository {
             .bind(command.sha256.as_slice()).bind(destination).bind(proposed.as_uuid()).bind(expires_at)
             .bind(backend).bind(configuration_id).bind(&target.bucket).bind(&target.region).bind(&target.prefix)
             .bind(target.role_arn.as_deref()).bind(target.external_id.as_deref()).bind(encryption_name(target.encryption))
-            .bind(target.kms_key_arn.as_deref()).bind(key.as_str()).execute(&mut *request.transaction).await.map_err(database_error)?;
+            .bind(target.kms_key_arn.as_deref()).bind(key.as_str())
+            .bind(command.self_destruct.map(LifetimeMinutes::as_i32))
+            .execute(&mut *request.transaction).await.map_err(database_error)?;
         request
             .transaction
             .commit()
@@ -655,7 +662,14 @@ impl DelegatedUploadRepository for PostgresContentRepository {
                 backend: &row.storage_backend,
                 configuration_id: row.storage_config_id,
             },
-            None,
+            row.self_destruct_minutes
+                .map(|minutes| {
+                    u32::try_from(minutes)
+                        .ok()
+                        .and_then(|m| LifetimeMinutes::new(m).ok())
+                        .ok_or_else(internal_integrity)
+                })
+                .transpose()?,
         )
         .await?;
         if published.as_uuid() != expected_entry {

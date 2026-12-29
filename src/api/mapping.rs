@@ -81,124 +81,6 @@ fn presented_path(path: EntryPath) -> String {
     }
 }
 
-#[cfg(test)]
-mod url_tests {
-    use super::*;
-
-    fn mapper() -> anyhow::Result<ResponseMapper> {
-        Ok(ResponseMapper::new(
-            &Url::parse("https://api.example/api/v1/")?,
-            Url::parse("https://site.example/")?,
-        )
-        .with_labels(BTreeMap::from([("Ada1".to_owned(), "c:ada".to_owned())])))
-    }
-
-    #[test]
-    fn share_links_cover_files_folders_inheritance_and_disabled_access() -> anyhow::Result<()> {
-        let mapper = mapper()?;
-        for (path, encoded) in [
-            ("Shared reports", "Shared%20reports"),
-            (
-                "Shared reports/draft #1.txt",
-                "Shared%20reports/draft%20%231.txt",
-            ),
-        ] {
-            for (enabled, inherited_from) in [
-                (true, None),
-                (false, Some(uuid::Uuid::new_v4())),
-                (false, None),
-            ] {
-                let effective = enabled || inherited_from.is_some();
-                let result = mapper.link_access(
-                    "Ada1",
-                    &crate::infrastructure::postgres::sharing::LinkAccess {
-                        path: EntryPath::new(path)?,
-                        can_manage: true,
-                        enabled,
-                        effective,
-                        inherited_from,
-                        expires_at: None,
-                    },
-                )?;
-                let document = serde_json::to_value(result)?;
-                assert_eq!(document["enabled"], enabled);
-                assert_eq!(document["effective"], effective);
-                if effective {
-                    assert_eq!(
-                        document["url"],
-                        format!("https://site.example/c:ada/{encoded}")
-                    );
-                } else {
-                    assert!(document["url"].is_null());
-                }
-                assert!(document.get("path").is_none());
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn permanent_urls_name_the_owner_by_id_and_api_urls_by_uuid() -> anyhow::Result<()> {
-        let mapper = mapper()?;
-        let path = EntryPath::new("notes/plan.md")?;
-        assert_eq!(
-            mapper.permanent_url("Ada1", &path)?.as_str(),
-            "https://site.example/c:ada/notes/plan.md"
-        );
-        assert_eq!(
-            mapper
-                .permanent_url("Ada1", &EntryPath::drive_root())?
-                .as_str(),
-            "https://site.example/c:ada"
-        );
-        assert_eq!(
-            mapper.content_url("Ada1", &path, "inline")?.as_str(),
-            "https://api.example/api/v1/paths/Ada1/notes/plan.md?disposition=inline"
-        );
-        // A drive whose owner's id Briefcase has not learned is named by uuid.
-        assert_eq!(
-            mapper.permanent_url("Bob1", &path)?.as_str(),
-            "https://site.example/Bob1/notes/plan.md"
-        );
-        assert_eq!(
-            mapper
-                .api_path_url("c:ada", &path, Some("disposition=inline"))?
-                .as_str(),
-            "https://api.example/api/v1/paths/c:ada/notes/plan.md?disposition=inline"
-        );
-        assert_eq!(
-            mapper.public_api_url("c:ada", &path, None)?.as_str(),
-            "https://api.example/api/v1/public/c:ada/notes/plan.md"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn reserved_characters_remain_in_their_entry_segment() -> anyhow::Result<()> {
-        let mapper = mapper()?;
-        let name = "résumé 猫 #1 %\\.md";
-        let path = EntryPath::new(format!("public/{name}"))?;
-        for (url, segment_count) in [
-            (mapper.permanent_url("Ada1", &path)?, 3),
-            (mapper.content_url("Ada1", &path, "inline")?, 6),
-            (mapper.content_url("Ada1", &path, "attachment")?, 6),
-        ] {
-            let segments = url
-                .path_segments()
-                .ok_or_else(|| anyhow::anyhow!("URL must have path segments"))?
-                .collect::<Vec<_>>();
-            assert_eq!(segments.len(), segment_count, "{url}");
-            let last = segments[segment_count - 1];
-            assert!(last.contains("%5C"));
-            assert_eq!(
-                percent_encoding::percent_decode_str(last).decode_utf8()?,
-                name
-            );
-        }
-        Ok(())
-    }
-}
-
 /// Builds public response representations with the configured canonical URLs.
 ///
 /// Permanent addresses name a drive by its owner's current `c:`/`si:` id
@@ -779,4 +661,122 @@ fn access_rights(value: GrantedAccess) -> Vec<GrantAccessDto> {
             AccessRight::Delete => GrantAccessDto::Delete,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::*;
+
+    fn mapper() -> anyhow::Result<ResponseMapper> {
+        Ok(ResponseMapper::new(
+            &Url::parse("https://api.example/api/v1/")?,
+            Url::parse("https://site.example/")?,
+        )
+        .with_labels(BTreeMap::from([("Ada1".to_owned(), "c:ada".to_owned())])))
+    }
+
+    #[test]
+    fn share_links_cover_files_folders_inheritance_and_disabled_access() -> anyhow::Result<()> {
+        let mapper = mapper()?;
+        for (path, encoded) in [
+            ("Shared reports", "Shared%20reports"),
+            (
+                "Shared reports/draft #1.txt",
+                "Shared%20reports/draft%20%231.txt",
+            ),
+        ] {
+            for (enabled, inherited_from) in [
+                (true, None),
+                (false, Some(uuid::Uuid::new_v4())),
+                (false, None),
+            ] {
+                let effective = enabled || inherited_from.is_some();
+                let result = mapper.link_access(
+                    "Ada1",
+                    &crate::infrastructure::postgres::sharing::LinkAccess {
+                        path: EntryPath::new(path)?,
+                        can_manage: true,
+                        enabled,
+                        effective,
+                        inherited_from,
+                        expires_at: None,
+                    },
+                )?;
+                let document = serde_json::to_value(result)?;
+                assert_eq!(document["enabled"], enabled);
+                assert_eq!(document["effective"], effective);
+                if effective {
+                    assert_eq!(
+                        document["url"],
+                        format!("https://site.example/c:ada/{encoded}")
+                    );
+                } else {
+                    assert!(document["url"].is_null());
+                }
+                assert!(document.get("path").is_none());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn permanent_urls_name_the_owner_by_id_and_api_urls_by_uuid() -> anyhow::Result<()> {
+        let mapper = mapper()?;
+        let path = EntryPath::new("notes/plan.md")?;
+        assert_eq!(
+            mapper.permanent_url("Ada1", &path)?.as_str(),
+            "https://site.example/c:ada/notes/plan.md"
+        );
+        assert_eq!(
+            mapper
+                .permanent_url("Ada1", &EntryPath::drive_root())?
+                .as_str(),
+            "https://site.example/c:ada"
+        );
+        assert_eq!(
+            mapper.content_url("Ada1", &path, "inline")?.as_str(),
+            "https://api.example/api/v1/paths/Ada1/notes/plan.md?disposition=inline"
+        );
+        // A drive whose owner's id Briefcase has not learned is named by uuid.
+        assert_eq!(
+            mapper.permanent_url("Bob1", &path)?.as_str(),
+            "https://site.example/Bob1/notes/plan.md"
+        );
+        assert_eq!(
+            mapper
+                .api_path_url("c:ada", &path, Some("disposition=inline"))?
+                .as_str(),
+            "https://api.example/api/v1/paths/c:ada/notes/plan.md?disposition=inline"
+        );
+        assert_eq!(
+            mapper.public_api_url("c:ada", &path, None)?.as_str(),
+            "https://api.example/api/v1/public/c:ada/notes/plan.md"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reserved_characters_remain_in_their_entry_segment() -> anyhow::Result<()> {
+        let mapper = mapper()?;
+        let name = "résumé 猫 #1 %\\.md";
+        let path = EntryPath::new(format!("public/{name}"))?;
+        for (url, segment_count) in [
+            (mapper.permanent_url("Ada1", &path)?, 3),
+            (mapper.content_url("Ada1", &path, "inline")?, 6),
+            (mapper.content_url("Ada1", &path, "attachment")?, 6),
+        ] {
+            let segments = url
+                .path_segments()
+                .ok_or_else(|| anyhow::anyhow!("URL must have path segments"))?
+                .collect::<Vec<_>>();
+            assert_eq!(segments.len(), segment_count, "{url}");
+            let last = segments[segment_count - 1];
+            assert!(last.contains("%5C"));
+            assert_eq!(
+                percent_encoding::percent_decode_str(last).decode_utf8()?,
+                name
+            );
+        }
+        Ok(())
+    }
 }

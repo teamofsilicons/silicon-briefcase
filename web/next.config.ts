@@ -55,6 +55,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   devIndicators: false,
+  // The design playground (`page.dev.tsx`) exists in `next dev` only: a production build has neither its pages nor their code.
+  pageExtensions: process.env.NODE_ENV === "development" ? ["dev.tsx", "tsx", "ts"] : ["tsx", "ts"],
   // AGENTS.md is kept by hand; `next dev` must not rewrite it.
   agentRules: false,
   // Keep the listener's exact origin for internal rewrites behind a TLS-terminating proxy.

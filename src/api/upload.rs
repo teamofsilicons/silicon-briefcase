@@ -193,7 +193,7 @@ mod tests {
             "645274c37697db3f009b17b5d2ff88437f6b63089618d39d424c6998088151da"
         );
         assert!(matches!(staged.content().bytes, StagedBytes::File(path) if path.exists()));
-        assert!(store.held().is_empty());
+        assert_eq!(store.held(), Vec::<String>::new());
         drop(staged);
         assert_eq!(std::fs::read_dir(directory.path())?.count(), 0);
         Ok(())

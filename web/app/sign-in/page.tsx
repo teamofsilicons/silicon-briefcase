@@ -68,7 +68,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const message = error ? ERRORS[error] ?? "Something went wrong. Please sign in again." : null;
   return (
     <main id="main" className={styles.page}>
-      {session ? null : <ForgetPreviews />}
+      {session ? null : <ForgetPreviews signedOut={signedOut && !reason} />}
       <div className={styles.column}>
         <a href="/" className={styles.brand} aria-label={`${BRAND_NAME}, home`}><Wordmark /></a>
         <section data-sq="surface" className={styles.card} aria-labelledby="sign-in-title">

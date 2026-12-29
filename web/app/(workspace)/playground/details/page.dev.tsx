@@ -1,0 +1,8 @@
+/** Ways of opening a file, with this account's own files. Development only. */
+import { DetailsOptions } from "@/components/playground/files/details";
+import { requireSession } from "@/lib/server/rsc";
+
+export default async function DetailsPlayground() {
+  const session = await requireSession();
+  return <DetailsOptions accountUuid={session.account.uuid} />;
+}

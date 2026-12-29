@@ -27,7 +27,15 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U briefcase"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      storage:
+        image: adobe/s3mock:5.2.3
+        ports: [9090:9090]
     env:
+      BRIEFCASE_TEST_S3_BUCKET: briefcase-present
+      BRIEFCASE_S3_REGION: ap-south-1
+      BRIEFCASE_S3_ENDPOINT_URL: http://127.0.0.1:9000
+      AWS_ACCESS_KEY_ID: pods
+      AWS_SECRET_ACCESS_KEY: pods-secret
       BRIEFCASE_TEST_DATABASE_URL: postgres://briefcase:briefcase-ci@localhost:5432/briefcase
       BRIEFCASE_TEST_CONTROL_DATABASE_URL: postgres://briefcase:briefcase-ci@localhost:5432/briefcase
       BRIEFCASE_TEST_DATA_DATABASE_URL: postgres://briefcase:briefcase-ci@localhost:5432/briefcase_test
@@ -40,20 +48,33 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: python3 scripts/sync-cli-docs.py --check
       - run: python3 scripts/test-installer.py
-      - run: python3 deploy/base-tier/test-accounts-runtime.py
-      - run: python3 deploy/base-tier/test-native.py
       - run: cargo fmt --all --check
-      - run: |
-          cargo clippy --locked --all-targets --all-features -- -D warnings \
-            -A clippy::assert_is_empty -A clippy::len_zero -A clippy::map_unwrap_or -A clippy::items_after_test_module
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: PGPASSWORD=briefcase-ci psql -h localhost -U briefcase -d briefcase -f deploy/postgres/001_runtime_roles.sql
       - run: |
           PGPASSWORD=briefcase-ci psql -h localhost -U briefcase -d briefcase \
             -c "CREATE ROLE briefcase_accounts_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD 'briefcase-api-local-only'" \
             -c "CREATE ROLE briefcase_accounts_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS PASSWORD 'briefcase-worker-local-only'"
       - run: PGPASSWORD=briefcase-ci psql -h localhost -U briefcase -d briefcase -c 'CREATE DATABASE briefcase_test'
-      - run: cargo test --locked --all-targets --all-features -- --test-threads=1
-      - run: IDENTIFIER_TEST_POSTGRES="$BRIEFCASE_TEST_CONTROL_DATABASE_URL" python3 scripts/test-public-identifiers.py
+      - name: Start a storage that checks signatures and keeps versions
+        run: |
+          curl --retry 30 --retry-delay 1 --retry-all-errors -fsS http://127.0.0.1:9090/ >/dev/null
+          curl -fsS -X PUT http://127.0.0.1:9090/briefcase-present
+          curl -fsS -X PUT 'http://127.0.0.1:9090/briefcase-present?versioning' -H 'content-type: application/xml' --data \
+            '<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>'
+          REGIONS=strict nohup node deploy/pods/test/s3-guard.mjs > guard.log 2>&1 &
+          curl --retry 30 --retry-delay 1 --retry-all-errors -fsS http://127.0.0.1:9000/__calls >/dev/null
+      # A test that skips itself for want of a database or a storage has tested nothing.
+      - name: All tests of the service
+        run: |
+          status=0
+          cargo test --locked --no-fail-fast --all-targets --all-features -- --test-threads=1 --show-output > tests.log 2>&1 || status=$?
+          grep -E '^(test |test result|error|warning|failures|---- |thread |  (left|right):|     Running)|panicked|assert|^ +--> ' tests.log | grep -v ' \.\.\. ok$' || true
+          if [ "$status" != 0 ]; then cat guard.log 2>/dev/null || true; curl -fsS http://127.0.0.1:9000/__calls 2>/dev/null || true; fi
+          if grep '^skipping' tests.log; then status=1; fi
+          [ "$status" = 0 ] || grep -E -A2 '^(error|skipping)|panicked at|^Error:|^  (left|right):|^ +--> ' tests.log | grep -v '^--$' \
+            | perl -0777 -ne 's/%/%25/g; for my $i (0..1) { my $p = substr($_, $i * 1400, 1400); $p =~ s/\n/%0A/g; print "::error::$p\n" if length $p }'
+          exit $status
 
   rust-client:
     runs-on: ubuntu-latest
@@ -109,3 +130,28 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run check
+
+  image:
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: briefcase:pod
+          # A change of a test alone does not build the programs again.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: The size of the image
+        run: docker image inspect briefcase:pod --format '{{.Size}}' | awk '{ printf "%.1f MB\n", $1 / 1e6 }' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The image as pods
+        run: |
+          deploy/pods/test.sh briefcase:pod 2>&1 | tee pods.log && exit 0
+          grep -E -A1 '^  FAILED|^STOPPED|^FAILED' pods.log | grep -v '^--$' | cut -c1-260 | perl -0777 -ne 's/%/%25/g; for my $i (0..1) { my $p = substr($_, $i * 1400, 1400); $p =~ s/\n/%0A/g; print "::error::$p\n" if length $p }'
+          exit 1

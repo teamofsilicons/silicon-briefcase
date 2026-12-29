@@ -92,8 +92,6 @@ impl PostgresRepository {
             &request.context,
             Some(id.as_uuid()),
             "entry.made_permanent.v1",
-            "entry",
-            &id.to_string(),
             json!({"previous_self_destruct_at": common::rfc3339(previous)}),
         )
         .await

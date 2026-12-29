@@ -207,9 +207,9 @@ export function useSignOut(): { signOut: () => Promise<void>; pending: boolean }
       throw new ApiError({ status: response.status, code: body?.error?.code ?? "sign_out_failed", message: body?.error?.message ?? `Signing out failed (HTTP ${response.status}).`, hint: body?.error?.hint ?? "Reload the page and try again." });
     }
     signedOutHandler = () => undefined;
-    await forgetPreviews();
+    await forgetPreviews(response.ok);
     set(SIGNED_OUT, "signed_out");
-    window.location.replace(new URL("/sign-in?signed_out=1", window.location.origin).href);
+    window.location.replace(new URL(response.ok ? "/sign-in?signed_out=1" : "/sign-in?reason=session_ended", window.location.origin).href);
   }, []);
   return { signOut, pending };
 }

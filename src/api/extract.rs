@@ -63,20 +63,31 @@ pub(crate) async fn authenticate_with_token(
     resource: &str,
 ) -> Result<(ExecutionContext, SecretString), AppError> {
     let token = auth::bearer_token(headers)?;
+    let live = matches!(
+        action,
+        Action::DeleteEntry
+            | Action::KeepEntry
+            | Action::ConfigureStorage
+            | Action::GrantPermission
+            | Action::RevokePermission
+            | Action::ManageShareAllowances
+            | Action::UpdateEntry
+            | Action::RestoreVersion
+    );
     let actor = state
         .accounts
-        .authenticate_token(token.expose_secret())
+        .authenticate(token.expose_secret(), live)
         .await?;
     tracing::debug!(
         accounts.action = action.as_str(),
         accounts.resource = resource,
-        accounts.introspected = true,
+        accounts.live = live,
         "Silicon Accounts access token verified"
     );
     let organizations = match &state.organizations {
         Some(gateway) => {
             gateway
-                .context(token.expose_secret(), actor.uuid.as_str())
+                .membership(token.expose_secret(), actor.uuid.as_str(), live)
                 .await?
         }
         None => crate::domain::organizations::OrganizationContext::default(),

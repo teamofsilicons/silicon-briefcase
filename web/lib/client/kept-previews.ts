@@ -86,15 +86,17 @@ async function tidy(account: string) {
   }));
 }
 
-export function forgetPreviews() {
+export function forgetPreviews(explicitSignOut = false) {
   ended = true;
-  forgetSearches();
-  forgetAllOpened();
+  if (explicitSignOut) {
+    forgetSearches();
+    forgetAllOpened();
+  }
   return orNothing(inStore("readwrite", store => { store.clear(); }));
 }
 
-/** On the sign-in page, where every sign-in that ended lands: nothing of the last person's files stays behind. */
-export function ForgetPreviews() {
-  useEffect(() => { void forgetPreviews(); }, []);
+/** Expiry clears cached file content, but preserves each account's local history. */
+export function ForgetPreviews({ signedOut = false }: { signedOut?: boolean }) {
+  useEffect(() => { void forgetPreviews(signedOut); }, [signedOut]);
   return null;
 }

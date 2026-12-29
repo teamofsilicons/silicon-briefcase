@@ -326,6 +326,10 @@ await part('every email goes out once, whichever worker sends it', async () => {
   check("Ben's address is known", await one(`SELECT email FROM briefcase.accounts WHERE account_uuid = '${people.ben}'`) === 'ben@people.example');
   await emailsTake(400);
   const ids = await invite('mail', 24);
+  // Earlier versions wrote an event for every change of a file, and nobody took it. Those still wait in the table.
+  await sql(`INSERT INTO briefcase.outbox_events (org_id, event_id, topic, aggregate_type, aggregate_id, payload, available_at)
+    SELECT o.org_id, gen_random_uuid(), 'briefcase.domain-events.v1', 'entry', 'old-' || n, '{}', clock_timestamp() - interval '1 day'
+    FROM (SELECT org_id FROM briefcase.organizations LIMIT 1) o, generate_series(1, 600) n`);
   const others = Number(await one("SELECT count(*) FROM briefcase.outbox_events WHERE status = 'pending' AND topic <> 'briefcase.invitation-email.v1'"));
   await Promise.all([worker('worker1'), worker('worker2')]);
   const started = Date.now();

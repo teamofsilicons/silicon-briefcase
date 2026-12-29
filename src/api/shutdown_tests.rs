@@ -131,7 +131,7 @@ async fn an_upload_cut_off_by_an_update_says_so_and_can_be_sent_again() -> anyho
 
     // Nothing of it is there, neither as a file nor on this disk nor in storage.
     assert_eq!(std::fs::read_dir(scratch.path())?.count(), 0);
-    assert!(store.held().is_empty());
+    assert_eq!(store.held(), Vec::<String>::new());
     let (status, list) = w.call(&w.ada, Method::GET, "/api/v1/entries", None).await?;
     assert_eq!(status, StatusCode::OK);
     assert!(!list.to_string().contains("report.bin"), "{list}");
@@ -152,5 +152,36 @@ async fn an_upload_cut_off_by_an_update_says_so_and_can_be_sent_again() -> anyho
         "{versions}"
     );
     assert_eq!(versions["items"][0]["size"], FILE);
+    Ok(())
+}
+
+/// The answer to a refused file arrives before the file does: the connection stays open until
+/// the sender is done, so that the sender reads why and not that the connection broke.
+#[tokio::test]
+async fn a_file_refused_before_it_arrives_does_not_break_the_connection() -> anyhow::Result<()> {
+    let Some(w) = World::with_store(Arc::new(MemoryStore::default())).await? else {
+        return Ok(());
+    };
+    let (_, settings, webhook) = test_state(w.f.state.database.clone())?;
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let mut connection = TcpStream::connect(listener.local_addr()?).await?;
+    let application = router(w.f.state.clone(), &settings, &webhook);
+    tokio::spawn(async move { axum::serve(listener, application).await });
+
+    let file = vec![b'x'; 1 << 20];
+    let head = format!(
+        "POST /api/v1/uploads HTTP/1.1\r\nhost: briefcase\r\ncontent-length: {}\r\n\
+         content-type: multipart/form-data; boundary=file\r\n\r\n",
+        file.len()
+    );
+    for _ in 0..2 {
+        connection.write_all(head.as_bytes()).await?;
+        let mut answer = vec![0; 1 << 14];
+        let read = connection.read(&mut answer).await?;
+        let answer = String::from_utf8_lossy(&answer[..read]).into_owned();
+        assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+        // The next round uses the same connection, so all of this was taken.
+        connection.write_all(&file).await?;
+    }
     Ok(())
 }

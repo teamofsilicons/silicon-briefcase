@@ -45,6 +45,9 @@ struct ReserveRequest {
     content_type: String,
     size: u64,
     sha256: String,
+    // Preserve the exact manifest hash of reservations made before this field existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    self_destruct_minutes: Option<crate::domain::lifetime::LifetimeMinutes>,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +102,7 @@ pub(crate) async fn reserve(
         content_type: body.content_type,
         size: body.size,
         sha256,
+        self_destruct: body.self_destruct_minutes,
         request_hash: Sha256::digest(manifest).into(),
     };
     let reservation = extract::scoped(

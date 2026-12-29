@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::config::WorkerSettings;
 
-use super::policy::{classify_topic, retry_delay, should_dead_letter};
+use super::policy::{retry_delay, should_dead_letter};
 
 /// The one topic that leaves Briefcase, and that a person waits for.
 const INVITATION_EMAIL_TOPIC: &str = "briefcase.invitation-email.v1";
@@ -16,7 +16,6 @@ const INVITATION_EMAIL_TOPIC: &str = "briefcase.invitation-email.v1";
 struct ClaimedEvent {
     org_id: String,
     event_id: Uuid,
-    topic: String,
     payload: serde_json::Value,
     attempt_count: i32,
     last_error: Option<String>,
@@ -79,15 +78,13 @@ async fn claim(
     lease_duration_millis: i64,
 ) -> Result<Vec<ClaimedEvent>, sqlx::Error> {
     let mut transaction = pool.begin().await?;
-    // Emails first. Every change of a file also leaves an event that nobody takes yet and that is
-    // tried many times; after a thousand uploads an email would wait minutes behind those.
     let events = sqlx::query_as::<_, ClaimedEvent>(
         "WITH candidates AS ( \
              SELECT org_id, event_id \
                FROM briefcase.outbox_events \
-              WHERE (status = 'pending' AND available_at <= clock_timestamp()) \
-                 OR (status = 'processing' AND lease_expires_at <= clock_timestamp()) \
-              ORDER BY (topic = $4) DESC, available_at, created_at, org_id, event_id \
+              WHERE topic = $4 AND ((status = 'pending' AND available_at <= clock_timestamp()) \
+                 OR (status = 'processing' AND lease_expires_at <= clock_timestamp())) \
+              ORDER BY available_at, created_at, org_id, event_id \
               FOR UPDATE SKIP LOCKED \
               LIMIT $1 \
          ) \
@@ -100,7 +97,7 @@ async fn claim(
            FROM candidates \
           WHERE event.org_id = candidates.org_id \
             AND event.event_id = candidates.event_id \
-         RETURNING event.org_id, event.event_id, event.topic, event.attempt_count, event.payload, \
+         RETURNING event.org_id, event.event_id, event.attempt_count, event.payload, \
                    event.last_error",
     )
     .bind(batch_size)
@@ -120,7 +117,7 @@ async fn process_event(
     lease_token: Uuid,
     event: &ClaimedEvent,
 ) -> Result<(), BatchError> {
-    let failure = if event.topic == INVITATION_EMAIL_TOPIC {
+    let failure = {
         // Without an address there is one try. Nobody wants mail about an old share on the day
         // Briefcase learns the address.
         let sent = if event.last_error.as_deref() == Some(super::email::NO_ADDRESS) {
@@ -138,8 +135,6 @@ async fn process_event(
             }
             Err(code) => code,
         }
-    } else {
-        classify_topic(&event.topic).code()
     };
     let attempt = match u16::try_from(event.attempt_count) {
         Ok(attempt) => attempt,

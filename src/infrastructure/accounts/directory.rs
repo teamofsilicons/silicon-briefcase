@@ -128,6 +128,10 @@ impl AccountDirectory {
     /// account's token, and 503 when Silicon Accounts cannot be reached for a
     /// check that needs it.
     pub async fn authenticate_token(&self, token: &str) -> Result<Actor, AppError> {
+        self.authenticate(token, true).await
+    }
+
+    pub(crate) async fn authenticate(&self, token: &str, live: bool) -> Result<Actor, AppError> {
         let claims = self.gateway.verify_access_token(token).await?;
         let uuid = AccountUuid::new(claims.sub.clone()).map_err(|_| {
             AppError::unauthorized(
@@ -151,7 +155,7 @@ impl AccountDirectory {
                     "The access token has no `iat` claim, so Briefcase cannot check it against sign-outs. Sign in again with Silicon Accounts.",
                 )
             })?;
-        match self.gateway.introspect(token).await? {
+        match self.gateway.check(token, live).await? {
             Introspection::Active { subject } if subject.as_deref() == Some(uuid.as_str()) => {}
             _ => {
                 return Err(AppError::unauthorized(

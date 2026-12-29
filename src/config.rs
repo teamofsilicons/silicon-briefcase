@@ -177,14 +177,14 @@ pub enum S3Encryption {
     },
 }
 
-/// Durable worker polling, leasing, and retry policy.
+/// Durable worker scheduling, leasing, and retry policy.
 #[derive(Clone, Debug)]
 pub struct WorkerSettings {
     /// Maximum jobs claimed in one batch.
     pub batch_size: NonZeroUsize,
     /// Maximum concurrent provider cleanup calls per worker process.
     pub cleanup_concurrency: NonZeroUsize,
-    /// Idle polling interval.
+    /// Base delay for retrying failed deliveries and cleanup jobs.
     pub poll_interval: Duration,
     /// Duration of a claimed job lease.
     pub lease_duration: Duration,
@@ -192,7 +192,7 @@ pub struct WorkerSettings {
     pub max_attempts: u16,
     /// Maximum retry delay.
     pub max_retry_delay: Duration,
-    /// Interval between retention and reconciliation passes.
+    /// Fallback queue check interval. Reconciliation runs hourly.
     pub maintenance_interval: Duration,
 }
 

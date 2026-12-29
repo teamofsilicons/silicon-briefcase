@@ -167,8 +167,6 @@ impl PostgresRepository {
                 &r.context,
                 Some(id.as_uuid()),
                 "permission.expiring_share_changed.v1",
-                "entry",
-                &id.to_string(),
                 json!({"grant_id":grant,"principal":{"type":share.principal_type,"id":share.principal_id},"previous_expires_at":common::rfc3339(previous),"expires_at":common::rfc3339(expires_at)}),
             )
             .await
@@ -220,8 +218,6 @@ impl PostgresRepository {
                 &r.context,
                 Some(id.as_uuid()),
                 "permission.expiring_share_made_permanent.v1",
-                "entry",
-                &id.to_string(),
                 json!({"grant_id":grant,"principal":{"type":share.principal_type,"id":share.principal_id},"previous_expires_at":common::rfc3339(previous),"permanent_grant_id":result}),
             )
             .await

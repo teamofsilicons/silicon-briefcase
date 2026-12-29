@@ -41,6 +41,23 @@ pub enum MetadataRepositoryError {
     Internal(#[source] anyhow::Error),
 }
 
+/// One authorized folder read, including cursor refills and its audit records.
+#[async_trait]
+pub trait FolderRead: Send {
+    /// Load the parent before applying traversal policy.
+    async fn parent(
+        &mut self,
+        id: EntryId,
+    ) -> Result<Option<AuthorizableEntry>, MetadataRepositoryError>;
+    /// Read the next candidates in this drive.
+    async fn page(
+        &mut self,
+        query: &ListEntriesQuery,
+    ) -> Result<Page<AuthorizableEntry>, MetadataRepositoryError>;
+    /// Commit with just the entries the caller actually sees.
+    async fn finish(self: Box<Self>, seen: &[EntryId]) -> Result<(), MetadataRepositoryError>;
+}
+
 /// Metadata persistence required by contracted application use cases.
 ///
 /// Mutation implementations must execute the state change, audit record,
@@ -84,6 +101,12 @@ pub trait MetadataRepository: Send + Sync {
         entry_ids: &[EntryId],
         paths: &[EntryPath],
     ) -> Result<Vec<AuthorizableEntry>, MetadataRepositoryError>;
+
+    /// Start a listing under one tenant and transaction.
+    async fn folder_read<'a>(
+        &'a self,
+        context: &'a ExecutionContext,
+    ) -> Result<Box<dyn FolderRead + 'a>, MetadataRepositoryError>;
 
     /// Lists tenant-local active child candidates in stable cursor order.
     async fn list_active_children(

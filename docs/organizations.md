@@ -37,7 +37,7 @@ a group grant. Expiring shares are read-only, for 1–43,200 minutes.
 
 Current and future members receive group access. Leaving or being removed from
 the team, deletion of the team, removal from the organization, and current app
-exclusions remove that group-derived access on subsequent requests. Separate
+exclusions remove that group-derived access within 60 seconds. Separate
 account or other group grants still apply. Already delivered file bytes cannot
 be withdrawn. Shared with me, search, path resolution, previews and downloads
 use the same current group authority. Group grants are logged; group-wide email
@@ -75,12 +75,11 @@ capabilities and do not confer organization membership.
 
 ## Authority and deployment
 
-Briefcase obtains a fresh snapshot from Organizations for each bearer request.
+Briefcase reuses a verified membership snapshot for at most 60 seconds per access token. Sharing, storage changes and deletion always ask live.
 The integration verifies the token with live Accounts `/v1/userinfo`, requires
 `membership_id = briefcase:<sub>`, and binds the result to the exact UUID that
 Briefcase authenticated. It never uses memberships of linked accounts. Requests
-fail closed with 503 when organization authority cannot be fetched; cached
-membership never grants access during an outage.
+fail closed with 503 when a required lookup fails. An expired snapshot is never used as a fallback.
 
 The snapshot becomes transaction-local database context. Migration 0053 adds
 group grants and discovery functions; current memberships are resolved through

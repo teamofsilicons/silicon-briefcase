@@ -133,7 +133,6 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         delegated_uploads,
         database: database.clone(),
         stopping: stopping.clone(),
-        contract_database: Some(database.clone()),
         mapper: mapping::ResponseMapper::new(
             &settings.server.public_base_url,
             settings.server.public_site_base_url.clone(),
@@ -295,7 +294,7 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
         server.request_timeout,
     );
 
-    ordinary
+    let routes = ordinary
         .merge(upload_control)
         .merge(archive_listing)
         .merge(restore)
@@ -309,10 +308,7 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
         .layer(SetSensitiveRequestHeadersLayer::new(
             sensitive_request_headers(),
         ))
-        .layer(axum_middleware::from_fn_with_state(
-            state.clone(),
-            middleware::contract,
-        ))
+        .layer(axum_middleware::from_fn(middleware::contract))
         .layer(CatchPanicLayer::custom(middleware::handle_panic))
         // Answers belong to one account; a CDN in front must be told so, errors included.
         .layer(SetResponseHeaderLayer::if_not_present(
@@ -324,7 +320,12 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
             state.stopping.clone(),
             middleware::give_back_connection,
         ))
-        .with_state(state)
+        .with_state(state);
+
+    // The prefix must be resolved before Axum selects a route and its body limit.
+    Router::new()
+        .fallback_service(routes)
+        .layer(axum_middleware::from_fn(middleware::version_prefix))
 }
 
 fn sharing_routes() -> Router<AppState> {
@@ -472,7 +473,8 @@ fn ordinary_routes() -> Router<AppState> {
         .route(delegated::LIST_ENTRIES_PATH, post(delegated::list_entries))
         .route(delegated::READ_FILE_PATH, post(delegated::read_file))
         .route(delegated::TRASH_ENTRY_PATH, post(delegated::trash_entry))
-        .route("/healthz", get(system::health))
+        .route("/health", get(system::health))
+        .route("/healthz", get(system::healthz))
         .route("/readyz", get(system::ready))
         .route("/api/version", get(system::version))
         .route("/api/v1/version", get(system::version))
@@ -504,7 +506,6 @@ fn ordinary_routes() -> Router<AppState> {
         .route("/api/v1/search", get(entries::search))
         .route("/api/v1/entries/{entry_id}/preview", get(entries::preview))
         .route("/api/v1/reports", post(reports::submit))
-        .route("/api/v1/telemetry", post(system::telemetry_removed))
         .route(
             "/api/v1/notifications",
             get(notifications::list_notifications),

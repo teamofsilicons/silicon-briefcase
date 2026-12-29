@@ -721,6 +721,25 @@ const fn default_true() -> bool {
     true
 }
 
+/// Dynamic anyone-with-link visibility and its shareable address.
+#[derive(Clone, Debug, Serialize)]
+pub struct LinkAccessDto {
+    /// Whether the caller may change the explicit setting.
+    pub can_manage: bool,
+    /// This entry's own setting.
+    pub enabled: bool,
+    /// Public through this entry or an ancestor.
+    pub effective: bool,
+    /// Nearest shared ancestor, if any.
+    pub inherited_from: Option<Uuid>,
+    /// When this entry's own expiring link ends; null for a permanent link or
+    /// when the entry's own setting is off.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<OffsetDateTime>,
+    /// File or folder website URL when effective access is public; otherwise null.
+    pub url: Option<Url>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{GrantAccessDto, PermissionGrantCreateDto};
@@ -779,23 +798,4 @@ mod tests {
             }) if access == vec![GrantAccessDto::Read]
         ));
     }
-}
-
-/// Dynamic anyone-with-link visibility and its shareable address.
-#[derive(Clone, Debug, Serialize)]
-pub struct LinkAccessDto {
-    /// Whether the caller may change the explicit setting.
-    pub can_manage: bool,
-    /// This entry's own setting.
-    pub enabled: bool,
-    /// Public through this entry or an ancestor.
-    pub effective: bool,
-    /// Nearest shared ancestor, if any.
-    pub inherited_from: Option<Uuid>,
-    /// When this entry's own expiring link ends; null for a permanent link or
-    /// when the entry's own setting is off.
-    #[serde(with = "time::serde::rfc3339::option")]
-    pub expires_at: Option<OffsetDateTime>,
-    /// File or folder website URL when effective access is public; otherwise null.
-    pub url: Option<Url>,
 }

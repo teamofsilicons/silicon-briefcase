@@ -296,49 +296,51 @@ async fn every_contracted_method_is_registered_by_the_runtime_router() -> anyhow
     let application = test_router()?;
     let identifier = Uuid::now_v7().to_string();
 
-    for (path, method, _) in CONTRACT {
-        let path = path
-            .replace("{entry_id}", &identifier)
-            .replace("{grant_id}", &identifier)
-            .replace("{org_id}", "tos")
-            .replace("{owner}", "zQo")
-            .replace("{path}", "notes/plan.md")
-            .replace("{upload_id}", &identifier)
-            .replace("{version_id}", &identifier);
-        let path = match path.as_str() {
-            "/search" => format!("/api/v1{path}?q=registered"),
-            // Addresses from before personal drives are served outside the
-            // versioned API base.
-            legacy if legacy.starts_with("/org/") => legacy.to_owned(),
-            _ => format!("/api/v1{path}"),
-        };
-        let method = Method::from_bytes(method.to_ascii_uppercase().as_bytes())?;
-        let request = Request::builder()
-            .method(method.clone())
-            .uri(&path)
-            .header("x-request-id", "route-contract-test");
-        let response = application
-            .clone()
-            .oneshot(request.body(Body::empty())?)
-            .await?;
+    for base in ["/api/v1", "/v1"] {
+        for (path, method, _) in CONTRACT {
+            let path = path
+                .replace("{entry_id}", &identifier)
+                .replace("{grant_id}", &identifier)
+                .replace("{org_id}", "tos")
+                .replace("{owner}", "zQo")
+                .replace("{path}", "notes/plan.md")
+                .replace("{upload_id}", &identifier)
+                .replace("{version_id}", &identifier);
+            let path = match path.as_str() {
+                "/search" => format!("{base}{path}?q=registered"),
+                // Addresses from before personal drives are served outside the
+                // versioned API base.
+                legacy if legacy.starts_with("/org/") => legacy.to_owned(),
+                _ => format!("{base}{path}"),
+            };
+            let method = Method::from_bytes(method.to_ascii_uppercase().as_bytes())?;
+            let request = Request::builder()
+                .method(method.clone())
+                .uri(&path)
+                .header("x-request-id", "route-contract-test");
+            let response = application
+                .clone()
+                .oneshot(request.body(Body::empty())?)
+                .await?;
 
-        assert_ne!(
-            response.status(),
-            StatusCode::NOT_FOUND,
-            "runtime did not register {method} {path}"
-        );
-        assert_ne!(
-            response.status(),
-            StatusCode::METHOD_NOT_ALLOWED,
-            "runtime did not bind {method} to {path}"
-        );
-        assert_eq!(
-            response
-                .headers()
-                .get("x-request-id")
-                .and_then(|value| value.to_str().ok()),
-            Some("route-contract-test")
-        );
+            assert_ne!(
+                response.status(),
+                StatusCode::NOT_FOUND,
+                "runtime did not register {method} {path}"
+            );
+            assert_ne!(
+                response.status(),
+                StatusCode::METHOD_NOT_ALLOWED,
+                "runtime did not bind {method} to {path}"
+            );
+            assert_eq!(
+                response
+                    .headers()
+                    .get("x-request-id")
+                    .and_then(|value| value.to_str().ok()),
+                Some("route-contract-test")
+            );
+        }
     }
     Ok(())
 }
@@ -346,13 +348,27 @@ async fn every_contracted_method_is_registered_by_the_runtime_router() -> anyhow
 #[tokio::test]
 async fn system_and_fallback_routes_are_exposed_through_middleware() -> anyhow::Result<()> {
     let application = test_router()?;
-    for path in ["/healthz", "/api/v1/version"] {
+    for path in [
+        "/health",
+        "/healthz",
+        "/api/version",
+        "/v1/version",
+        "/api/v1/version",
+    ] {
         let response = application
             .clone()
             .oneshot(Request::get(path).body(Body::empty())?)
             .await?;
         assert_eq!(response.status(), StatusCode::OK, "GET {path}");
         assert!(response.headers().contains_key("x-request-id"));
+        let expected: &[u8] = match path {
+            "/health" => b"ok",
+            // Published Rust clients read this one as JSON.
+            "/healthz" => br#"{"status":"ok"}"#,
+            _ => continue,
+        };
+        let body = axum::body::to_bytes(response.into_body(), 100).await?;
+        assert_eq!(body.as_ref(), expected, "GET {path}");
     }
 
     let response = application
@@ -433,7 +449,7 @@ async fn accounts_discovery_is_public_and_me_needs_an_access_token() -> anyhow::
 }
 
 #[tokio::test]
-async fn retired_telemetry_intake_answers_gone_and_records_nothing() -> anyhow::Result<()> {
+async fn telemetry_is_not_a_route() -> anyhow::Result<()> {
     let router = test_router()?;
     let response = router
         .oneshot(
@@ -444,10 +460,15 @@ async fn retired_telemetry_intake_answers_gone_and_records_nothing() -> anyhow::
                 .body(Body::from(r#"{"id":"not-even-an-event"}"#))?,
         )
         .await?;
-    assert_eq!(response.status(), StatusCode::GONE);
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let bytes = axum::body::to_bytes(response.into_body(), 8192).await?;
     let body: serde_json::Value = serde_json::from_slice(&bytes)?;
-    assert_eq!(body["error"]["code"], "telemetry_removed");
+    assert_eq!(body["error"]["code"], "not_found");
+    assert!(
+        body["error"]["hint"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
     Ok(())
 }
 
@@ -581,7 +602,6 @@ pub(crate) fn test_state_with_store(
         delegated_uploads,
         database: database.clone(),
         stopping: stopping.clone(),
-        contract_database: None,
         mapper: ResponseMapper::new(&server.public_base_url, server.public_site_base_url.clone()),
         upload_tickets: super::upload_ticket::UploadTickets::new(&accounts.app_secret)
             .map_err(|error| anyhow::anyhow!("{error}"))?,

@@ -25,7 +25,7 @@ use crate::{
 
 pub use error::{MetadataServiceError, ValidationError};
 pub use model::*;
-pub use repository::{MetadataRepository, MetadataRepositoryError};
+pub use repository::{FolderRead, MetadataRepository, MetadataRepositoryError};
 
 /// Reusable application service for Briefcase's contracted metadata domains.
 #[derive(Clone)]

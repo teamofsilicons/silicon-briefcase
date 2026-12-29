@@ -179,15 +179,12 @@ pub(super) fn code(body: &Value) -> &str {
 }
 
 pub(super) fn names(listing: &Value) -> Vec<String> {
-    listing["items"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item["name"].as_str().map(ToOwned::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    listing["items"].as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|item| item["name"].as_str().map(ToOwned::to_owned))
+            .collect()
+    })
 }
 
 #[tokio::test]
@@ -530,7 +527,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
     let (_, ada_bin) = w.call(&w.ada, Method::GET, "/api/v1/bin", None).await?;
     assert_eq!(names(&ada_bin), vec!["draft"]);
     let (_, cat_bin) = w.call(&w.cat, Method::GET, &bin, None).await?;
-    assert!(names(&cat_bin).is_empty());
+    assert_eq!(names(&cat_bin), Vec::<String>::new());
     let (status, restored) = w
         .call(
             &w.bob,
@@ -570,15 +567,12 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         )
         .await?;
     assert_eq!(status, StatusCode::OK, "{inspected}");
-    let found: Vec<&str> = inspected["items"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item["entry_id"].as_str())
-                .collect()
-        })
-        .unwrap_or_default();
+    let found: Vec<&str> = inspected["items"].as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|item| item["entry_id"].as_str())
+            .collect()
+    });
     assert!(
         found.contains(&mine.as_str()) && found.contains(&plans.as_str()),
         "{inspected}"
@@ -851,16 +845,13 @@ async fn custodians_find_silicons_the_cutover_recorded_before_they_signed_in() -
     .await?;
     let (status, drives) = w.call(&w.ada, Method::GET, "/api/v1/drives", None).await?;
     assert_eq!(status, StatusCode::OK, "{drives}");
-    let custodial: Vec<&str> = drives["items"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter(|item| item["relation"] == "custodial")
-                .filter_map(|item| item["owner"]["uuid"].as_str())
-                .collect()
-        })
-        .unwrap_or_default();
+    let custodial: Vec<&str> = drives["items"].as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter(|item| item["relation"] == "custodial")
+            .filter_map(|item| item["owner"]["uuid"].as_str())
+            .collect()
+    });
     assert!(custodial.contains(&uuid.as_str()), "{drives}");
     assert_eq!(
         w.f.account_row(&uuid).await?["custodian_uuid"],
