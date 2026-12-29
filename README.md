@@ -10,6 +10,8 @@ File storage for personal and work accounts, Silicons, and apps acting with Sili
 
 For full frontend integrations, start with the [interface API guide](docs/interfaces.md).
 
+The [Briefcase redesign roadmap](ROADMAP.md) tracks the user journeys, implementation tasks and checks for each phase.
+
 Start with [documentation](docs/README.md), [web setup](web/README.md), [CLI](docs/cli/README.md), [client](docs/client/README.md), or [OpenAPI](openapi.yaml). Operator setup is in [deployment](docs/deployment.md). Identity mapping and rollout constraints are in [cutover](docs/migration/cutover.md); verified local work is recorded in [progress](docs/migration/progress.md).
 
 ## How each folder works

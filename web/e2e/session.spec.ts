@@ -49,15 +49,15 @@ test("the shell: the app's sections, the account menu and the ⌘K palette", asy
 
   // The account menu is Silicon Accounts' profile menu: the accounts signed in on this browser, then its actions.
   await page.getByRole("button", { name: /^Account menu for / }).click();
-  const menu = page.getByRole("menu");
+  const menu = page.getByRole("dialog", { name: /^Account menu for / });
   await expect(menu).toContainText(me);
-  await expect(menu.getByRole("menuitemradio", { checked: true })).toContainText(me);
-  await expect(menu.getByRole("menuitem", { name: "Add another account" })).toBeVisible();
+  await expect(menu.locator('button[aria-current="true"]')).toContainText(me);
+  await expect(menu.getByRole("button", { name: "Add another account" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   const target = appConfig.nav[appConfig.nav.length - 1]!;
   await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
-  await expect(page.getByRole("dialog", { name: "Search and jump" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Search Briefcase" })).toBeFocused();
   await page.keyboard.type(target.label);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`${target.href}$`));
@@ -78,7 +78,7 @@ test("signing out revokes the sign-in, closes every door, and other tabs follow"
   await other.goto(appConfig.home);
   await expect(other.getByRole("navigation", { name: appConfig.name, exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^Account menu for / }).click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await page.getByRole("dialog", { name: /^Account menu for / }).getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/sign-in\?signed_out=1$/);
   // The other tab heard it (BroadcastChannel) and left the workspace too.
   await expect(other).toHaveURL(/\/sign-in\?signed_out=1$/);

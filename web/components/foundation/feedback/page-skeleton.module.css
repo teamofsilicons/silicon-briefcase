@@ -1,4 +1,6 @@
 /* A page loading (PageSkeleton): the page bar as foundation/page/page-bar.module.css draws it, then sections from
    foundation/page/rows (SectionSkeleton). */
-.bar { position: sticky; z-index: var(--layer-sticky); top: var(--top-height, 0px); padding: var(--space-related) var(--space-inset); border-bottom: 1px solid var(--border); background: var(--surface); }
+.bar { width: 100%; padding: calc(var(--space-group) + var(--space-related)) var(--space-inset) 0; background: var(--surface); }
+.bar[data-width="narrow"] { max-width: calc(var(--page-list) + 2 * (var(--space-inset) + var(--space-hair))); margin-inline: auto; }
+@media (max-width: 620px) { .bar { padding-top: var(--space-inset); } }
 .titleRow { display: flex; min-height: var(--control-height-sm); align-items: center; padding-inline: var(--space-hair); }

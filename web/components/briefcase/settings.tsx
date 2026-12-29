@@ -1,103 +1,108 @@
 "use client";
 
 /**
- * Settings, on Silicon Accounts' page rules: the page bar, then sections (an h2 over one boxed list or one boxed form):
- * the drive's usage, incoming shares, your own storage and reporting a problem.
+ * Settings: storage, sharing and help. What is used is two cards with a picture; what can be changed is rows on a soft
+ * fill. A form opens from its row, in a dialog, so the page stays as long as what it says.
  */
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { HardDrive, UserRound } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import type { StaticImageData } from "next/image";
+import { useQuery } from "@tanstack/react-query";
+import { Bucket, Flag } from "kubai-icons-react/duotone";
 import { Alert } from "@teamofsilicons/silicon-ui/alert";
+import { Badge } from "@teamofsilicons/silicon-ui/badge";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { Input } from "@teamofsilicons/silicon-ui/input";
-import { Switch } from "@teamofsilicons/silicon-ui/switch";
+import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
+import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
 import { Select } from "@teamofsilicons/silicon-ui/select";
 import { Page } from "@/components/foundation/layout/layout";
 import { PageBar } from "@/components/foundation/page/page-bar";
-import { LinkItem, Row, Section, SectionSkeleton, Tile } from "@/components/foundation/page/rows";
-import { ErrorAlert } from "@/components/foundation/feedback/error-alert";
+import driveArt from "./art/drive.webp";
+import uploadArt from "./art/upload.webp";
+import { SharingSettings, useIncomingShares } from "./share-review";
+import { siliconTrail } from "./silicon-trail";
+import { Row, Section, SettingIcon } from "@/components/foundation/page/rows";
+import { SkeletonBlock } from "@/components/foundation/feedback/skeleton-block";
+import { LoadFailed, LoadNote } from "@/components/foundation/feedback/load-failed";
 import { api } from "@/lib/client/api";
 import { DOCS_URL } from "@/lib/endpoints";
 import { notify } from "@/lib/notify";
-import { message, size, type Drive, type StorageUsage } from "@/lib/briefcase/types";
+import { message, size, type Drive, type Usage } from "@/lib/briefcase/types";
 import styles from "./settings.module.css";
 
-export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } }) {
-  const cache = useQueryClient();
-  const [drive, setDrive] = useState(initialDrives.items[0]?.owner.uuid ?? "");
+/** One measure and its picture. The measure is what is read, so its name is the quieter of the two. */
+const Measure = ({ name, image, note, children }: { name: string; image: StaticImageData; note?: string; children: ReactNode }) => (
+  <li data-sq="surface" className={styles.card}>
+    <div className={styles.words}>
+      <p className={styles.name}>{name}</p>
+      <p className={styles.value}>{children}</p>
+      {note ? <p className={styles.name}>{note}</p> : null}
+    </div>
+    {/* eslint-disable-next-line @next/next/no-img-element -- a small local picture */}
+    <img src={image.src} width={image.width} height={image.height} alt="" className={styles.art} />
+  </li>
+);
+const time = (value: string) => new Date(value).toLocaleTimeString(undefined, { timeStyle: "short" });
+
+export function Settings({ chosen }: { chosen?: Drive }) {
+  const drive = chosen?.owner.uuid ?? "";
+  const [open, setOpen] = useState<"storage" | "report" | null>(null);
+  const show = (which: typeof open) => { setFailure(""); setOpen(which); };
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [report, setReport] = useState("");
   const [bucket, setBucket] = useState({ bucket_name: "", region: "us-east-1", role_arn: "", prefix: "briefcase", aws_account_id: "", encryption_mode: "sse_s3", kms_key_arn: "" });
-  const chosen = initialDrives.items.find(item => item.owner.uuid === drive);
-  const usage = useQuery({ queryKey: ["storage-usage"], queryFn: () => api.get<StorageUsage>("/v1/usage/storage") });
-  const shareSettingsPath = `/v1/accounts/${encodeURIComponent(drive)}/incoming-shares`;
-  const shareSettingsKey = ["incoming-shares", drive];
-  const incoming = useQuery({
-    queryKey: shareSettingsKey,
-    queryFn: ({ signal }) => api.get<{ allow_from_anyone: boolean }>(shareSettingsPath, { signal }),
-    enabled: !!drive,
-  });
+  const usage = useQuery({ queryKey: ["usage", drive], queryFn: () => api.get<Usage>("/v1/usage", { query: { drive } }), enabled: !!drive });
+  const { rule } = useIncomingShares(drive);
   async function act(work: () => Promise<unknown>, success: string) {
     setBusy(true);
     setFailure("");
-    try { await work(); notify.success(success); }
+    try { await work(); notify.success(success); setOpen(null); }
     catch (error) { setFailure(message(error)); }
     finally { setBusy(false); }
   }
-  async function saveIncomingShares(allowFromAnyone: boolean) {
-    await act(async () => {
-      await cache.cancelQueries({ queryKey: shareSettingsKey });
-      const saved = await api.put<{ allow_from_anyone: boolean }>(shareSettingsPath, { allow_from_anyone: allowFromAnyone });
-      cache.setQueryData(shareSettingsKey, saved);
-    }, "Incoming share settings saved");
-  }
+  const uploads = usage.data?.daily_uploads;
+  const percent = uploads?.limit_bytes ? Math.min(100, Math.round((uploads.used_bytes / uploads.limit_bytes) * 100)) : 0;
+
+  // Neither part came: one problem, so it is said once.
+  if (usage.error && rule.error && !usage.data && !rule.data) return <>
+    <PageBar title="Settings" trail={siliconTrail(chosen)} />
+    <Page><LoadFailed error={usage.error} what="your settings" retry={() => Promise.all([usage.refetch(), rule.refetch()])} /></Page>
+  </>;
 
   return <>
-    <PageBar title="Settings" />
+    <PageBar title="Settings" trail={siliconTrail(chosen)} />
     <Page>
-      <p className={styles.lead}>A drive that works the way you do.</p>
-      {failure ? <Alert tone="danger" title="That did not work" onDismiss={() => setFailure("")}>{failure}</Alert> : null}
-      {initialDrives.items.length > 1 ? (
-        <div className={styles.drive}>
-          <Select label="Drive" disabled={busy} value={drive} onValueChange={setDrive} options={initialDrives.items.map(item => ({ value: item.owner.uuid, label: `${item.owner.display_name || item.owner.id || "My drive"}${item.relation === "own" ? " · yours" : ""}` }))} />
+      {usage.isPending && drive ? (
+        <div className={styles.storage} role="status" aria-busy="true" aria-label="Loading storage">
+          <SkeletonBlock width="5rem" height="1.25rem" />
+          <div className={styles.cards}><SkeletonBlock height="8rem" radius="var(--radius-container)" /><SkeletonBlock height="8rem" radius="var(--radius-container)" index={1} /></div>
+          <SkeletonBlock height="3.75rem" radius="var(--radius-container)" index={2} />
         </div>
-      ) : null}
+      ) : usage.data && uploads ? (
+        <section className={styles.storage} aria-labelledby="storage">
+          <h2 id="storage">Storage</h2>
+          <ul className={styles.cards}>
+            {/* No limit on storage has been decided, so this only says what is used. Uploads do have a daily limit. */}
+            <Measure name="Used" image={driveArt}>{size(usage.data.storage.used_bytes)}</Measure>
+            <Measure name="Uploads today" image={uploadArt} note={`Starts again at ${time(uploads.resets_at)}`}>
+              {size(uploads.used_bytes)} <span className={styles.of}>of {size(uploads.limit_bytes)}</span>
+              {percent >= 90 ? <> <Badge size="sm" tone="warning">{percent}% used</Badge></> : null}
+            </Measure>
+          </ul>
+          <Section id="bucket" label="S3 bucket" fill>
+            <Row lead={<SettingIcon icon={Bucket} />} title="Your own S3 bucket" detail="Save new files in your own Amazon storage."><Button size="sm" variant="secondary" onClick={() => show("storage")}>Connect</Button></Row>
+          </Section>
+        </section>
+      ) : usage.error ? <Section id="storage" title="Storage" fill><LoadNote row error={usage.error} what="your storage" retry={usage.refetch} /></Section> : null}
 
-      {usage.error ? <ErrorAlert error={usage.error} /> : null}
-      {usage.isPending ? <SectionSkeleton rows={3} title label="Loading storage usage" /> : usage.data ? (
-        <Section id="usage" title="Storage used">
-          <Row lead={<Tile><HardDrive size={16} strokeWidth={2} /></Tile>} title="All stored data" detail={size(usage.data.used_bytes)} />
-          <Row lead={<Tile><UserRound size={16} strokeWidth={2} /></Tile>} title="Carbon-owned files" detail={size(usage.data.carbon_used_bytes)} />
-          {usage.data.silicons.map(silicon => <Row key={silicon.actor.id} lead={<Tile><HardDrive size={16} strokeWidth={2} /></Tile>} title={silicon.actor.id} detail={size(silicon.used_bytes)} />)}
-        </Section>
-      ) : null}
-
-      {chosen ? (
-        <Section id="incoming-shares" title="Incoming shares">
-          <Row lead={<Tile><UserRound size={16} strokeWidth={2} /></Tile>}
-            title={<span id="incoming-shares-label">Allow shares from anyone</span>}
-            detail={<span id="incoming-shares-detail">{chosen.owner.kind === "silicon"
-              ? "Turn off to review new senders. Saved contacts, allowed senders, this Silicon’s custodian and other Silicons with the same custodian can share directly."
-              : "Turn off to review new senders. Saved contacts, allowed senders and the Silicons this account looks after can share directly."}</span>}>
-            {incoming.data ? (
-              <Switch aria-labelledby="incoming-shares-label" aria-describedby="incoming-shares-detail"
-                checked={incoming.data.allow_from_anyone} disabled={busy || incoming.isError}
-                onCheckedChange={value => void saveIncomingShares(value)} />
-            ) : incoming.isPending ? <span role="status">Loading…</span> : null}
-          </Row>
-          {incoming.data?.allow_from_anyone === false ? <LinkItem href={`/share-review?drive=${encodeURIComponent(drive)}`}
-            lead={<Tile><UserRound size={16} /></Tile>} title="Review incoming shares" detail="Accept files and folders or allow a sender." /> : null}
-        </Section>
-      ) : null}
-      {incoming.error ? <ErrorAlert error={incoming.error} action={<Button size="sm" variant="ghost" onClick={() => void incoming.refetch()}>Try Again</Button>} /> : null}
-
-      <section className={styles.section} aria-labelledby="storage-title">
-        <div className={styles.head}>
-          <h2 id="storage-title" className={styles.title}>Bring your own storage</h2>
-          <p className={styles.description}>Connect an S3 bucket for future uploads. Existing versions stay where they are. Briefcase verifies read, write and deletion before using the bucket.</p>
-        </div>
-        <form data-sq="surface" className={styles.box} onSubmit={event => { event.preventDefault(); void act(async () => { const result = await api.put<{ status: string; failure_reason: string | null }>("/v1/storage/configuration", { ...bucket, drive, kms_key_arn: bucket.encryption_mode === "sse_kms" ? bucket.kms_key_arn : null }); if (result.status !== "configured") throw new Error(result.failure_reason || "The bucket did not pass verification; the previous storage configuration is still active."); }, "Storage verified and connected"); }}>
+      {chosen ? <SharingSettings account={chosen} /> : null}
+      <Section id="help" title="Help" fill>
+        <Row lead={<SettingIcon icon={Flag} />} title="Report a problem" detail="Tell us what went wrong."><Button size="sm" variant="secondary" onClick={() => show("report")}>Report</Button></Row>
+      </Section>
+      <Dialog open={open === "storage"} onOpenChange={value => { if (!value) setOpen(null); }}>
+        <DialogContent className={styles.wide} title="Connect an S3 Bucket" description="New files will be saved there. Files you already have stay where they are. We’ll check that the bucket works first.">
+        <form className={styles.form} onSubmit={event => { event.preventDefault(); void act(async () => { const result = await api.put<{ status: string; failure_reason: string | null }>("/v1/storage/configuration", { ...bucket, drive, kms_key_arn: bucket.encryption_mode === "sse_kms" ? bucket.kms_key_arn : null }); if (result.status !== "configured") throw new Error(result.failure_reason || "We couldn’t use this bucket. New files still go where they went before."); }, "Your bucket is connected"); }}>
           <div className={styles.fields}>
             {([{ key: "bucket_name", label: "Bucket name" }, { key: "region", label: "AWS region" }, { key: "role_arn", label: "Role ARN" }, { key: "prefix", label: "Object prefix" }, { key: "aws_account_id", label: "AWS account ID" }] as const).map(field => <Input key={field.key} label={field.label} required value={bucket[field.key]} onChange={event => setBucket(previous => ({ ...previous, [field.key]: event.target.value }))} />)}
             <Select label="Encryption" value={bucket.encryption_mode} onValueChange={encryption_mode => setBucket(previous => ({ ...previous, encryption_mode }))} options={[{ value: "sse_s3", label: "S3 managed encryption" }, { value: "sse_kms", label: "KMS encryption" }]} />
@@ -105,20 +110,20 @@ export function Settings({ initialDrives }: { initialDrives: { items: Drive[] } 
           </div>
           <p className={styles.description}>Allow the Briefcase service role in your bucket role’s trust policy, with this drive’s External ID condition. <a href={DOCS_URL} target="_blank" rel="noreferrer">Storage setup instructions</a></p>
           {chosen?.storage_external_id ? <Input label="STS External ID for this drive" readOnly value={chosen.storage_external_id} onFocus={event => event.target.select()} /> : null}
-          <div className={styles.end}><Button loading={busy} type="submit" size="sm">Verify and Connect Bucket</Button></div>
+          {failure ? <Alert tone="danger" title="That didn’t work">{failure}</Alert> : null}
+          <div className={styles.end}><Button type="button" variant="ghost" onClick={() => setOpen(null)}>Cancel</Button><Button loading={busy} type="submit">Connect Bucket</Button></div>
         </form>
-      </section>
-
-      <section className={styles.section} aria-labelledby="report-title">
-        <div className={styles.head}>
-          <h2 id="report-title" className={styles.title}>Report a problem</h2>
-          <p className={styles.description}>Describe what happened, what you expected, and how to reproduce it.</p>
-        </div>
-        <form data-sq="surface" className={styles.box} onSubmit={event => { event.preventDefault(); void act(() => api.post("/v1/reports", { message: report }, { idempotencyKey: true }), "Report submitted"); }}>
-          <Input label="Problem details" value={report} onChange={event => setReport(event.target.value)} required />
-          <div className={styles.end}><Button loading={busy} variant="secondary" size="sm">Send Report</Button></div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={open === "report"} onOpenChange={value => { if (!value) setOpen(null); }}>
+        <DialogContent title="Report a Problem" description="Tell us what happened, and what you expected.">
+        <form className={styles.form} onSubmit={event => { event.preventDefault(); void act(() => api.post("/v1/reports", { message: report }, { idempotencyKey: true }), "Thanks. We got your report"); }}>
+          <Textarea label="What happened?" rows={5} value={report} onChange={event => setReport(event.target.value)} required />
+          {failure ? <Alert tone="danger" title="That didn’t work">{failure}</Alert> : null}
+          <div className={styles.end}><Button type="button" variant="ghost" onClick={() => setOpen(null)}>Cancel</Button><Button loading={busy} variant="secondary">Send Report</Button></div>
         </form>
-      </section>
+        </DialogContent>
+      </Dialog>
     </Page>
   </>;
 }

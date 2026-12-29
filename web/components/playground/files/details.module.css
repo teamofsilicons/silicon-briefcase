@@ -1,0 +1,88 @@
+.stage { min-width: 0; }
+:is(.stage, .facts) :is(h1, h2, h3, p, ul, dl, dd) { margin: 0; }
+.beside { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-items: start; }
+
+.before { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-items: start; }
+@media (min-width: 1024px) { .before[data-details] { grid-template-columns: minmax(0, 1fr) clamp(320px, 42%, 560px); } }
+
+/* The panel: a plain column beside the list. A line parts them; no shadow, because nothing is on top of anything. */
+.panel { position: sticky; top: 0; display: flex; height: var(--scroll-view, 100dvh); min-width: 0; flex-direction: column; border-inline-start: 1px solid var(--border); background: var(--surface); font: var(--small); letter-spacing: var(--small-tracking); }
+.panelHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-group); padding: var(--space-group) var(--space-related) var(--space-group) var(--space-inset); }
+.panelHead h2 { font: var(--small); font-weight: var(--weight-medium); letter-spacing: var(--small-tracking); }
+.scroll { display: grid; min-height: 0; flex: 1; align-content: start; gap: var(--space-block); padding: 0 var(--space-inset) var(--space-page); overflow-y: auto; overscroll-behavior: contain; }
+.lead { display: grid; gap: var(--space-group); }
+/* The picture is a way in: all of it opens the file. */
+.small { position: relative; height: 200px; overflow: hidden; border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--canvas); }
+.picture { height: 100%; padding: var(--space-group); }
+.picture > *, .file > * { height: 100%; }
+.picture.picture > *, .file.file > * { border-color: transparent; background: transparent; }
+.enlarge { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: flex-end; padding: var(--space-related); border: 0; border-radius: inherit; background: transparent; color: var(--foreground); cursor: zoom-in; }
+.enlarge:focus-visible { outline-offset: -2px; }
+.enlarge > span { display: grid; width: var(--control-height-sm); height: var(--control-height-sm); place-items: center; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: var(--surface); }
+.fileName { font: var(--small); font-weight: var(--weight-medium); letter-spacing: var(--small-tracking); overflow-wrap: anywhere; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-related); }
+
+.facts { display: grid; gap: var(--space-block); color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); }
+.part { display: grid; gap: var(--space-related); }
+.partHead { display: flex; min-height: var(--control-height-xs); align-items: center; justify-content: space-between; gap: var(--space-related); }
+.partHead > button { margin-inline-end: calc(-1 * var(--space-related)); }
+.partHead h3 { font: var(--small); font-weight: var(--weight-medium); letter-spacing: var(--small-tracking); }
+.quiet { color: var(--text-secondary); }
+.list { display: grid; padding: 0; gap: var(--space-group); list-style: none; }
+.person { display: flex; min-width: 0; align-items: center; gap: var(--space-related); }
+.who { overflow: hidden; min-width: 0; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.event { display: flex; justify-content: space-between; gap: var(--space-group); }
+.event > :last-child { flex: none; }
+.pairs { display: grid; gap: var(--space-group); }
+.pairs > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-group); }
+.pairs dt { color: var(--text-secondary); }
+.pairs dd { overflow-wrap: anywhere; }
+
+.place { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.stored { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.globe { display: grid; width: calc(var(--control-height-xs) + var(--space-tight)); height: calc(var(--control-height-xs) + var(--space-tight)); place-items: center; color: var(--text-secondary); }
+.tools { display: flex; flex: none; gap: var(--space-hair); margin-inline-start: auto; }
+
+/* The lightbox covers the window. Dark sets a white page or screenshot off best; light stays closer to the app. */
+.scrim { position: fixed; z-index: var(--layer-overlay); inset: 0; backdrop-filter: blur(24px); animation: appear var(--duration-fast) var(--ease-standard) both; }
+.scrim[data-back="dark"] { background: color-mix(in oklab, var(--foreground) 92%, transparent); }
+.scrim[data-back="light"] { background: color-mix(in oklab, var(--canvas) 97%, transparent); }
+.lightbox { position: fixed; z-index: var(--layer-dialog); inset: 0; display: flex; flex-direction: column; outline: none; animation: appear var(--duration-fast) var(--ease-standard) both; }
+.lightbox[data-back="dark"] :is(.bar, .canvas) { --foreground: var(--surface); --text-secondary: color-mix(in oklab, var(--surface) 72%, transparent); --surface-muted: color-mix(in oklab, var(--surface) 16%, transparent); color: var(--foreground); }
+.lightbox[data-back="dark"] :is(.bar, .canvas) :is(button, a) { color: var(--foreground); }
+.bar { display: flex; min-width: 0; flex: none; align-items: center; gap: var(--space-related); padding: var(--space-related) var(--space-group) var(--space-related) var(--space-inset); }
+.barName { overflow: hidden; min-width: 0; margin: 0; font: var(--small); font-weight: var(--weight-medium); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.meta { flex: none; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); font-variant-numeric: tabular-nums; }
+.bar button[aria-pressed="true"] { background: var(--surface-muted); }
+.wideTools { display: contents; }
+.stageRow { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.canvas { position: relative; min-width: 0; min-height: 0; }
+/* Room at the sides for the arrows, so they never sit on the file. */
+.file { height: 100%; padding: var(--space-related) calc(var(--control-height-lg) + var(--space-inset)) var(--space-block); }
+/* Pages of words are read at a page's width; pictures and films take all there is. */
+.file:not([data-kind="image"], [data-kind="video"]) > * { max-width: 960px; margin-inline: auto; }
+.previous, .next { position: absolute; top: 50%; translate: 0 -50%; }
+.previous { left: var(--space-related); }
+.next { right: var(--space-related); }
+.previous:disabled, .next:disabled { visibility: hidden; }
+.side { min-width: 0; margin: 0 var(--space-group) var(--space-group) 0; padding: var(--space-inset); overflow-y: auto; border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--surface); }
+@keyframes appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .scrim, .lightbox { animation: none; } }
+
+@media (min-width: 1024px) {
+  .beside[data-details] { grid-template-columns: minmax(0, 1fr) 340px; }
+  .stageRow[data-info] { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+/* No room beside the list or the file: the panel covers the list, and the facts take the file's place while open. */
+@media (max-width: 1023px) {
+  .beside[data-details] > :first-child { display: none; }
+  .stageRow[data-info] .canvas { display: none; }
+  .side { margin: 0 var(--space-group) var(--space-group); }
+}
+/* The menu has Share and Download too. On a phone the file has the whole width and the arrows sit under it. */
+@media (max-width: 620px) {
+  .wideTools { display: none; }
+  .file { padding: var(--space-related) var(--space-group) calc(var(--control-height-lg) + var(--space-block)); }
+  .previous, .next { top: auto; bottom: var(--space-group); translate: none; }
+}
+.switcher { position: fixed; z-index: var(--layer-sticky); bottom: var(--space-page); left: 50%; display: flex; max-width: calc(100% - 2 * var(--space-inset)); flex-wrap: wrap; justify-content: center; gap: var(--space-related); padding: var(--space-related); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--shadow-floating); translate: -50% 0; }

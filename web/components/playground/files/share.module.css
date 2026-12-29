@@ -1,0 +1,50 @@
+.stage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-block); padding: var(--space-block); border-radius: var(--radius-container); background: color-mix(in oklab, var(--foreground) 78%, var(--surface)); }
+.stage > section { min-width: 0; max-width: 100%; }
+.stage > section > h2, .stage > section > p { margin: 0; color: var(--surface); font: var(--label); }
+.stage > section > p { margin-bottom: var(--space-group); font: var(--hint); opacity: .72; }
+.card { --row: 28px; --mark: 20px; display: grid; width: 296px; max-width: 100%; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); padding: var(--space-group); border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--shadow-floating); color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); }
+.card p { margin: 0; }
+.group { display: grid; gap: var(--space-related); }
+.segments > div { flex: 1 1 auto; }
+.segments button { flex: 1 0 auto; }
+
+.field { display: flex; height: var(--control-height-sm); align-items: center; gap: var(--space-tight); padding-inline-end: var(--space-tight); border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); }
+.field:focus-within { border-color: var(--foreground); }
+.field input { min-width: 0; flex: 1; padding: 0 var(--space-related); border: 0; outline: none; background: none; color: inherit; font: inherit; }
+.field input::placeholder { color: var(--text-muted); }
+
+/* Lines are close: what tells them apart is the photo at the start, not the gap. */
+.list { display: grid; margin: 0; padding: 0; list-style: none; }
+.row, .link { display: flex; min-width: 0; min-height: var(--row); align-items: center; gap: var(--space-related); }
+.name { overflow: hidden; min-width: 0; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.note { flex: none; color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
+.globe { display: grid; width: var(--mark); height: var(--mark); flex: none; place-items: center; color: var(--text-secondary); }
+.remove { display: grid; width: 20px; height: 20px; flex: none; margin-inline: calc(-1 * var(--space-tight)) calc(-1 * var(--space-hair)); padding: 0; place-items: center; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-muted); cursor: pointer; }
+.remove:hover { background: var(--surface-muted); color: var(--foreground); }
+/* Silicon UI's Switch has one size; this draws it at three quarters. */
+.small.small { min-height: 0; zoom: .75; }
+.address { display: flex; min-width: 0; align-items: center; gap: var(--space-related); padding-inline-start: var(--space-related); border-radius: var(--radius-control); background: var(--surface-muted); color: var(--text-secondary); font: var(--hint); }
+.address > span { overflow: hidden; min-width: 0; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.address.address button, .strip.strip > button:not([role="switch"]) { min-height: var(--row); padding-inline: var(--space-related); font-size: var(--text-xs); }
+.copyIcon.copyIcon { width: 24px; min-height: 24px; height: 24px; padding: 0; }
+
+.pick { display: grid; flex: none; align-items: center; margin-inline-end: calc(-1 * var(--space-tight)); }
+.pick > * { grid-area: 1 / 1; }
+.pick select { height: 24px; padding: 0 var(--space-inset) 0 var(--space-tight); border: 0; border-radius: var(--radius-control); appearance: none; background: none; color: var(--text-secondary); cursor: pointer; field-sizing: content; font: var(--hint); }
+.pick select:hover { background: var(--surface-muted); color: var(--foreground); }
+.pick svg { margin-inline-end: var(--space-tight); justify-self: end; color: var(--text-muted); pointer-events: none; }
+.end.end button { width: 100%; min-height: var(--row); font-size: var(--text-xs); }
+
+.card[data-look="foot"] { gap: 0; padding: 0; overflow: hidden; }
+.top { display: grid; gap: var(--space-related); padding: var(--space-group); }
+.strip { display: flex; min-height: 40px; align-items: center; gap: var(--space-related); padding: 0 var(--space-group); background: var(--surface-muted); }
+
+/* As the popover is today. */
+.card[data-look="now"] { --row: 28px; --mark: 28px; width: 352px; gap: var(--space-group); padding: var(--space-inset); }
+[data-look="now"] .list { gap: var(--space-group); }
+[data-look="now"] .note { font: inherit; }
+[data-look="now"] .field { height: var(--control-height-md); }
+[data-look="now"] .words { flex: 1; }
+[data-look="now"] .words > :last-child { color: var(--text-secondary); }
+[data-look="now"] .address { padding: var(--space-hair) var(--space-hair) var(--space-hair) var(--space-group); font: inherit; }
+[data-look="now"] .address button { min-height: 32px; font-size: var(--text-sm); }

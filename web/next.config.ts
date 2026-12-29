@@ -67,6 +67,9 @@ const nextConfig: NextConfig = {
   // `next dev` answers its dev assets to localhost only by default; a local stack is also opened on 127.0.0.1.
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   experimental: {
+    // `next dev` grew past 5 GB over a couple of days: hand back what is already in the cache on disk after every save.
+    // `pnpm dev` also caps Node's own memory at 2 GB; near that, Next restarts itself (by default it waits for half the machine's).
+    turbopackMemoryEviction: "full",
     ...(distDir === ".next" ? {} : { turbopackFileSystemCacheForBuild: false }),
   },
   async headers() {

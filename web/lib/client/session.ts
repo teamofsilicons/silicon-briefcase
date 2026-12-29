@@ -9,6 +9,7 @@ import { useCallback, useState, useSyncExternalStore } from "react";
 import { appConfig } from "../app.config";
 import type { SessionAccount, SessionView } from "../account";
 import { ApiError } from "../errors";
+import { forgetPreviews } from "./kept-previews";
 
 /** The keeper refreshes this long before the access token expires; API calls wait for a refresh inside the last minute. */
 const KEEPER_AHEAD_MS = 5 * 60_000;
@@ -206,6 +207,7 @@ export function useSignOut(): { signOut: () => Promise<void>; pending: boolean }
       throw new ApiError({ status: response.status, code: body?.error?.code ?? "sign_out_failed", message: body?.error?.message ?? `Signing out failed (HTTP ${response.status}).`, hint: body?.error?.hint ?? "Reload the page and try again." });
     }
     signedOutHandler = () => undefined;
+    await forgetPreviews();
     set(SIGNED_OUT, "signed_out");
     window.location.replace(new URL("/sign-in?signed_out=1", window.location.origin).href);
   }, []);

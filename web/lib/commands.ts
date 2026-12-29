@@ -1,8 +1,7 @@
 "use client";
 
 /**
- * The ⌘K command palette's registry. The shell registers navigation, theme and account commands; any page can add its
- * own while it is mounted:
+ * Page commands for the ⌘K palette. The shell appends its navigation and account commands.
  *
  *   useRegisterCommands(() => [{ id: "items.create", label: "New item", group: "Items", run: openCreate }], [openCreate]);
  *

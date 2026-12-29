@@ -29,7 +29,7 @@ export const TEST_ENV: Record<string, string> = {
 /** Puts the test environment in place (call before the code under test reads it). */
 export function applyTestEnv(overrides: Record<string, string | undefined> = {}): void {
   const env = process.env as Record<string, string | undefined>;
-  for (const key of ["APP_ID", "APP_SECRET", "SILICON_ACCOUNTS_BACKEND_URL", "SILICON_BRIEFCASE_BACKEND_URL", "SILICON_BRIEFCASE_URL", "SESSION_SECRET", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS", "TRANSFER_ORIGINS"]) delete env[key];
+  for (const key of ["APP_ID", "LOCAL_DEVICE_SIGN_IN", "APP_SECRET", "SILICON_ACCOUNTS_BACKEND_URL", "SILICON_BRIEFCASE_BACKEND_URL", "SILICON_BRIEFCASE_URL", "SESSION_SECRET", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS", "TRANSFER_ORIGINS"]) delete env[key];
   Object.assign(env, TEST_ENV);
   setRefreshStoreForTests(memoryRefreshStore());
   for (const [key, value] of Object.entries(overrides)) {

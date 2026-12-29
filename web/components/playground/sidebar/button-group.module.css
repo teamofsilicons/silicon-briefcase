@@ -1,0 +1,2 @@
+/* Placement only: the look is Silicon UI's. */
+.place { display: flex; margin-block: var(--space-related) var(--space-group); }

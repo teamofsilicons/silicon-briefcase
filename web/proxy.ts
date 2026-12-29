@@ -8,23 +8,25 @@
  * - Sends `/` to the workspace (appConfig.home) when signed in, and a workspace address to the hosted sign-in when not.
  * - A fresh CSP nonce per request and the security headers: script-src 'self' 'nonce-…' 'strict-dynamic' (Next adds the
  *   nonce to its own scripts, the root layout to the theme boot script), img-src for Silicon Accounts and Iris profile
- *   photos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only, except to send large files
+ *   photos and the app store's logos (plus EXTRA_IMG_ORIGINS), connect-src 'self' (the browser talks to this site only, except to send large files
  *   to the service with an upload ticket, or to storage: TRANSFER_ORIGINS, also in img-src and media-src),
  *   frame-ancestors 'none'.
  *   X-Frame-Options DENY, nosniff, a strict referrer policy, HSTS in production over https.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { appConfig } from "./lib/app.config";
-import { IRIS_URL } from "./lib/endpoints";
+import { APPS_URL, IRIS_URL } from "./lib/endpoints";
 import { accountsPages } from "./lib/server/accounts-pages";
 import { EnvError, serverEnv, type ServerEnv } from "./lib/server/env";
 import { freshSession } from "./lib/server/fresh";
 import { clearSession, clientHeaders, readSession, sealSession, sessionCookieName, writeSession } from "./lib/server/session";
 
 const isDev = process.env.NODE_ENV === "development";
+/** The app store keeps the logos of the apps whose folders a Briefcase shows. */
+const STORE = APPS_URL;
 
 function contentSecurityPolicy(nonce: string, env: ServerEnv, accounts: string | undefined): string {
-  const images = [...new Set([...(accounts ? [accounts] : []), IRIS_URL, ...env.extraImgOrigins, ...env.transferOrigins])].join(" ");
+  const images = [...new Set([...(accounts ? [accounts] : []), env.accountsBackendUrl, IRIS_URL, STORE, ...env.extraImgOrigins, ...env.transferOrigins])].join(" ");
   const transfers = env.transferOrigins.map(origin => ` ${origin}`).join("");
   return [
     "default-src 'self'",

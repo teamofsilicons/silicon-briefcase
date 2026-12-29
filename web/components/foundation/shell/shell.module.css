@@ -1,110 +1,86 @@
-/* The workspace's frame, copied from Silicon Accounts (web/components/foundation/shell/shell.module.css) so the two read
-   as one product: a top bar (brand, search centred, the account menu),
-   then the section list and the page. From 900px the pair sits in 8px of padding (--space-related) with 8px between
-   them, and the page is a white box with the container radius and a 1px hairline. Under 900px the sections are in a
-   bottom sheet and the page is full bleed. --top-height is what sticky things stay clear of.
-   From 900px the frame holds still and only the page box scrolls (Anil, 2026-10-30); see "The scrolling page box". */
-.shell { --shell-top: 56px; --top-height: var(--shell-top); position: relative; display: flex; min-height: 100vh; min-height: 100dvh; flex-direction: column; background: var(--canvas); }
-@media (max-width: 899px) { .shell { background: var(--surface); } }
-/* What focus (Tab) or an in-page jump brings into view stops clear of the sticky top bar (WCAG 2.4.11). */
-@media (max-width: 899px) { :global(html):has(.shell) { scroll-padding-block: calc(var(--top-height) + var(--space-section)) var(--space-section); } }
+/* The workspace's frame (Anil, 2026-10-30): from 900px a top bar holds the brand and, in the middle of the window, the one
+   search. Silicon UI's shell takes the height that is left (--app-shell-height), so the sidebar and the page box shorten
+   and everything measured from them (--scroll-view) follows. Under 900px Silicon UI's own top bar holds both. */
+.topBar { display: none; }
+/* The sidebar's rows (Anil, 2026-12-28): Silicon UI's 14px words, near black, 12px from a solid 20px icon in grey, so the
+   words are read first. The current page is the one dark icon, on a softer grey (--current-row, styles/tokens.css, as the
+   phone's menu is drawn outside the workspace). Groups are 24px apart. */
+.rows { --surface-pressed: var(--current-row); }
+.rows [data-nav-item] { color: var(--foreground); }
+.rows:not([data-rail]) [data-nav-item] { gap: var(--space-group); padding-inline: var(--space-group); }
+.rows [data-nav-item] svg { width: 20px; height: 20px; color: var(--text-muted); transition: color var(--duration-fast) var(--ease-standard); }
+.rows [data-nav-item][aria-current="page"] svg { color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) { .rows [data-nav-item]:hover svg { color: var(--foreground); } }
+@media (prefers-reduced-motion: reduce) { .rows [data-nav-item] svg { transition: none; } }
+.rows.rows ul > li:has(> ul) + li:has(> ul) { margin-top: var(--space-block); }
+/* The account's photo is centred under the rows' icons, and its name starts where their words do. */
+.workspace:not(:has(.rows[data-rail])) button[popovertarget="briefcase-account-menu"] { --beside: calc(var(--space-group) - var(--space-hair)); gap: var(--beside); padding-inline-start: var(--beside); }
+/* Groups stand apart by space alone (Anil, 2026-12-25). Their hidden headings still name them for screen readers. */
+.rows [id]:has(+ ul[aria-labelledby]) { display: none; }
 
+/* Silicon UI's skip link waits just above the window, where its shadow still falls on the top left of the page. */
+.workspace > a[href="#main"]:first-child:not(:focus-visible) { box-shadow: none; }
+.phoneActions { display: flex; flex: none; align-items: center; }
+.phoneBar { display: flex; width: 100vw; min-width: 0; align-items: center; justify-content: space-between; gap: var(--space-related); }
+@media (min-width: 900px) {
+  .frame { --top-bar: calc(var(--space-related) + var(--control-height-sm)); height: 100dvh; overflow: hidden; background: var(--canvas); }
+  .workspace { --app-shell-height: calc(100dvh - var(--top-bar)); }
+  /* Just above the page and what sticks to it, so the search's results drop over them, and under every dialog and open file. */
+  .topBar { position: relative; z-index: calc(var(--layer-sticky) + 1); display: grid; height: var(--top-bar); grid-template-columns: minmax(0, 1fr) minmax(0, min(560px, 44vw)) minmax(0, 1fr); align-items: center; gap: var(--space-related); padding: var(--space-related) var(--space-related) 0; }
+  /* The shell starts right under the bar and would cover an outline drawn outside these two. */
+  .topBar :focus-visible { --focus-outline-offset: -2px; }
+  .topBrand > .brand { height: var(--control-height-sm); min-height: 0; padding-block: 0; }
+  .topEnd { display: flex; justify-content: flex-end; }
+  .topBrand { display: flex; min-width: 0; padding-inline: var(--space-related); }
+  .workspace aside div:has(> * > * > [data-brand-in-top-bar]) { display: none; }
+}
+
+.brand {
+  --sq-r: var(--radius-control);
+  --sq-fill: transparent;
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  margin: calc(-1 * var(--space-related));
+  padding: var(--space-related);
+  background: var(--sq-fill);
+  color: var(--foreground);
+  text-decoration: none;
+}
+.brand:focus-visible { --sq-fill: var(--surface-muted); }
+.page { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+
+/* Public links have no workspace navigation. Keep Sign In above the scrollable file preview. */
+.publicFrame {
+  --top-height: calc(var(--control-height-lg) + var(--space-inset));
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--canvas);
+}
 .top {
   position: sticky;
   top: 0;
   z-index: var(--layer-sticky);
-  display: grid;
-  height: var(--top-height);
-  flex: none;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 400px) minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: var(--space-related);
-  /* 12px at both sides: UserMenu keeps its panel 12px from the window, so the panel's edge meets the trigger's outer
-     circle; the start matches it (Anil, 2026-10-30). 8px on top over a 48px row (56px in all). */
-  padding: var(--space-related) var(--space-group) 0;
+  justify-content: space-between;
+  gap: var(--space-group);
+  height: var(--top-height);
+  padding-inline: var(--space-group);
   background: var(--canvas);
 }
-@media (max-width: 899px) { .top { grid-template-columns: auto minmax(0, 1fr) auto; border-bottom: 1px solid var(--border); background: var(--surface); } }
-/* The wordmark as Accounts draws it: its mark, then "Team of Silicons Briefcase" in the body face at 16px, medium,
-   with "Briefcase" muted. The padding (taken back by the negative margin, so
-   nothing moves) gives keyboard focus a soft fill to show in. */
-.brand { --sq-r: var(--radius-container); --sq-fill: transparent; display: inline-flex; min-width: 0; justify-self: start; align-items: center; gap: var(--space-group); margin: calc(var(--space-related) * -1); padding: var(--space-related); background: var(--sq-fill); color: var(--foreground); font-family: var(--font-body); font-size: var(--text-base); font-weight: 500; letter-spacing: var(--tracking-body); text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
-.brand:hover { color: var(--foreground); }
-.brand:focus-visible { outline: none; --sq-fill: var(--surface-muted); color: var(--foreground); }
-.brandMark { display: grid; height: 22px; flex: none; place-items: center; color: var(--foreground); }
-.brandMark svg { width: 18px; height: 18px; }
-.brandProduct { color: var(--text-muted); font-weight: 500; }
-.brandText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* Search sits in the middle of the bar: Silicon UI's soft button (grey, no border), muted label, a key for the shortcut.
-   400px wide, the label at the start and the key at the end (Anil, 2026-10-30). On narrow screens only its icon shows. Doubled class so the mute wins over .soft's ink. */
-/* Muted (was lighter than muted, Anil 2026-10-30; muted since 2026-11-12 so "Search" and ⌘K clear 4.5:1). */
-.search.search { width: min(100%, 400px); max-width: 100%; justify-self: center; color: var(--text-muted); cursor: text; }
-/* Button centres its contents in nested label spans and has no option to spread them, so this reaches in and lets them
-   fill the width; the label (flex: 1) then pushes the key to the end. A tolerated difference
-   (redesign/prototype-differences.md); drop it once Silicon UI's Button can. */
-.search.search > span, .search.search > span > span, .search.search > span > span > span { width: 100%; flex: 1; justify-content: flex-start; }
-/* "Search" in Button's medium; the icon's stroke (2.1 at 16px, about 1.4px) is set to match it (account-shell.tsx). */
-.searchLabel { flex: 1; min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; }
-/* The key takes the label's grey (inherited from .search). */
-.keys { --sq-r: var(--radius-detail); --sq-fill: var(--surface); --sq-stroke: var(--border); display: inline-flex; height: var(--space-comfort); min-width: var(--space-section); flex: none; align-items: center; justify-content: center; margin: 0; padding: 0 var(--space-tight); border: 1px solid var(--sq-stroke); background: var(--sq-fill); box-shadow: var(--shadow-resting); color: inherit; font-family: var(--font-body); font-size: var(--text-xs); font-weight: 500; line-height: 1; }
-@media (max-width: 899px) {
-  .search.search { width: auto; max-width: none; justify-self: end; cursor: pointer; }
-  .searchLabel, .keys { display: none; }
-  /* As the prototype: only the mark on narrow screens. */
-  .brandText { display: none; }
-}
-
-.topEnd { display: flex; min-width: 0; justify-self: end; align-items: center; gap: var(--space-related); }
-
-/* Below the top bar: the section list and the page, inset 8px, with 8px between them. */
-.body { --sidebar-width: 248px; position: relative; display: grid; min-width: 0; flex: 1; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); gap: var(--space-related); padding: var(--space-related); transition: grid-template-columns var(--duration-standard) var(--ease-standard); }
-.aside { position: sticky; top: calc(var(--top-height) + var(--space-related)); height: calc(100dvh - var(--top-height) - (var(--space-related) * 2)); overflow-y: auto; }
-/* The server draws the wide layout (it can't know the width); under 900px the sidebar and its handle stay hidden until
-   the page swaps in the phone's sheet, so a phone never shows the section list over the page first. */
-@media (max-width: 899px) { .aside, .resize { display: none; } }
-@media (max-width: 899px) { .body { display: flex; flex-direction: column; gap: 0; padding: 0; } }
-/* A page without the section list (a shared link): the page box takes the whole width. */
-.body[data-bare] { grid-template-columns: minmax(0, 1fr); }
-
-/* The sidebar's width in steps (sidebar-resize.tsx): a 17px grab area over the page box's left edge. On hover, focus or
-   drag a grip forms, as on Silicon UI's ResizablePanels (no line: the box's own edge stays as it is, Anil 2026-10-30); the grip sits at
-   mid-height (the frame holds still). Under 900px there is no sidebar beside the page, so no handle. */
-.resize { position: absolute; z-index: 2; top: calc(var(--space-related) * 2); bottom: calc(var(--space-related) * 2); left: calc(var(--space-related) + var(--sidebar-width)); width: calc(var(--space-related) * 2 + 1px); cursor: col-resize; touch-action: none; outline: none; }
-.resizeGrip { position: absolute; top: 50%; right: 0; left: 0; display: block; width: 4px; height: 32px; margin: calc(var(--space-inset) * -1) auto 0; border-radius: var(--radius-full); background: var(--border-strong); opacity: 0; pointer-events: none; transform: scaleY(.6); transition: opacity var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), transform var(--duration-standard) var(--ease-standard); }
-@media (hover: hover) and (pointer: fine) {
-  .resize:hover .resizeGrip { opacity: 1; transform: none; }
-}
-.resize:focus-visible .resizeGrip, .resize[data-active] .resizeGrip { opacity: 1; transform: none; }
-.resize[data-active] .resizeGrip { background: var(--foreground); }
-:global(body):has(.resize[data-active]) { cursor: col-resize; user-select: none; -webkit-user-select: none; }
-
-/* The page: a white box with an 8px corner and a 1px #E5E7EB hairline (Anil's blank canvas; dark keeps --border).
-   The squircle radius token is 14px once corners are squircles, so the 8px is set here and drawn round. Full bleed
-   under 900px. */
-.main { --sq-r: 8px; --sq-k: 1; --page-line: #e5e7eb; position: relative; display: flex; min-width: 0; min-height: calc(100dvh - var(--top-height) - (var(--space-related) * 2)); flex: 1; flex-direction: column; margin: 0; border: 1px solid var(--page-line); background: var(--surface); outline: none; }
-:global(:root[data-theme="dark"]) .main { --page-line: var(--border); }
-@media (prefers-color-scheme: dark) { :global(:root:not([data-theme="light"])) .main { --page-line: var(--border); } }
-:global(:root) .shell .main[data-sq-native] { corner-shape: round; border-radius: var(--sq-r); }
-@media (max-width: 899px) {
-  .main { --sq-r: 0; min-height: 0; border-width: 0; }
-  :global(:root) .shell .main[data-sq-native] { border-radius: 0; }
-}
-.main > * { min-width: 0; }
-.page { display: flex; min-width: 0; flex: 1; flex-direction: column; }
-
-/* The scrolling page box (Anil, 2026-10-30): from 900px the shell is exactly the window's height and never scrolls; the
-   top bar, the sidebar and the page box's edge hold still, and the page box is the one scroller, its rubber-band kept
-   inside it. Inside it nothing sits under the top bar, so --top-height is 0 there (what pages pin stays clear of the
-   box's own top) and --scroll-view is the box's visible height (a side panel's limit). The sidebar scrolls on its own
-   only when it is taller than the window. Under 900px the document scrolls as before (the phone's address bar). */
+.main { position: relative; min-width: 0; flex: 1; background: var(--surface); }
 @media (min-width: 900px) {
-  .shell { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
-  .body { min-height: 0; grid-template-rows: minmax(0, 1fr); }
-  .aside { position: static; height: auto; min-height: 0; }
-  .main { --top-height: 0px; --scroll-view: calc(100dvh - var(--shell-top) - (var(--space-related) * 2) - 2px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: var(--space-section); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .brand, .body, .resizeGrip { transition: none; }
+  .publicFrame { height: 100dvh; padding: 0 var(--space-related) var(--space-related); }
+  .main {
+    --top-height: 0px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--space-section);
+    border: 1px solid var(--page-line);
+    border-radius: var(--radius-container);
+    corner-shape: var(--corner-shape);
+  }
 }

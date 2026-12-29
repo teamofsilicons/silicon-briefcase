@@ -1,69 +1,115 @@
 "use client";
 
 /**
- * Briefcase's section list, drawn as Silicon Accounts draws its own (silicon-accounts web/components/foundation/shell/
- * sidebar.tsx): Silicon UI's NavList with every section (lib/app.config.ts `nav`), a count where notifications wait, and
- * the other sites at the foot as small grey chips. Which account (personal or work) you are in is the account menu's
- * job (profile-menu.tsx), as on Accounts, so the list starts with the sections. The shell shows it beside the page from
- * 900px and inside a bottom sheet on narrower screens; both read this one list.
+ * The workspace's sidebar (web/DESIGN.md, Navigation): add something, then your files, your people, and the rest.
+ * A Silicon has its own Briefcase, with the same sidebar. The account menu and My Silicons switch to it, not rows here.
+ * Earlier and other arrangements are kept at /playground/sidebar in development.
  */
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Badge } from "@teamofsilicons/silicon-ui/badge";
+import { ArrowLeft } from "lucide-react";
+import { useAppShell } from "@teamofsilicons/silicon-ui/app-shell";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
-import { NavItem, NavList } from "@teamofsilicons/silicon-ui/nav-list";
+import { NavItem, NavList, NavSection } from "@teamofsilicons/silicon-ui/nav-list";
+import { drivesQuery, useSilicons } from "@/components/briefcase/drives-query";
+import type { FileMode } from "@/components/briefcase/directory-view";
+import { useLoadAhead } from "@/components/briefcase/files-query";
+import { briefcaseHref, driveContext, resolveDrive, siliconName } from "@/lib/briefcase/directory";
+import type { Drive } from "@/lib/briefcase/types";
+import { useCurrentAccount } from "@/lib/client/accounts";
 import { appConfig } from "@/lib/app.config";
-import { api } from "@/lib/client/api";
 import { navItemFor } from "@/lib/navigation";
-import styles from "./sidebar.module.css";
+import { NAV_ICONS } from "./nav-icons";
+import { SplitPill } from "./split-pill";
+import styles from "./shell.module.css";
 
-export interface SidebarProps {
-  /** Silicon Accounts' public origin, for the foot's Accounts chip. */
-  accountsUrl: string;
-  /** Called when a row is chosen (closes the phone sheet). */
-  onNavigate?: () => void;
+/** Where the person is in their own Briefcase. */
+export function useSidebar() {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const account = useCurrentAccount();
+  const uuid = account?.uuid ?? "";
+  const drives = useQuery({ ...drivesQuery(uuid), enabled: false });
+  const { open } = useSilicons(uuid);
+  const page = pathname === "/files" ? resolveDrive(drives.data?.items, params.get("drive") || "", uuid, account?.id).section : pathname;
+  return {
+    silicon: open,
+    current: page ? navItemFor(page)?.href : undefined,
+  };
 }
 
-export function Sidebar({ accountsUrl, onNavigate }: SidebarProps) {
-  const pathname = usePathname();
-  const active = navItemFor(pathname);
-  // Its own key, not the Notifications page's ["inbox"]: the page hydrates after the shell, and a shared cache filled in
-  // between would make its first render differ from the server's.
-  const inbox = useQuery({ queryKey: ["notifications-unread"], queryFn: () => api.get<{ unread_count: number }>("/v1/notifications"), refetchInterval: 60_000 });
-  const unread = inbox.data?.unread_count ?? 0;
-  const elsewhere = [
-    { key: "docs", label: "Docs", href: appConfig.links.docs },
-    { key: "store", label: "Apps", href: appConfig.links.store },
-    { key: "accounts", label: "Accounts", href: accountsUrl },
-  ];
-
+/** One destination of lib/app.config.ts, in your Briefcase or a Silicon's. Rows are functions, not components:
+ *  NavSection looks for NavItems with icons among its children to draw them as icons when the sidebar is folded. */
+export function pageRow(href: string, { current, silicon, label, onRest }: { current?: string; silicon?: Drive; label?: string; onRest?: (href: string, silicon?: Drive) => void }) {
+  const item = appConfig.nav.find(destination => destination.href === href)!;
+  const Icon = NAV_ICONS[href as keyof typeof NAV_ICONS];
   return (
-    <div className={styles.sidebar}>
-      <NavList label={`${appConfig.name} sections`} onNavigate={onNavigate}>
-        {appConfig.nav.map(item => {
-          const Icon = item.icon;
-          const count = item.href === "/inbox" ? unread : 0;
-          return (
-            <NavItem
-              key={item.href}
-              href={item.href}
-              icon={<Icon strokeWidth={2} aria-hidden="true" />}
-              active={item.href === active?.href}
-              trailing={count > 0 ? <Badge tone="warning" size="sm" aria-label={`${count} unread`}>{count}</Badge> : undefined}
-            >
-              {item.label}
-            </NavItem>
-          );
-        })}
+    <NavItem
+      key={href}
+      href={briefcaseHref(href, silicon)}
+      icon={<Icon size={20} variant="fill" trigger="none" />}
+      active={href === current}
+      onIntent={onRest && (() => onRest(href, silicon))}
+    >
+      {label ?? item.label}
+    </NavItem>
+  );
+}
+
+const FILE_PAGES: Record<string, FileMode> = { "/files": "files", "/shared": "shared", "/recent": "recent", "/bin": "bin" };
+
+/** A file page someone is about to open starts loading its files. A Silicon's Shared page is not one of them. */
+function useRest() {
+  const loadAhead = useLoadAhead();
+  return (href: string, silicon?: Drive) => {
+    const mode = silicon && href === "/shared" ? undefined : FILE_PAGES[href];
+    loadAhead(mode && { mode, drive: silicon?.owner.uuid });
+  };
+}
+
+export function Sidebar() {
+  const { silicon, current } = useSidebar();
+  const pathname = usePathname();
+  const { closeMenu } = useAppShell();
+  const onRest = useRest();
+  if (silicon) {
+    const row = (href: string, label?: string) => pageRow(href, { current: pathname, silicon, label, onRest });
+    return (
+      <div>
+        <SplitPill />
+        <NavList key={silicon.owner.uuid} label={appConfig.name} className={styles.rows} onNavigate={closeMenu}>
+          <NavItem href="/files" icon={<ArrowLeft strokeWidth={2} aria-hidden="true" />}>Back to my files</NavItem>
+          <NavSection label="Files">{row("/files", driveContext(silicon, false, false).title)}{row("/recent")}{row("/shared", `Shared with ${siliconName(silicon)}`)}</NavSection>
+          <NavSection label="People">{["/contacts", "/organizations"].map(href => row(href))}</NavSection>
+          <NavSection label="More">{["/bin", "/settings"].map(href => row(href))}</NavSection>
+        </NavList>
+      </div>
+    );
+  }
+  const row = (href: string) => pageRow(href, { current, onRest });
+  return (
+    <div>
+      <SplitPill />
+      <NavList label={appConfig.name} className={styles.rows} onNavigate={closeMenu}>
+        <NavSection label="Files">{["/files", "/recent", "/shared"].map(row)}</NavSection>
+        <NavSection label="People">{["/contacts", "/organizations", "/silicons"].map(row)}</NavSection>
+        <NavSection label="More">{["/bin", "/settings"].map(row)}</NavSection>
       </NavList>
-      <nav className={styles.foot} aria-label="Other sites">
-        {elsewhere.map(site => (
-          <ButtonLink key={site.key} href={site.href} variant="soft" size="xs" target="_blank" rel="noopener" onClick={onNavigate}>
-            {site.label}
-            <span className="sr-only"> (opens in a new tab)</span>
-          </ButtonLink>
-        ))}
-      </nav>
     </div>
   );
+}
+
+export function SiteLinks({ accountsUrl }: { accountsUrl: string }) {
+  const { closeMenu } = useAppShell();
+  const sites = [
+    { label: "Docs", href: appConfig.links.docs },
+    { label: "Apps", href: appConfig.links.store },
+    { label: "Accounts", href: accountsUrl },
+  ];
+  return sites.map(site => (
+    <ButtonLink key={site.label} href={site.href} variant="soft" size="xs" target="_blank" rel="noopener" onClick={closeMenu}>
+      {site.label}
+      <span className="sr-only"> (opens in a new tab)</span>
+    </ButtonLink>
+  ));
 }

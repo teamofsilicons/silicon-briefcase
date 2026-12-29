@@ -1,0 +1,40 @@
+.options { display: grid; gap: var(--space-stage); }
+.options h2, .options h3 { margin: 0; font: var(--label); letter-spacing: var(--label-tracking); }
+.options p { margin: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-wrap: pretty; }
+.designs { display: grid; grid-template-columns: repeat(auto-fill, minmax(264px, 1fr)); gap: var(--space-page) var(--space-block); }
+/* Every version's name, line, sidebar and button share their rows, however long the line is. */
+.designs > section, .sets > section { display: grid; grid-row: span 4; grid-template-rows: subgrid; justify-items: start; gap: var(--space-related); }
+
+/* Between the hover's grey and the current page's grey as it is now. */
+.options { --soft: color-mix(in oklab, var(--surface-pressed) 55%, var(--canvas)); }
+.icons { display: grid; gap: var(--space-section); }
+.sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: var(--space-page) var(--space-inset); }
+
+.sidebar { display: flex; width: 264px; min-height: 512px; box-sizing: border-box; flex-direction: column; padding: 0 var(--space-related) var(--space-group); border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--canvas); letter-spacing: var(--tracking-body); }
+.sidebar ul { display: grid; gap: var(--space-hair); margin: 0; padding: 0; list-style: none; }
+.sidebar ul + ul { margin-top: var(--space-group); }
+.row { display: flex; width: 100%; min-width: 0; height: var(--control-height-sm); align-items: center; gap: var(--space-related); padding: 0 var(--space-related); border: 0; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: none; color: var(--text-secondary); font-family: var(--font-body); font-size: var(--size); font-weight: var(--weight); letter-spacing: inherit; line-height: var(--leading-body); text-align: start; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.row > svg { --kl-bg: var(--canvas); flex: none; }
+.sidebar[data-rows] { width: 100%; min-height: 0; padding-block: var(--space-related); }
+.sidebar[data-pale] ul .row:not([aria-current="page"]) { color: var(--text-muted); }
+.sidebar .row[aria-current="page"] { color: var(--foreground); font-weight: var(--current); }
+.sidebar[data-mark="strong"] .row[aria-current="page"] { background: var(--surface-pressed); }
+.sidebar[data-mark="soft"] .row[aria-current="page"] { background: var(--soft); }
+.row:focus-visible { --focus-outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .sidebar ul .row:hover, .add .row:hover { color: var(--foreground); } .sidebar:not([data-mark="none"]) .row:hover:not([aria-current="page"]) { background: var(--surface-muted); } }
+
+.add { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin-block: var(--space-related) var(--space-group); }
+.foot { display: grid; gap: var(--space-section); margin-top: auto; }
+.sidebar .account { gap: calc(var(--space-related) - var(--space-hair)); padding-inline-start: var(--space-tight); color: var(--foreground); }
+.sidebar .account > :first-child { width: 24px; height: 24px; border-radius: var(--space-tight); }
+/* The name is Silicon UI's own size in every version, as it is in the real one. */
+.account > span:nth-child(2) { min-width: 0; flex: 1; font: var(--label); }
+.account > svg { color: var(--text-muted); }
+.sites { display: flex; gap: var(--space-tight); }
+
+.tune { display: grid; grid-template-columns: 264px minmax(0, 360px); gap: var(--space-block); scroll-margin-top: var(--space-section); }
+.tune > div:first-child { display: grid; align-content: start; gap: var(--space-related); }
+.controls { display: grid; align-content: start; gap: var(--space-section); }
+.controls > div > p { margin-bottom: var(--space-related); color: var(--foreground); }
+@media (max-width: 639px) { .tune { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .row { transition: none; } }

@@ -1,0 +1,32 @@
+.stage { display: contents; }
+/* The open list's own measures: 44px rows, no lines, a fill on hover that reaches 8px past the text. */
+.table { width: calc(100% + 2 * var(--space-related)); margin-inline: calc(-1 * var(--space-related)); border-collapse: separate; border-spacing: 0; table-layout: fixed; text-align: start; }
+.table :is(th, td) { padding: 0 var(--space-related); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); font-variant-numeric: tabular-nums; text-align: start; }
+.table thead th { height: var(--control-height-sm); font-weight: var(--weight-medium); }
+.table td { height: calc(var(--control-height-lg) + var(--space-tight)); }
+.table td:first-child { border-start-start-radius: var(--radius-control); border-end-start-radius: var(--radius-control); }
+.table td:last-child { border-start-end-radius: var(--radius-control); border-end-end-radius: var(--radius-control); }
+.table [data-column="place"] { width: 184px; }
+.table [data-column="adder"] { width: 160px; }
+.table [data-column="date"] { width: 112px; }
+.table [data-column="size"] { width: 96px; text-align: end; }
+.table [data-column="menu"] { width: 48px; padding: 0; text-align: end; }
+.table[data-version="lines"] td { height: calc(var(--control-height-lg) + var(--space-inset)); }
+.table .group th { white-space: nowrap; height: calc(var(--control-height-lg) + var(--space-related)); padding-bottom: var(--space-related); vertical-align: bottom; color: var(--foreground); font-weight: var(--weight-medium); }
+.table tbody:first-of-type .group th { height: var(--control-height-lg); }
+.cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.open { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--space-group); padding: 0; border: 0; background: transparent; color: var(--foreground); text-align: start; cursor: pointer; }
+.text { display: grid; min-width: 0; flex: 1; }
+/* The start gives way; the end and the file's type always show. */
+.name { position: relative; display: flex; min-width: 0; color: var(--foreground); font: var(--body); letter-spacing: var(--body-tracking); white-space: pre; }
+.name[data-type="folder"] { font-weight: var(--weight-medium); }
+.start { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.end { flex: none; }
+.under { overflow: hidden; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .table tbody tr:not(.group):hover td { background: var(--surface-muted); } }
+@media (max-width: 1100px) { .table [data-column="adder"] { display: none; } }
+@media (max-width: 620px) {
+  .table :is([data-column="place"], [data-column="size"]) { display: none; }
+  .table [data-column="date"] { width: 88px; text-align: end; }
+}
+.switcher { position: fixed; z-index: var(--layer-sticky); bottom: var(--space-page); left: 50%; display: flex; max-width: calc(100% - 2 * var(--space-inset)); flex-wrap: wrap; justify-content: center; gap: var(--space-related); padding: var(--space-related); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--shadow-floating); translate: -50% 0; }

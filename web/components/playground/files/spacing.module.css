@@ -1,0 +1,7 @@
+.stage { display: contents; }
+/* Grouped, in use, is what the page bar and files.module.css set. This is how it was before. */
+.stage[data-spacing="before"] { --bar-top: var(--space-group); --bar-bottom: var(--space-tight); --files-gap: var(--space-group); }
+/* The same step everywhere, larger, with wider sides. */
+.stage[data-spacing="roomy"] { --bar-top: calc(var(--space-inset) + var(--space-related)); --bar-bottom: var(--space-related); --bar-side: calc(var(--space-inset) + var(--space-related)); --files-top: var(--space-group); --files-gap: calc(var(--space-inset) + var(--space-tight)); }
+@media (max-width: 620px) { .stage[data-spacing="roomy"] { --bar-top: var(--space-inset); --bar-side: var(--space-inset); } }
+.switcher { position: fixed; z-index: var(--layer-sticky); bottom: var(--space-page); left: 50%; display: flex; max-width: calc(100% - 2 * var(--space-inset)); flex-wrap: wrap; justify-content: center; gap: var(--space-related); padding: var(--space-related); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--shadow-floating); translate: -50% 0; }

@@ -1,0 +1,113 @@
+/* `.list.list` outranks the table's own styles whichever of the two files loads first. */
+/* An open list: no box and no lines. Rows are 44px, told apart by their space, with a fill on hover that reaches 8px past
+   the text on both sides, so the names still start where the page title does. */
+.list { min-width: 0; margin-inline: calc(-1 * var(--space-related)); }
+/* The arrow and the darker heading say which column is sorted; a filled column would be the only box in the list. */
+.list.list > div { --column-tint: var(--surface); border-color: transparent; border-radius: 0; background: transparent; }
+.list.list table { min-width: 0; table-layout: fixed; }
+.list.list table :is(th, td, tr) { border-bottom-color: transparent; }
+/* Two inks: near-black for the title, the names and the sorted heading; one dark grey for everything that describes them. */
+.list.list table th:not([data-sorted]) { color: var(--text-secondary); font-weight: var(--weight-regular); }
+.list.list table :is(th, th button) { height: var(--control-height-sm); }
+.list.list table td { height: calc(var(--control-height-lg) + var(--space-tight)); padding-inline: var(--space-related); }
+.list.list table td:first-child { border-start-start-radius: var(--radius-control); border-end-start-radius: var(--radius-control); corner-shape: var(--corner-shape); }
+.list.list table td:last-child { border-start-end-radius: var(--radius-control); border-end-end-radius: var(--radius-control); corner-shape: var(--corner-shape); padding-inline: 0; text-align: end; }
+.list.list table th button { padding-inline: var(--space-related); }
+/* The column of menus needs no heading to look at; screen readers still hear it. */
+.list.list th[data-key="actions"] { padding: 0; font-size: 0; }
+
+.open, .cardOpen, .tileOpen { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--space-group); padding: var(--space-related) 0; border: 0; background: transparent; color: var(--foreground); font: var(--body); letter-spacing: var(--body-tracking); text-align: start; cursor: pointer; }
+/* All of a row, tile or card opens it, apart from the menu on top. So the focus ring, Silicon UI's own, goes round all of
+   it instead of round the button inside. */
+.list.list tbody tr { position: relative; }
+.open::after, .cardOpen::after, .tileOpen::after { position: absolute; inset: 0; content: ""; }
+.card .actions, .list .actions { z-index: 1; }
+.list .actions { position: relative; }
+/* The row whose details are open keeps a fill while they are. */
+.card:has([aria-current]) { --sq-fill: var(--surface-pressed); }
+.list.list tr:has(.open[aria-current]) td { --cell-fill: var(--surface-muted); background: var(--surface-muted); }
+:is(.open, .cardOpen, .tileOpen):focus-visible { --focus-outline: transparent; }
+:is(.list tr, .card):has(:is(.open, .cardOpen, .tileOpen):focus-visible) { outline: 2px solid color-mix(in oklab, var(--accent-strong) 72%, transparent); outline-offset: 2px; }
+.list tr:has(.open:focus-visible) { border-radius: var(--radius-control); corner-shape: var(--corner-shape); outline-offset: -2px; }
+.mark { display: grid; width: calc(var(--space-inset) + var(--space-tight)); height: calc(var(--space-inset) + var(--space-tight)); flex: none; place-items: center; color: var(--text-secondary); }
+.folderIcon { display: grid; width: calc(var(--control-height-xs) + var(--space-tight)); height: calc(var(--control-height-xs) + var(--space-tight)); flex: none; place-items: center; }
+.folderIcon[data-large] { width: var(--control-height-lg); height: var(--control-height-lg); }
+/* A connected app: its logo, or its first letter on the light fill. */
+.appLogo { --box: calc(var(--control-height-xs) + var(--space-tight)); display: grid; overflow: hidden; width: var(--box); height: var(--box); flex: none; place-items: center; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: var(--surface-muted); color: var(--text-secondary); font: var(--small); font-weight: var(--weight-medium); }
+.appLogo[data-size="small"] { --box: calc(var(--space-inset) + var(--space-tight)); border-radius: var(--space-tight); font-size: var(--text-xs); }
+.appLogo[data-size="large"] { --box: var(--control-height-lg); font: var(--body); }
+.appLogo > * { grid-area: 1 / 1; }
+.appLogo img { width: 100%; height: 100%; object-fit: cover; }
+.text { display: grid; min-width: 0; }
+/* Folders are the places to go, so their names are medium; files are regular. */
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.longName { position: relative; display: flex; min-width: 0; white-space: pre; }
+/* The start gives way first. Where even the end has no room, as on a phone's cards, it loses its own first letters. */
+.longName .name { min-width: 5ch; flex: 0 1000 auto; white-space: pre; }
+.nameEnd { display: flex; overflow: hidden; min-width: 0; flex: 0 1 auto; justify-content: flex-end; }
+.name[data-type="folder"], .longName[data-type="folder"] { font-weight: var(--folder-weight, var(--weight-medium)); }
+/* One size for names and details: a name stands out by its ink. Other ways are set at /playground/type. */
+:is(.open, .cardOpen, .tileOpen) { font-size: var(--name-size, var(--text-sm)); font-weight: var(--file-weight, var(--weight-regular)); }
+.list :is(.detail, .adder, .dayHeading th), .list.list table :is(th, th button) { font-size: var(--detail-size, var(--text-sm)); }
+.ending { color: var(--ending-ink, inherit); }
+.detail { display: block; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); font-variant-numeric: tabular-nums; }
+.adder { display: flex; min-width: 0; align-items: center; gap: var(--space-related); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+.adder > :first-child:not(.name, .appLogo) { display: flex; flex: none; }
+.note { overflow: hidden; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.more { flex: none; }
+.deadline { color: var(--danger); font: var(--small); letter-spacing: var(--small-tracking); overflow-wrap: anywhere; }
+.actions.actions { --focus-outline-offset: -3px; flex: none; padding-inline: var(--space-related); color: var(--text-secondary); }
+
+/* Recent. A day's heading is the darkest thing beside the names; the space above it is what parts the days. */
+.days { width: 100%; border-collapse: separate; border-spacing: 0; text-align: start; }
+.list.list .days .dayHeading th { height: calc(var(--control-height-lg) + var(--space-group)); padding: 0 var(--space-related) var(--space-tight); color: var(--foreground); font: var(--small); font-weight: var(--weight-medium); letter-spacing: var(--small-tracking); text-align: start; vertical-align: bottom; white-space: nowrap; }
+.list.list .days tbody:first-of-type .dayHeading th { height: var(--control-height-sm); }
+.placeCell { width: 224px; }
+.timeCell { width: 112px; text-align: end; white-space: nowrap; }
+.menuCell { width: 48px; }
+.list .place { position: relative; z-index: 1; width: fit-content; max-width: 100%; padding-block: var(--space-tight); text-decoration: none; }
+.list .place:focus-visible { border-radius: var(--space-tight); }
+
+.grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-inset); }
+/* The days on Recent, set as they are in its list. */
+.dayGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-block); }
+.gridHeading { margin: 0 0 var(--space-group); color: var(--foreground); font: var(--small); font-weight: var(--weight-medium); letter-spacing: var(--small-tracking); }
+.cards, .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); margin: 0; padding: 0; gap: var(--space-group); list-style: none; }
+/* A soft grey fill and no line: most files are white pages and screenshots, which stand out on it. */
+.card { --sq-r: var(--radius-container); --sq-fill: var(--surface-muted); --sq-stroke: transparent; position: relative; min-width: 0; border: 1px solid var(--sq-stroke); background: var(--sq-fill); }
+.cardOpen { display: grid; grid-template-columns: minmax(0, 1fr); height: 100%; align-content: start; padding: var(--space-group); }
+.tiles .card { display: flex; align-items: center; padding-inline-end: var(--space-related); }
+.tileOpen { flex: 1; gap: var(--space-related); padding: var(--space-related) var(--space-tight) var(--space-related) var(--space-group); }
+.cards .actions { position: absolute; top: var(--space-related); right: var(--space-related); }
+/* A card that shows its file: the name with the menu at the end of its line, then the picture 4px inside the card. The
+   pictures in a row stay level when one name has a line under it. */
+.cards[data-pictures] .cardOpen { grid-template-rows: 1fr auto; padding: var(--space-tight); gap: 0; }
+.cards[data-pictures] .text { min-height: calc(var(--control-height-sm) + var(--space-tight)); align-content: start; padding: var(--space-related); padding-inline-end: var(--control-height-lg); }
+.cards[data-pictures] .actions { top: var(--space-tight); right: var(--space-tight); }
+
+@media (hover: hover) and (pointer: fine) {
+  .card:hover { --sq-fill: var(--surface-pressed); }
+  .dayRow:hover td { background: color-mix(in oklab, var(--foreground) 3%, var(--surface)); }
+  .list .place:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+  /* Three dots in every row is a column of noise. They come with the row the pointer or the focus is on; touch keeps them. */
+  :is(.list tr, .card):not(:hover, :focus-within) .actions.actions:not([data-state="open"]) { opacity: 0; }
+  .actions.actions:hover { color: var(--foreground); }
+}
+@media (max-width: 620px) {
+  .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.25rem), 1fr)); gap: var(--space-related); }
+  /* One tile a line, so a folder keeps its whole name. */
+  .tiles { grid-template-columns: minmax(0, 1fr); gap: var(--space-related); }
+  .list.list th[data-key="actions"] { display: none; }
+  .list.list .days tbody tr { display: table-row; }
+  .list.list .days td { padding-block: var(--space-tight); }
+  .list.list .days td:first-child { padding-inline: var(--space-related); }
+  .timeCell { width: 88px; }
+  .menuCell { width: 40px; }
+  .list.list table thead tr { padding-inline: 0; }
+  .list.list table tbody tr { min-height: 0; align-items: center; padding: var(--space-tight) var(--space-related); gap: 0 var(--space-related); }
+  .list.list table td { height: auto; padding: 0; }
+  .list.list table td:empty { display: none; }
+  /* The menu stays at the end of the name's line; the date goes under it, in line with the name. */
+  .list.list table td[data-label="Actions"] { order: 0; }
+  .list.list table td:is([data-label="Modified"], [data-label="Deleted"]):not(:empty) { margin-top: calc(-1 * var(--space-related)); padding: 0 0 var(--space-related) calc(var(--space-inset) + var(--space-tight) + var(--space-group)); }
+}

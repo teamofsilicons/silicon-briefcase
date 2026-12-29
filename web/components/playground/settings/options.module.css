@@ -1,0 +1,24 @@
+.options { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-block); }
+.options > :first-child { max-width: 100%; justify-self: start; overflow-x: auto; }
+.design { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-block); }
+.design > * { margin-top: 0; }
+.value { color: var(--foreground); font: var(--label); letter-spacing: var(--label-tracking); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.value span { color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+.small { width: var(--control-height-lg); height: var(--control-height-lg); flex: none; }
+
+.block { display: grid; gap: var(--space-related); }
+.block h2 { margin: 0; color: var(--foreground); font: var(--label); letter-spacing: var(--label-tracking); }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-related); margin: 0; padding: 0; list-style: none; }
+.cards li { --sq-r: var(--radius-container); --sq-fill: var(--canvas); display: grid; justify-items: center; align-content: start; padding: var(--space-block) var(--space-inset) var(--space-inset); background: var(--sq-fill); text-align: center; }
+.art { width: min(11rem, 100%); height: 6.5rem; object-fit: contain; }
+.name { margin: var(--space-group) 0 var(--space-tight); color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); }
+
+.feature { --sq-r: var(--radius-container); --sq-fill: var(--canvas); display: flex; align-items: center; justify-content: space-between; gap: var(--space-block); padding: var(--space-block); background: var(--sq-fill); }
+.feature h2 { margin: 0; color: var(--foreground); font: var(--h3); letter-spacing: var(--h3-tracking); }
+.feature p { max-width: 24rem; margin: var(--space-tight) 0 var(--space-inset); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+.featureArt { width: 15rem; height: auto; flex: none; }
+@media (max-width: 639px) {
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .feature { flex-direction: column-reverse; align-items: flex-start; }
+  .featureArt { width: 12rem; align-self: center; }
+}

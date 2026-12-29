@@ -28,20 +28,23 @@ body {
   letter-spacing: var(--body-tracking);
 }
 
-h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd { margin: 0; }
-h1, h2, h3, h4, h5, h6 { font-weight: 500; text-wrap: balance; }
-p { text-wrap: pretty; }
+:where(h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd) { margin: 0; }
+:where(h1, h2, h3, h4, h5, h6) { font-weight: 500; text-wrap: balance; }
+:where(p) { text-wrap: pretty; }
 ul[role="list"], ol[role="list"] { margin: 0; padding: 0; list-style: none; }
-img, picture, svg, video, canvas { display: block; max-width: 100%; }
-img { height: auto; }
-input, button, textarea, select { font: inherit; letter-spacing: inherit; color: inherit; }
+/* Inline SVGs can span a control's border. A percentage cap shrinks them to its content box. */
+:where(svg) { display: block; }
+:where(img, picture, video, canvas) { display: block; max-width: 100%; }
+:where(img) { height: auto; }
+:where(input, button, textarea, select) { font: inherit; letter-spacing: inherit; color: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
 a { color: var(--accent-ink); text-decoration-thickness: from-font; text-underline-offset: .2em; }
 /* :where, as for focus below: a component's own hover for its links (NavList's rows) wins over the blue. */
 :where(a:not([data-variant])):hover { color: var(--accent-strong); }
-/* Keyboard focus on a plain link: the hover ink, a full underline and a soft fill (focus never shows as a ring). :where
-   keeps it at one pseudo-class of specificity, so a component's own focus rule for its links still wins. */
-:where(a:not([data-variant], [data-sq])):focus-visible {
+/* Keyboard focus is Silicon UI's outline on every control, as on Silicon Accounts: don't restyle or turn it off here.
+   A plain link in text adds the hover ink, a full underline and a soft fill. :where keeps it at one pseudo-class of
+   specificity, so a component's own focus rule for its links still wins; sidebar rows (data-nav-item) are not text. */
+:where(a:not([data-variant], [data-sq], [data-nav-item])):focus-visible {
   outline: none;
   border-radius: 4px;
   background: color-mix(in oklab, var(--accent) 12%, transparent);
@@ -50,8 +53,8 @@ a { color: var(--accent-ink); text-decoration-thickness: from-font; text-underli
   text-decoration-line: underline;
   text-decoration-color: currentColor;
 }
-code, kbd, samp, pre { font-family: var(--font-mono); font-size: .92em; letter-spacing: 0; }
-strong, b { font-weight: 500; }
+:where(code, kbd, samp, pre) { font-family: var(--font-mono); font-size: .92em; letter-spacing: 0; }
+:where(strong, b) { font-weight: 500; }
 hr { height: 1px; margin: 0; border: 0; background: var(--border); }
 
 ::selection { background: var(--foreground); color: var(--background); }

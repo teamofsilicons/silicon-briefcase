@@ -1,0 +1,4 @@
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(248px, 248px)); gap: var(--space-block); }
+.options h2 { margin: 0 0 var(--space-related); font: var(--label); }
+.frame { padding: var(--space-related); border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--canvas); }
+.quiet :global([class*="sectionLabel"]) { display: none; }

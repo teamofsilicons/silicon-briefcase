@@ -1,0 +1,15 @@
+/* The dev tools' own text (the panel, the type lab, the inspectors, all marked [data-type-inspect-exempt]) keeps the
+   system font at Silicon UI's shipped sizes while the type lab changes the page's tokens, so the controls don't move under
+   the pointer. Declared on the element, these win over the lab's :root values. Loaded with the tools, in development only. */
+[data-type-inspect-exempt], [data-type-inspect-exempt] * { font-variation-settings: normal !important; }
+[data-type-inspect-exempt] {
+  --font-body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: var(--font-body);
+  --text-xs: .75rem; --text-sm: .875rem; --text-base: 1rem; --text-lg: 1.125rem;
+  --text-xl: 1.375rem; --text-2xl: 1.75rem; --text-3xl: 2.25rem; --text-4xl: 3.25rem; --text-5xl: 4.5rem;
+  --tracking-display: -.03em; --tracking-body: -.01em;
+  --leading-display: 1.1; --leading-body: 1.4;
+  font-family: var(--font-body);
+  font-feature-settings: normal;
+  letter-spacing: var(--tracking-body);
+}

@@ -1,0 +1,28 @@
+.link { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--space-related); padding: var(--space-related) var(--space-group); border-radius: var(--radius-container); background: var(--surface-muted); color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); }
+.link:has(.address) { padding-bottom: var(--space-group); }
+.link p { overflow: hidden; margin: 0; text-overflow: ellipsis; white-space: nowrap; }
+.row { display: flex; min-height: calc(var(--control-height-xs) + var(--space-tight)); align-items: center; gap: var(--space-related); }
+.words { min-width: 0; flex: 1; }
+.more { color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
+/* Trying the look of Agentic UI's switch on Silicon UI's: a shaded green pill with a bright rim, a knob with a pressed-in face and
+   a thin tick; off, the same pill in white. Drawn at 44 by 24 and shown at three quarters, beside 14px words. */
+.switch.switch { --edge: rgb(24 26 31 / .3); --pressed-in: rgb(24 26 31 / .16); --white: #fff; --knob: #f4f6f7; --off: linear-gradient(#dfe1e5, #e8eaed 45%, #f6f7f8); --green: #3cc14e; --on: linear-gradient(#3cc14e, #37bb49 40%, #50d563); --rim: #97ffa3; --tick: #288034; --under: rgb(0 0 0 / .03); min-height: 0; zoom: .75; }
+.switch.switch > span { width: 44px; padding: var(--space-hair); background: var(--off); box-shadow: 0 0 0 .5px var(--edge), inset 0 1px 1px var(--white), inset 0 -1px 1px var(--white), 0 8px 15px var(--under); }
+.switch > span::before { background: var(--on); box-shadow: 0 0 0 .5px var(--green), inset 0 1px 1px -.25px var(--rim), inset 0 -1px 1px -.25px var(--rim), inset 0 0 1px .25px var(--rim); }
+.switch.switch > span > span { position: relative; min-width: 20px; height: 20px; background: var(--knob); box-shadow: 0 1.5px 2.5px var(--pressed-in); translate: 0 -.5px; transition: background-color var(--duration-fast) var(--ease-standard), translate var(--duration-fast) var(--ease-standard); }
+.switch.switch[data-state="checked"] > span > span { background: var(--white); box-shadow: none; translate: 2px -.5px; }
+.switch > span > span::before { content: ""; position: absolute; inset: 0; margin: 1px; border-radius: inherit; corner-shape: inherit; box-shadow: inset 0 1px 1.5px var(--pressed-in); }
+.switch > span > span::after { content: ""; position: absolute; inset: 0; width: 5.5px; height: 9px; box-sizing: border-box; margin: auto; border: solid var(--tick); border-width: 0 1.25px 1.25px 0; translate: 0 -1px; rotate: 42deg; opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.switch[data-state="checked"] > span > span::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .switch.switch > span > span, .switch > span > span::after { transition: none; } }
+/* One thing to press: the button covers the address it copies. */
+.address { position: relative; display: flex; min-width: 0; min-height: var(--control-height-sm); align-items: center; gap: var(--space-tight); padding-inline: var(--space-related) var(--space-hair); border-radius: var(--radius-control); background: var(--address-fill, var(--surface)); }
+.address > span:first-child { color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); overflow: hidden; min-width: 0; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.copy.copy { position: static; width: calc(var(--control-height-xs) + var(--space-tight)); min-width: 0; height: calc(var(--control-height-xs) + var(--space-tight)); min-height: 0; flex: none; background: none; }
+.copy::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+/* Silicon UI's button shrinks while pressed. A transform would pull the cover back to the icon and lose the click, so the whole box shrinks instead. */
+.address .copy.copy:active { transform: none; }
+.address { transition: transform var(--duration-fast) var(--ease-standard); }
+.address:active { transform: scale(.985); }
+@media (prefers-reduced-motion: reduce) { .address { transition: none; } .address:active { transform: none; } }
+@media (hover: hover) and (pointer: fine) { .address:hover { background: var(--surface-pressed); } }
