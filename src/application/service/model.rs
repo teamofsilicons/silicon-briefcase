@@ -13,6 +13,7 @@ use crate::{
             EffectiveAccess, EffectiveAuthorization, EffectiveAuthorizationInput, EntryVisibility,
             GrantApplication, GrantedAccess, PermissionGrant,
         },
+        preview::Picture,
         version::{VersionNumber, VersionSource},
     },
 };
@@ -149,6 +150,8 @@ pub struct EntryView {
     /// When this self-destructing file is permanently deleted; `None` for a
     /// permanent file or any folder.
     pub self_destruct_at: Option<OffsetDateTime>,
+    /// Whether the file's preview is a small picture of what is in it.
+    pub picture: Option<Picture>,
 }
 
 /// Whether a resolved grant is direct or inherited from an ancestor.

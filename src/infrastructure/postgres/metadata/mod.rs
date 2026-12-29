@@ -57,7 +57,7 @@ async fn load_drive_root(
     let row = sqlx::query_as::<_, EntryRow>(concat!(
         "SELECT ",
         entry_columns!(),
-        " FROM briefcase.entries \
+        " FROM briefcase.entries AS entry \
           WHERE org_id = briefcase.current_org_id() \
             AND system_kind = 'drive_root' AND deleted_at IS NULL \
           FOR SHARE",
@@ -301,7 +301,7 @@ async fn search_inner(
     let entries = sqlx::query_as::<_, EntryRow>(concat!(
         "SELECT ",
         entry_columns!(),
-        " FROM briefcase.entries \
+        " FROM briefcase.entries AS entry \
           WHERE org_id = briefcase.current_org_id() AND entry_id = ANY($1) AND deleted_at IS NULL",
     ))
     .bind(rows.iter().map(|row| row.entry_id).collect::<Vec<_>>())
@@ -365,7 +365,7 @@ impl MetadataRepository for PostgresRepository {
         let row = sqlx::query_as::<_, EntryRow>(concat!(
             "SELECT ",
             entry_columns!(),
-            " FROM briefcase.entries \
+            " FROM briefcase.entries AS entry \
               WHERE org_id = briefcase.current_org_id() \
                 AND path = briefcase.resolve_identifier_path($1) AND deleted_at IS NULL",
         ))
@@ -396,7 +396,7 @@ impl MetadataRepository for PostgresRepository {
         let rows = sqlx::query_as::<_, EntryRow>(concat!(
             "SELECT ",
             entry_columns!(),
-            " FROM briefcase.entries \
+            " FROM briefcase.entries AS entry \
               WHERE org_id = briefcase.current_org_id() \
                 AND deleted_at IS NULL \
                 AND (entry_id = ANY($1) OR path = ANY(ARRAY(SELECT briefcase.resolve_identifier_path(value) FROM unnest($2::text[]) value))) \

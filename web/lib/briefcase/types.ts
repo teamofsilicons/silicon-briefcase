@@ -7,7 +7,8 @@ export type Entry = {
   updated_at: string | null; created_at: string | null; deleted_at: string | null; self_destruct_at: string | null;
   owner: { type: string; id: string } | null; origin_app_id: string | null; effective_access: string[];
   permanent_url: string;
-  preview_url?: string | null;
+  /** Whether the service has a small picture of the file: `ready`, `pending` while it makes one, null when it never will. */
+  picture?: "ready" | "pending" | null;
 };
 export type EntryPage = { items: Entry[]; next_cursor: string | null };
 export type SharedItem = { entry: Entry; owner: Account; shared_by?: Account[]; shared_at?: string };

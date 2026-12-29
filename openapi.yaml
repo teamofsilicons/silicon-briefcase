@@ -1549,7 +1549,9 @@ paths:
       - Entries
       operationId: readEntryPreview
       summary: Read the generated preview image for a file
-      description: Returns a private inline image generated for the current file version. The response remains available even when a format-specific renderer is unavailable.
+      description: Returns a private inline image generated for the current file version, a small picture or a card with the
+        file's name (see `picture` of an entry). It has an `ETag`; keep it, and ask with `If-None-Match` whether it is still the
+        same. Until the image is made, the answer is a card without an `ETag`.
       parameters:
       - $ref: '#/components/parameters/EntryId'
       responses:
@@ -1559,6 +1561,8 @@ paths:
             image/svg+xml: {}
             image/png: {}
             image/jpeg: {}
+        '304':
+          description: The image the caller keeps is still the current one
         default:
           $ref: '#/components/responses/Error'
       x-operation-version: 1.0.0
@@ -3922,6 +3926,17 @@ components:
           - 'null'
           format: uri
           description: Authenticated generated preview-image URL for a file
+        picture:
+          type:
+          - string
+          - 'null'
+          enum:
+          - ready
+          - pending
+          - null
+          description: '`ready`: `preview_url` is a small picture of what is in the file (up to 800 pixels). `pending`: it is
+            being made, ask again in a few seconds. Null: `preview_url` is only a card with the file''s name. A photo of up to
+            800 pixels gets none: it is its own small copy.'
         owner:
           oneOf:
           - type: 'null'

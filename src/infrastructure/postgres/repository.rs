@@ -89,7 +89,7 @@ impl PostgresRepository {
         sqlx::query_as::<_, EntryRow>(concat!(
             "SELECT ",
             entry_columns!(),
-            " FROM briefcase.entries \
+            " FROM briefcase.entries AS entry \
               WHERE org_id = briefcase.current_org_id() AND entry_id = $1",
         ))
         .bind(entry_id)
@@ -109,7 +109,7 @@ impl PostgresRepository {
         sqlx::query_as::<_, EntryRow>(concat!(
             "SELECT ",
             entry_columns!(),
-            " FROM briefcase.entries \
+            " FROM briefcase.entries AS entry \
               WHERE org_id = briefcase.current_org_id() AND entry_id = $1 \
               FOR UPDATE",
         ))

@@ -1,14 +1,14 @@
-/* eslint-disable @next/next/no-img-element -- The picture is a small copy made in the browser. */
+/* eslint-disable @next/next/no-img-element -- The picture is a small copy kept in the browser. */
 "use client";
 
 /** What a file looks like, on its card in the grid: a picture, a video's first frame, or the first lines of a text. The
- *  service has no small copies, and every read of a file goes in its history. So a file is read once, when its card comes
- *  into view, made small here, and that copy is kept in this browser until the file changes or the sign-in ends. */
+ *  service makes a small picture of most photos and videos; where it has none, the file itself is read. Either happens once,
+ *  when the card comes into view, and what the card shows is kept in this browser until the file changes or the sign-in ends. */
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Play } from "lucide-react";
 import { fileKind } from "@/lib/briefcase/file-kinds";
-import { contentUrl, type Entry } from "@/lib/briefcase/types";
+import { contentUrl, previewUrl, type Entry } from "@/lib/briefcase/types";
 import { keepPreview, keptPreview } from "@/lib/client/kept-previews";
 import { FileIcon } from "./file-kind";
 import { bounded } from "./preview";
@@ -16,8 +16,8 @@ import styles from "./thumbnail.module.css";
 
 /** Twice the size of a card's picture, for sharp screens. */
 const WIDTH = 640, HEIGHT = 400;
-/** A bigger picture is not worth fetching for a card. */
-const PICTURE_LIMIT = 15 * 1024 * 1024;
+/** A file the service makes no picture of is read whole. A bigger one is not worth that for a card. */
+const WHOLE_LIMIT = 5 * 1024 * 1024;
 const TEXT_LIMIT = 2048;
 const VIDEO_WAIT = 15_000;
 
@@ -28,7 +28,7 @@ type Small = { src: string; whole: boolean } | { text: string } | null;
 function lookOf(entry: Entry): Look | null {
   if (entry.type === "folder" || entry.deleted_at || !entry.size) return null;
   const kind = fileKind(entry);
-  if (kind === "image") return entry.size <= PICTURE_LIMIT ? "image" : null;
+  if (kind === "image") return entry.picture || entry.size <= WHOLE_LIMIT ? "image" : null;
   if (kind === "video") return "video";
   if (["note", "code", "data", "script"].includes(kind) || /\.(csv|tsv|sql)$/i.test(entry.name)) return "text";
   return null;
@@ -62,10 +62,17 @@ function shrink(source: CanvasImageSource, width: number, height: number): Small
   return { src, whole };
 }
 
-async function picture(url: string, signal: AbortSignal) {
+/** The service is still making the picture: ask again in a moment. */
+class NotYet extends Error {}
+/** A picture is made within seconds of the upload. After a minute the card keeps the file's icon. */
+const TRIES = 5;
+
+async function picture(url: string, signal: AbortSignal, small = false) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`The picture could not be read (${response.status}).`);
   const file = await response.blob();
+  // Until its picture is there, the service answers with a card it draws for every file.
+  if (small && file.type.startsWith("image/svg")) throw new NotYet();
   // A big screenshot takes 20 MB or more once it is drawn. A bitmap gives that back at once; an <img> keeps it for as long
   // as the browser likes, which for a full folder came to most of a gigabyte. Only a drawing (SVG) needs the <img>.
   const bitmap = await createImageBitmap(file).catch(() => null);
@@ -113,8 +120,9 @@ export function Thumbnail({ entry, you }: { entry: Entry; you: string | undefine
     return () => observer.disconnect();
   }, [look, seen]);
   const small = useQuery({
-    queryKey: ["thumbnail", entry.id, entry.updated_at, entry.size], enabled: seen && !!look,
-    staleTime: Infinity, gcTime: Infinity, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+    queryKey: ["thumbnail", entry.id, entry.updated_at, entry.size, entry.picture], enabled: seen && !!look,
+    staleTime: Infinity, gcTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false, placeholderData: keepPreviousData,
+    retry: (failed, error) => error instanceof NotYet && failed < TRIES, retryDelay: tried => 2000 * 2 ** tried,
     // The first read is let finish when its card goes away, so that it is not read, and written down, twice.
     queryFn: async () => {
       const version = `${entry.updated_at}/${entry.size}`;
@@ -122,7 +130,7 @@ export function Thumbnail({ entry, you }: { entry: Entry; you: string | undefine
       if (kept) return kept.value;
       return inTurn(async () => {
         const url = contentUrl(entry.id), signal = AbortSignal.timeout(60_000);
-        const made = await (look === "video" ? frame(url, signal) : look === "text" ? words(url, signal) : picture(url, signal));
+        const made = await (look === "text" ? words(url, signal) : entry.picture ? picture(previewUrl(entry.id), signal, true) : look === "video" ? frame(url, signal) : picture(url, signal));
         keepPreview(entry.org_id, entry.id, version, made);
         return made;
       });
@@ -132,7 +140,7 @@ export function Thumbnail({ entry, you }: { entry: Entry; you: string | undefine
   return (
     <span ref={box} className={styles.box} data-look={shown ? look : undefined} aria-hidden="true">
       {shown ? "text" in shown ? <span className={styles.text}>{shown.text}</span> : <img src={shown.src} alt="" data-whole={shown.whole ? "" : undefined} />
-        : !look || shown === null || small.isError ? <FileIcon entry={entry} size="large" /> : null}
+        : !look || shown === null || small.failureCount > 0 ? <FileIcon entry={entry} size="large" /> : null}
       {shown && look === "video" ? <span className={styles.play}><Play size={14} fill="currentColor" strokeWidth={0} /></span> : null}
     </span>
   );

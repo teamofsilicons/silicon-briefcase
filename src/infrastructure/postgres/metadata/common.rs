@@ -19,6 +19,7 @@ use crate::{
         entry::{EntryBoundary, EntryKind, EntryName, EntryPath, SystemEntryKind},
         ids::{EntryId, GrantId, VersionId},
         permission::{GrantedAccess, PermissionGrant, PermissionGrantParts, PermissionInheritance},
+        preview::Picture,
     },
 };
 
@@ -387,6 +388,11 @@ pub(in crate::infrastructure::postgres) fn entry_view(
     } else {
         EntryPath::new(&row.path).map_err(invalid_data)?
     };
+    let size = row
+        .size_bytes
+        .map(u64::try_from)
+        .transpose()
+        .map_err(invalid_data)?;
     Ok(EntryView {
         id: EntryId::from_uuid(row.entry_id).map_err(invalid_data)?,
         organization_id,
@@ -411,11 +417,7 @@ pub(in crate::infrastructure::postgres) fn entry_view(
             .transpose()
             .map_err(invalid_data)?,
         content_type: row.content_type.clone(),
-        size: row
-            .size_bytes
-            .map(u64::try_from)
-            .transpose()
-            .map_err(invalid_data)?,
+        size,
         current_version_id: row
             .current_version_id
             .map(VersionId::from_uuid)
@@ -425,6 +427,9 @@ pub(in crate::infrastructure::postgres) fn entry_view(
         updated_at: row.updated_at,
         deleted_at: row.deleted_at,
         self_destruct_at: row.self_destruct_at,
+        picture: (row.entry_type == "file")
+            .then(|| Picture::of(row.picture.as_deref(), row.content_type.as_deref(), size))
+            .flatten(),
     })
 }
 
