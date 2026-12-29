@@ -9,9 +9,9 @@ on:
 
 permissions: {}
 
-# Pull requests keep only their newest check. Merges to main run one deploy workflow at a time.
+# Keep staging candidates and production releases in separate queues.
 concurrency:
-  group: backend-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  group: backend-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -42,3 +42,24 @@ jobs:
     with:
       paths: web # everything the build reads
       address: https://briefcase.teamofsilicons.com
+
+  docs:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: write
+      deployments: read
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/release-website.yml@main
+    with:
+      branch: website-docs
+      paths: docs-site docs openapi.yaml
+      address: https://docs.briefcase.teamofsilicons.com
+
+  packages:
+    needs: deploy
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/publish-packages.yml@main
