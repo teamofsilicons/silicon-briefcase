@@ -107,29 +107,87 @@ struct SubtreeRow {
     depth: i32,
 }
 
-/// Files compared exactly with a search's meaning, of those nearest by sign.
-const SEMANTIC_SHORTLIST: i64 = 200;
-
-#[allow(clippy::too_many_lines)]
-async fn search_inner(
-    repository: &PostgresRepository,
-    context: &ExecutionContext,
-    query: &SearchQuery,
-    embedding: Option<&[f32]>,
-) -> Result<Vec<SearchCandidate>> {
-    #[derive(sqlx::FromRow)]
-    struct SearchHit {
-        entry_id: Uuid,
-        score: f32,
-        filename_match: bool,
-        content_hits: i64,
-        snippet: Option<String>,
-    }
-
-    let mut request = begin(repository, context).await?;
+/// Appends whether the caller may see `entry`: the drive's owner, its creator,
+/// someone it or a folder above it is shared with, or the owner of a folder
+/// above it.
+fn push_visible(builder: &mut QueryBuilder<Postgres>, context: &ExecutionContext) {
     let authorization = context.authorization();
     let actor = authorization.actor();
     let creators = authorization.creator_ids();
+    builder.push_bind(authorization.has_owner_rights());
+    builder.push(" OR entry.owner_id = ANY(");
+    builder.push_bind(creators.clone());
+    builder.push(
+        ") OR EXISTS ( \
+             SELECT 1 FROM briefcase.entry_closure AS path \
+               JOIN briefcase.effective_permission_grants AS access_grant \
+                 ON access_grant.org_id = path.org_id \
+                AND access_grant.entry_id = path.ancestor_id \
+              WHERE path.org_id = entry.org_id \
+                AND path.descendant_id = entry.entry_id \
+                AND access_grant.principal_type = ",
+    );
+    builder.push_bind(actor_kind(actor.kind()));
+    builder.push(" AND access_grant.principal_id = ");
+    builder.push_bind(actor.id().as_str().to_owned());
+    builder.push(
+        " AND access_grant.revoked_at IS NULL \
+                AND (path.depth = 0 OR access_grant.inherits_to_descendants) \
+         ) OR ",
+    );
+    push_owned_ancestor_access(builder, OwnedAncestorPrincipal::Creators(&creators));
+}
+
+/// Appends the search's own conditions on `entry`, so a file that meets them
+/// is never lost to closer matches that do not.
+fn push_search_filter(
+    builder: &mut QueryBuilder<Postgres>,
+    context: &ExecutionContext,
+    query: &SearchQuery,
+) {
+    let Some(expression) = &query.filter else {
+        return;
+    };
+    let authorization = context.authorization();
+    let creators = authorization.creator_ids();
+    let caller = filter_sql::FilterCaller {
+        kind: actor_kind(authorization.actor().kind()),
+        id: authorization.actor().id().as_str(),
+        creators: &creators,
+        owner_rights: authorization.has_owner_rights(),
+    };
+    builder.push(" AND ");
+    filter_sql::push_expression(builder, expression, caller);
+}
+
+/// A search without words: the entries that meet its conditions, last changed
+/// first. The folders Briefcase itself keeps are not answers.
+fn latest_entries(context: &ExecutionContext, query: &SearchQuery) -> QueryBuilder<Postgres> {
+    let mut builder = QueryBuilder::new(
+        "SELECT entry.entry_id, 0::real AS score, false AS filename_match, \
+                0::bigint AS content_hits, NULL::text AS snippet \
+           FROM briefcase.entries AS entry \
+          WHERE entry.org_id = briefcase.current_org_id() AND entry.deleted_at IS NULL \
+            AND entry.system_kind IS NULL AND (",
+    );
+    push_visible(&mut builder, context);
+    builder.push(")");
+    push_search_filter(&mut builder, context, query);
+    builder.push(" ORDER BY entry.updated_at DESC, entry.entry_id DESC LIMIT ");
+    builder.push_bind(i64::from(query.limit));
+    builder
+}
+
+/// Files compared exactly with a search's meaning, of those nearest by sign.
+const SEMANTIC_SHORTLIST: i64 = 200;
+
+/// The entries that hold the search's words or come near their meaning, best first.
+#[allow(clippy::too_many_lines)]
+fn matching_entries(
+    context: &ExecutionContext,
+    query: &SearchQuery,
+    embedding: Option<&[f32]>,
+) -> QueryBuilder<Postgres> {
     let mut builder = QueryBuilder::<Postgres>::new(
         "WITH search_query AS ( \
              SELECT websearch_to_tsquery( \
@@ -171,30 +229,11 @@ async fn search_inner(
                  OR length(document.embedding_signs) = length(semantic_query.signs)) \
             AND (",
     );
-    builder.push_bind(authorization.has_owner_rights());
-    builder.push(" OR entry.owner_id = ANY(");
-    builder.push_bind(creators.clone());
+    push_visible(&mut builder, context);
+    builder.push(")");
+    push_search_filter(&mut builder, context, query);
     builder.push(
-        ") OR EXISTS ( \
-             SELECT 1 FROM briefcase.entry_closure AS path \
-               JOIN briefcase.effective_permission_grants AS access_grant \
-                 ON access_grant.org_id = path.org_id \
-                AND access_grant.entry_id = path.ancestor_id \
-              WHERE path.org_id = entry.org_id \
-                AND path.descendant_id = entry.entry_id \
-                AND access_grant.principal_type = ",
-    );
-    builder.push_bind(actor_kind(actor.kind()));
-    builder.push(" AND access_grant.principal_id = ");
-    builder.push_bind(actor.id().as_str().to_owned());
-    builder.push(
-        " AND access_grant.revoked_at IS NULL \
-                AND (path.depth = 0 OR access_grant.inherits_to_descendants) \
-         ) OR ",
-    );
-    push_owned_ancestor_access(&mut builder, OwnedAncestorPrincipal::Creators(&creators));
-    builder.push(
-        ")), shortlist AS ( \
+        "), shortlist AS ( \
              SELECT entry_id FROM candidates WHERE has_words \
               UNION (SELECT entry_id FROM candidates WHERE distance IS NOT NULL \
                       ORDER BY distance, entry_id LIMIT ",
@@ -230,6 +269,30 @@ async fn search_inner(
           ORDER BY filename_match DESC, content_hits DESC, score DESC, document.entry_id LIMIT ",
     );
     builder.push_bind(i64::from(query.limit));
+    builder
+}
+
+async fn search_inner(
+    repository: &PostgresRepository,
+    context: &ExecutionContext,
+    query: &SearchQuery,
+    embedding: Option<&[f32]>,
+) -> Result<Vec<SearchCandidate>> {
+    #[derive(sqlx::FromRow)]
+    struct SearchHit {
+        entry_id: Uuid,
+        score: f32,
+        filename_match: bool,
+        content_hits: i64,
+        snippet: Option<String>,
+    }
+
+    let mut request = begin(repository, context).await?;
+    let mut builder = if query.query.is_empty() {
+        latest_entries(context, query)
+    } else {
+        matching_entries(context, query, embedding)
+    };
     let rows = builder
         .build_query_as::<SearchHit>()
         .fetch_all(&mut *request.transaction)

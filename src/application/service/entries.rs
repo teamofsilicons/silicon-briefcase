@@ -363,6 +363,30 @@ impl MetadataService {
         Ok(items)
     }
 
+    /// The entry as the context sees it, without recording a read: for showing
+    /// an account's custodian what the account itself could open.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MetadataServiceError`] when the entry is unavailable or
+    /// unreadable to the context, or repository access fails.
+    pub async fn peek_entry(
+        &self,
+        context: &ExecutionContext,
+        entry_id: EntryId,
+    ) -> Result<EntryListItem, MetadataServiceError> {
+        validate_context(context)?;
+        let entry = self
+            .repository
+            .find_active_entry(context, entry_id)
+            .await?
+            .ok_or(MetadataServiceError::NotFound)?;
+        let authorization = entry.authorization(context.authorization());
+        entry
+            .into_list_item(authorization)
+            .ok_or(MetadataServiceError::NotFound)
+    }
+
     async fn visible_view(
         &self,
         context: &ExecutionContext,

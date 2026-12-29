@@ -77,6 +77,9 @@ const cases = {
   listSharedWithMe: { stranger: 'own', wrong: [{ query: 'cursor=nonsense' }] },
   readIncomingShares: { make: () => ({ path: { account: people.ada } }), wrong: [{ path: { account: 'nobody' } }] },
   setIncomingShares: { make: () => ({ path: { account: people.ada }, json: { allow_from_anyone: true } }), wrong: [{ json: { allow_from_anyone: 'x' } }] },
+  listAccountNotifications: { make: () => ({ path: { account: people.scout } }), wrong: [{ path: { account: 'nobody' } }] },
+  listSharedWithAccount: { make: () => ({ path: { account: people.scout } }), wrong: [{ path: { account: 'nobody' } }, { query: 'cursor=nonsense' }, { query: 'limit=0' }] },
+  listAccountRecipients: { make: () => ({ path: { account: people.scout } }), wrong: [{ path: { account: 'nobody' } }] },
   listShareReview: { make: () => ({ path: { account: people.ada } }), wrong: [{ query: 'cursor=nonsense' }] },
   decideShareReview: { make: async () => ({ path: { account: people.ada, id: await review() }, json: { decision: 'accept' } }), wrong: [{ json: { decision: 'maybe' } }, { path: { account: people.ada, id: never } }] },
   allowReviewSender: { make: () => ({ path: { account: people.ada, sender: people.ben } }), wrong: [{ path: { account: people.ada, sender: 'nobody' } }] },
@@ -204,6 +207,85 @@ await part('calls beside the list', async () => {
   check('an unknown method', (await call('DELETE', '/version')).status === 405);
 });
 
+await part('an account and its custodian read its notifications, shares and people', async () => {
+  const fromBen = await file('ben', 'for-scout-from-ben.txt', Buffer.from('ben only for scout'), { fields: { parent_id: bens.id } });
+  const fromAda = await file('ada', 'for-scout-from-ada.txt', Buffer.from('ada for scout'), { fields: { parent_id: top.id } });
+  const fromScout = await file('scout', 'from-scout.txt', Buffer.from('made by scout'));
+  check('ben shares with scout', (await share('ben', fromBen.id, 'scout')).status === 201);
+  check('ada shares with scout', (await share('ada', fromAda.id, 'scout')).status === 201);
+  check('scout shares with ben', (await share('scout', fromScout.id, 'ben')).status === 201);
+
+  const view = (account, kind, query = '') => `/accounts/${account}/${kind}${query && `?${query}`}`;
+  const kinds = ['notifications', 'shared', 'recipients'];
+
+  // Notifications: custodian and account see the same unread inbox, and reading never marks it read.
+  const custInbox = await call('GET', view(people.scout, 'notifications'), { as: 'ada' });
+  const byIdInbox = await call('GET', view('si:scout', 'notifications'), { as: 'ada' });
+  const ownInbox = await call('GET', view(people.scout, 'notifications'), { as: 'scout' });
+  const scoutDirect = await call('GET', '/notifications', { as: 'scout' });
+  const hasNotice = (inbox, entryId) => inbox.json?.items?.some((item) => item.kind === 'access_granted' && item.subject?.entry_id === entryId);
+  check('custodian sees the new notifications', custInbox.status === 200 && custInbox.json.unread_count >= 2 && hasNotice(custInbox, fromBen.id) && hasNotice(custInbox, fromAda.id), describe(custInbox));
+  check('public id gives the same inbox', byIdInbox.status === 200 && JSON.stringify(byIdInbox.json) === JSON.stringify(custInbox.json), describe(byIdInbox));
+  check('the account gets the same inbox, still unread', ownInbox.status === 200 && JSON.stringify(ownInbox.json) === JSON.stringify(custInbox.json) && JSON.stringify(scoutDirect.json) === JSON.stringify(custInbox.json), describe(ownInbox));
+
+  // Shared: both see the shares, custodian gets can_open only for what it can already open, and pages work.
+  const custShared = await call('GET', view(people.scout, 'shared'), { as: 'ada' });
+  const ownShared = await call('GET', view(people.scout, 'shared'), { as: 'scout' });
+  const findShared = (res, entryId) => res.json?.items?.find((item) => item.entry?.id === entryId);
+  const benForCust = findShared(custShared, fromBen.id), adaForCust = findShared(custShared, fromAda.id);
+  const benForOwn = findShared(ownShared, fromBen.id), adaForOwn = findShared(ownShared, fromAda.id);
+  check('custodian sees both shares with right access flags', custShared.status === 200
+    && benForCust?.owner?.uuid === people.ben && benForCust.can_open === false && benForCust.shared_by?.some((p) => p.uuid === people.ben)
+    && adaForCust?.owner?.uuid === people.ada && adaForCust.can_open === true, describe(custShared));
+  check('custodian still cannot open a share meant only for the silicon', (await call('GET', `/entries/${fromBen.id}`, { as: 'ada' })).status === 404);
+  const activity = await call('GET', `/entries/${fromBen.id}/activity`, { as: 'ben' });
+  check('custodian looking left no read by the silicon', activity.status === 200 && !activity.bytes.toString().includes(people.scout), describe(activity));
+  check('the account sees both shares as openable', ownShared.status === 200 && benForOwn?.can_open === true && adaForOwn?.can_open === true, describe(ownShared));
+  for (const [label, who, expected] of [['custodian', 'ada', custShared.json.items], ['account', 'scout', ownShared.json.items]]) {
+    const pagedIds = [];
+    let cursor = '', pages = 0;
+    for (let round = 0; round < 30; round += 1) {
+      const page = await call('GET', view(people.scout, 'shared', `limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`), { as: who });
+      pages += 1;
+      if (page.status !== 200 || page.json.items.length > 1) { check(`${label} shared page ${pages} is valid`, false, describe(page)); break; }
+      pagedIds.push(...page.json.items.map((item) => item.entry.id));
+      if (!page.json.next_cursor) break;
+      cursor = page.json.next_cursor;
+    }
+    const allIds = expected.map((item) => item.entry.id);
+    check(`${label} limit and cursor walk every share once in order`, pages >= 2 && allIds.length >= 2 && JSON.stringify(pagedIds) === JSON.stringify(allIds) && new Set(pagedIds).size === pagedIds.length, { pages, pagedIds, allIds });
+  }
+
+  // Recipients: both see who it shared with and received shares from.
+  const custPeople = await call('GET', view(people.scout, 'recipients'), { as: 'ada' });
+  const ownPeople = await call('GET', view(people.scout, 'recipients'), { as: 'scout' });
+  const peer = (res, uuid) => res.json?.items?.find((item) => item.uuid === uuid);
+  const benPeer = peer(custPeople, people.ben), adaPeer = peer(custPeople, people.ada);
+  check('custodian sees the account recipients', custPeople.status === 200
+    && benPeer?.id === 'c:ben' && benPeer.invited >= 1 && benPeer.received >= 1
+    && adaPeer?.id === 'c:ada' && adaPeer.received >= 1
+    && !peer(custPeople, people.eve), describe(custPeople));
+  check('the account gets the same recipients', ownPeople.status === 200 && JSON.stringify(ownPeople.json) === JSON.stringify(custPeople.json), describe(ownPeople));
+
+  // Refusals: stranger and non-custodian sharer match neighbouring calls and learn nothing; without a token is 401.
+  const secrets = [fromBen.id, fromAda.id, fromBen.name, fromAda.name, fromScout.id, fromScout.name, people.ada, 'c:ada', people.ben, 'c:ben'];
+  const leaksNothing = (res) => secrets.every((s) => !res.bytes.toString().includes(s));
+  const neighbourScout = await call('GET', view(people.scout, 'incoming-shares'), { as: 'eve' });
+  const neighbourAda = await call('GET', view(people.ada, 'incoming-shares'), { as: 'scout' });
+  for (const kind of kinds) {
+    const anon = await call('GET', view(people.scout, kind));
+    check(`${kind} without a token is 401`, anon.status === 401 && leaksNothing(anon), describe(anon));
+    for (const [label, who] of [['stranger', 'eve'], ['sharer who is not custodian', 'ben']]) {
+      const refused = await call('GET', view(people.scout, kind), { as: who });
+      check(`${kind} refuses ${label} like neighbouring calls`, hidden.includes(refused.status) && refused.status === neighbourScout.status && refused.code === neighbourScout.code && leaksNothing(refused), describe(refused));
+    }
+    const ownCarbon = await call('GET', view(people.ada, kind), { as: 'ada' });
+    check(`${kind} works for a carbon itself`, ownCarbon.status === 200 && !ownCarbon.bytes.toString().includes(fromBen.id), describe(ownCarbon));
+    const reversed = await call('GET', view(people.ada, kind), { as: 'scout' });
+    check(`${kind} refuses a silicon reading its custodian`, hidden.includes(reversed.status) && reversed.status === neighbourAda.status && reversed.code === neighbourAda.code && !reversed.bytes.toString().includes(doc.id) && !reversed.bytes.toString().includes(fromAda.id), describe(reversed));
+  }
+});
+
 await part('messages from Accounts', async () => {
   const profile = { uuid: people.ben, membership_id: `briefcase:${people.ben}`, reason: 'stk_rotated' };
   check('a signed one is taken', (await webhook('account.updated', { uuid: people.ben, changed: [] })).status === 204);
@@ -266,7 +348,8 @@ await part('files of all sizes go in and come out', async () => {
 
 await part('after a restart with nothing kept everything is still there', async () => {
   const look = async () => JSON.stringify(await Promise.all(['/me', '/drives', `/entries?parent_id=${top.id}&limit=100`, `/entries/${doc.id}/versions`, `/entries/${doc.id}/permissions`, '/bin', '/usage', '/notifications', '/contacts',
-    `/accounts/${people.ada}/incoming-shares`, `/accounts/${people.ada}/share-review`].map(async (path) => { const a = await call('GET', path, { as: 'ada' }); return [path, a.status, a.json]; })));
+    `/accounts/${people.ada}/incoming-shares`, `/accounts/${people.ada}/share-review`,
+    `/accounts/${people.scout}/notifications`, `/accounts/${people.scout}/shared`, `/accounts/${people.scout}/recipients`].map(async (path) => { const a = await call('GET', path, { as: 'ada' }); return [path, a.status, a.json]; })));
   let last;
   await until('the worker is done', 60, async () => {
     const a = await look(); await sleep(1500); const b = await look(); last = [a, b]; return a === b;
@@ -302,5 +385,5 @@ await part('nothing failed inside', async () => {
     check(`${name} logged no error`, log.length === 0, log.slice(0, 5).join('\n'));
   }
 });
-void one; void bens; void objects;
+void one; void objects;
 end(450);

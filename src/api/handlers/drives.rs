@@ -103,7 +103,7 @@ pub(crate) async fn list(
 }
 
 #[derive(Deserialize, Serialize)]
-struct SharedCursor {
+pub(super) struct SharedCursor {
     shared_at: OffsetDateTime,
     entry_id: Uuid,
 }
@@ -137,11 +137,11 @@ impl SharedQuery {
     }
 }
 #[derive(sqlx::FromRow)]
-struct SharedPersonEntry {
-    drive: String,
-    entry_id: Uuid,
-    shared_at: OffsetDateTime,
-    sharers: Vec<String>,
+pub(super) struct SharedPersonEntry {
+    pub(super) drive: String,
+    pub(super) entry_id: Uuid,
+    pub(super) shared_at: OffsetDateTime,
+    pub(super) sharers: Vec<String>,
 }
 
 async fn shared_rows(
@@ -204,6 +204,52 @@ async fn read_shared_drive(
         .await
         .map_err(metadata_error)?;
     Ok(Some((owner, entries)))
+}
+
+impl SharedPersonEntry {
+    pub(super) const fn cursor(&self) -> SharedCursor {
+        SharedCursor {
+            shared_at: self.shared_at,
+            entry_id: self.entry_id,
+        }
+    }
+}
+
+/// What was shared with `account` by name. Shares through its teams and
+/// organizations need its own Organizations session, so they are not here.
+pub(super) async fn shared_with(
+    state: &AppState,
+    account: &AccountRecord,
+    before: Option<SharedCursor>,
+    limit: u16,
+) -> Result<Vec<SharedPersonEntry>, AppError> {
+    sqlx::query_as::<_, SharedPersonEntry>(
+        "SELECT drive,entry_id,shared_at,sharers FROM briefcase.shared_with_people($1,$2,'{}',$3,$4,$5,NULL,NULL,false,NULL)"
+    ).bind(match account.kind { ActorKind::Carbon => "carbon", ActorKind::Silicon => "silicon" })
+        .bind(&account.uuid)
+        .bind(before.as_ref().map(|b| b.shared_at)).bind(before.as_ref().map(|b| b.entry_id))
+        .bind(i32::from(limit)+1).fetch_all(&state.database).await
+        .map_err(|_| AppError::Internal { category: "shared_lookup" })
+}
+
+/// The accounts that shared an entry, as far as Briefcase knows them.
+pub(super) async fn sharers_json(
+    state: &AppState,
+    sharers: Vec<String>,
+) -> Result<Vec<Value>, AppError> {
+    let mut shared_by = Vec::new();
+    for uuid in sharers {
+        let account = state
+            .accounts
+            .store()
+            .find(&uuid)
+            .await
+            .map_err(|_| AppError::Internal {
+                category: "account_cache",
+            })?;
+        shared_by.extend(account.as_ref().map(account_json));
+    }
+    Ok(shared_by)
 }
 
 /// Lists what other accounts shared with the caller, newest share first,
@@ -507,7 +553,7 @@ pub(super) async fn managed_account(
             } else {
                 "share_settings_forbidden"
             },
-            format!("Only {named} or its custodian can manage its incoming share settings."),
+            format!("Only {named} or its custodian can manage it."),
         ));
     }
     Ok((owner, record))
@@ -536,7 +582,7 @@ pub(super) fn account_json(record: &AccountRecord) -> Value {
     })
 }
 
-fn encode_cursor(cursor: &SharedCursor) -> Result<String, AppError> {
+pub(super) fn encode_cursor(cursor: &SharedCursor) -> Result<String, AppError> {
     serde_json::to_vec(cursor)
         .map(|bytes| URL_SAFE_NO_PAD.encode(bytes))
         .map_err(|_| AppError::Internal {
@@ -544,7 +590,7 @@ fn encode_cursor(cursor: &SharedCursor) -> Result<String, AppError> {
         })
 }
 
-fn decode_cursor(value: &str) -> Result<SharedCursor, AppError> {
+pub(super) fn decode_cursor(value: &str) -> Result<SharedCursor, AppError> {
     cursor::validate_opaque(value).map_err(|_| AppError::bad_request("invalid_cursor"))?;
     URL_SAFE_NO_PAD
         .decode(value)

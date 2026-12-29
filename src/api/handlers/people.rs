@@ -265,15 +265,9 @@ struct HistoryAccount {
     #[serde(with = "time::serde::rfc3339::option")]
     last_invited_at: Option<OffsetDateTime>,
 }
-pub(crate) async fn recipients(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, AppError> {
-    let (context, token) =
-        extract::authenticate_with_token(&state, &headers, Action::ReadAccount, "recipients")
-            .await?;
-    let owner = caller(&context)?;
-    let mut tx = transaction(&state, owner).await?;
+/// Everyone `owner` invited or was invited by, with how often and when last.
+pub(super) async fn invite_history(state: &AppState, owner: &str) -> Result<Vec<Value>, AppError> {
+    let mut tx = transaction(state, owner).await?;
     let rows=sqlx::query_as::<_,HistoryAccount>(
         "WITH peers AS (SELECT CASE WHEN sender=$1 THEN recipient ELSE sender END AS uuid, \
          sum(CASE WHEN sender=$1 THEN invites ELSE 0 END)::bigint AS invited, \
@@ -283,9 +277,20 @@ pub(crate) async fn recipients(
          FROM peers p JOIN briefcase.accounts a ON a.account_uuid=p.uuid WHERE a.status<>'deleted' AND a.public_id IS NOT NULL")
         .bind(owner).fetch_all(&mut *tx).await.map_err(db)?;
     tx.commit().await.map_err(db)?;
-    let mut items: BTreeMap<String, Value> = rows
+    Ok(rows.into_iter().map(|row| json!(row)).collect())
+}
+pub(crate) async fn recipients(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let (context, token) =
+        extract::authenticate_with_token(&state, &headers, Action::ReadAccount, "recipients")
+            .await?;
+    let owner = caller(&context)?;
+    let mut items: BTreeMap<String, Value> = invite_history(&state, owner)
+        .await?
         .into_iter()
-        .map(|row| (row.uuid.clone(), json!(row)))
+        .filter_map(|row| Some((row["uuid"].as_str()?.to_owned(), row)))
         .collect();
     let mut status = "disconnected";
     if connected(&state, owner).await? {
