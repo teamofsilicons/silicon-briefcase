@@ -9,14 +9,6 @@ on:
 permissions: {}
 
 jobs:
-  website:
-    permissions:
-      contents: write # moves that one branch
-    uses: teamofsilicons/silicon-infrastructure/.github/workflows/website.yml@main
-    with:
-      branch: website
-      paths: web # everything the build reads
-
   docs:
     permissions:
       contents: write # moves that one branch
