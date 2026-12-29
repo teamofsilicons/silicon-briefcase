@@ -2,11 +2,11 @@
 //!
 //! The website's server holds the sign-in and never hands it to a page, and
 //! the host it runs on does not relay large files. So its server asks for a
-//! ticket (`POST /api/uploads/tickets`, with the access token), and the
+//! ticket (`POST /api/v1/uploads/tickets`, with the access token), and the
 //! page sends the file here with the ticket instead of a credential.
 //!
 //! A ticket is the caller's access token, sealed with a key only this service
-//! has. The page cannot read it, `POST /api/uploads` is the only route that
+//! has. The page cannot read it, `POST /api/v1/uploads` is the only route that
 //! opens it, and the token inside is verified and introspected as on any other
 //! request: a sign-in that ended ends its tickets too.
 
@@ -27,7 +27,7 @@ use crate::error::AppError;
 
 use super::auth;
 
-/// Carries the ticket on `POST /api/uploads`.
+/// Carries the ticket on `POST /api/v1/uploads`.
 pub(crate) const TICKET_HEADER: &str = "x-briefcase-upload-ticket";
 /// How long after it was given out a ticket can start an upload. The upload
 /// itself may take as long as any other.
@@ -126,7 +126,7 @@ impl UploadTickets {
         let refused = || {
             AppError::unauthorized(
                 "upload_ticket_invalid",
-                "This upload ticket is not one of Briefcase's, or it ran out before the upload began. Ask for a new one (POST /api/uploads/tickets).",
+                "This upload ticket is not one of Briefcase's, or it ran out before the upload began. Ask for a new one (POST /api/v1/uploads/tickets).",
             )
         };
         let token = self

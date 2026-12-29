@@ -89,13 +89,13 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
     let sound_id = publish(&w, &store, &own, &folder, &sound.0, sound.1, &loud).await?;
     let broken_id = publish(&w, &store, &own, &folder, &broken.0, broken.1, b"%PDF").await?;
 
-    let uri = format!("/api/entries/{pdf_id}/link-access");
+    let uri = format!("/api/v1/entries/{pdf_id}/link-access");
     let on = Some(json!({"enabled": true}));
     assert_eq!(
         w.call(&w.ada, Method::PUT, &uri, on).await?.0,
         StatusCode::OK
     );
-    let public = format!("/api/public/{}/desk/{}?view=preview", w.ada.id, pdf.0);
+    let public = format!("/api/v1/public/{}/desk/{}?view=preview", w.ada.id, pdf.0);
     assert_eq!(read(&w, public.clone()).await?.0, StatusCode::NOT_FOUND);
 
     let function = render_function().await;
@@ -132,17 +132,17 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
         b"light".to_vec(),
     );
 
-    let (status, headers, bytes) = read(&w, format!("/api/entries/{pdf_id}/preview")).await?;
+    let (status, headers, bytes) = read(&w, format!("/api/v1/entries/{pdf_id}/preview")).await?;
     assert_eq!((status, bytes.as_slice()), (StatusCode::OK, &JPEG[..]));
     assert_eq!(headers["content-type"], "image/jpeg");
     let (status, _, bytes) = read(&w, public).await?;
     assert_eq!((status, bytes.as_slice()), (StatusCode::OK, &JPEG[..]));
     let (_, found) = w
-        .call(&w.ada, Method::GET, "/api/search?q=zeppelin", None)
+        .call(&w.ada, Method::GET, "/api/v1/search?q=zeppelin", None)
         .await?;
     assert_eq!(found["items"][0]["entry"]["id"], pdf_id.as_str(), "{found}");
 
-    let content = format!("/api/entries/{sound_id}/content");
+    let content = format!("/api/v1/entries/{sound_id}/content");
     let (_, plain, bytes) = read(&w, content.clone()).await?;
     assert_eq!(
         (plain["content-type"].to_str()?, bytes.len()),
@@ -152,7 +152,7 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
     assert_eq!((status, bytes.as_slice()), (StatusCode::OK, &b"light"[..]));
     assert_eq!(light["content-type"], "audio/ogg");
     assert_ne!(light["etag"], plain["etag"]);
-    let (_, headers, _) = read(&w, format!("/api/entries/{pdf_id}/content?light=true")).await?;
+    let (_, headers, _) = read(&w, format!("/api/v1/entries/{pdf_id}/content?light=true")).await?;
     assert_eq!(headers["content-type"], "application/pdf");
 
     // A try that failed waits its turn; after the last one the file has its card and no words.
@@ -252,7 +252,7 @@ async fn a_file_with_too_many_words_is_found_by_its_first_ones() -> anyhow::Resu
     let reader = RenderFunction::at(&function.uri());
     previews::run(&w.f.admin, &store, Some(&reader), 1_000).await?;
     let (_, found) = w
-        .call(&w.ada, Method::GET, "/api/search?q=1000007", None)
+        .call(&w.ada, Method::GET, "/api/v1/search?q=1000007", None)
         .await?;
     assert_eq!(found["items"][0]["entry"]["id"], id.as_str(), "{found}");
     Ok(())

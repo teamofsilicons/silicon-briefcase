@@ -47,7 +47,7 @@ impl TestIssuer {
             .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({
                 "issuer": issuer,
                 "authorization_endpoint": format!("{issuer}/authorize"),
-                "token_endpoint": format!("{backend}/oauth/token"),
+                "token_endpoint": format!("{backend}/v1/oauth/token"),
                 "jwks_uri": format!("{backend}/.well-known/jwks.json"),
             })))
             .mount(server)
@@ -144,7 +144,7 @@ pub(crate) fn signed_delivery(
     }
 }
 
-/// `GET /accounts/{uuid}` and `/by-id/{id}` answer for a Carbon.
+/// `GET /v1/accounts/{uuid}` and `/by-id/{id}` answer for a Carbon.
 pub(crate) fn carbon_summary(uuid: &str, id: &str) -> Value {
     json!({
         "uuid": uuid, "kind": "carbon", "id": id, "display_name": format!("Carbon {id}"),
@@ -152,7 +152,7 @@ pub(crate) fn carbon_summary(uuid: &str, id: &str) -> Value {
     })
 }
 
-/// `GET /accounts/{uuid}` and `/by-id/{id}` answer for a Silicon.
+/// `GET /v1/accounts/{uuid}` and `/by-id/{id}` answer for a Silicon.
 pub(crate) fn silicon_summary(uuid: &str, id: &str, custodian: (&str, &str)) -> Value {
     json!({
         "uuid": uuid, "kind": "silicon", "id": id, "display_name": format!("Silicon {id}"),
@@ -161,7 +161,7 @@ pub(crate) fn silicon_summary(uuid: &str, id: &str, custodian: (&str, &str)) -> 
     })
 }
 
-/// `POST /proofs/verify` answer for a valid User verification proof.
+/// `POST /v1/proofs/verify` answer for a valid User verification proof.
 pub(crate) fn valid_proof(
     issuer: &str,
     receiver: &str,

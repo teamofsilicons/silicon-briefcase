@@ -24,7 +24,7 @@ export const size = (bytes: number | null | undefined) => {
   return `${(bytes / 1024 ** n).toLocaleString(undefined, { maximumFractionDigits: n ? 1 : 0 })} ${["B", "KiB", "MiB", "GiB", "TiB", "PiB"][n]}`;
 };
 export const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
-export const entryUrl = (id: string, suffix = "") => `/entries/${encodeURIComponent(id)}${suffix}`;
+export const entryUrl = (id: string, suffix = "") => `/v1/entries/${encodeURIComponent(id)}${suffix}`;
 export const contentUrl = (id: string, download = false) => `/api${entryUrl(id, download ? "/download" : "/content")}`;
 /** With `direct`, a file of 1 MiB or more is answered with a redirect to storage. Not for fetch() or a PDF frame. */
 export const directUrl = (url: string, direct: boolean) => direct ? `${url}${url.includes("?") ? "&" : "?"}direct=true` : url;

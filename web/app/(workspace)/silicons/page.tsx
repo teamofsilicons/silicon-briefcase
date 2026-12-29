@@ -10,7 +10,7 @@ import type { Drive } from "@/lib/briefcase/types";
 import styles from "@/components/briefcase/inbox.module.css";
 
 export default async function SiliconsPage() {
-  const result = await tryApiFetch<{ items: Drive[] }>("/drives");
+  const result = await tryApiFetch<{ items: Drive[] }>("/v1/drives");
   const drives = result.data?.items.filter(item => item.relation === "custodial") ?? [];
   return <>
     <PageBar title="My Silicons" />

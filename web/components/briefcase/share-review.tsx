@@ -35,7 +35,7 @@ export function ShareReview({ drives, initialDrive }: { drives: Drive[]; initial
 function ReviewList({ drive }: { drive: string }) {
   const cache = useQueryClient();
   const [senderId, setSenderId] = useState("");
-  const base = `/accounts/${encodeURIComponent(drive)}/share-review`;
+  const base = `/v1/accounts/${encodeURIComponent(drive)}/share-review`;
   const query = useInfiniteQuery({
     queryKey: ["share-review", drive], initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => api.get<ReviewPage>(base, { query: { cursor: pageParam }, signal }),

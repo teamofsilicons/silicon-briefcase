@@ -25,7 +25,7 @@ use super::drives_tests::{World, code};
 use crate::infrastructure::accounts::test_support::carbon_summary;
 
 const SITE: &str = "https://briefcase.example";
-const API: &str = "https://briefcase.example/api";
+const API: &str = "https://briefcase.example/api/v1";
 
 /// Sends a request and returns the status, `Location` and JSON body.
 async fn fetch(
@@ -75,7 +75,7 @@ async fn permanent_addresses_name_each_drive_by_its_owner() -> anyhow::Result<()
         .call(
             &w.bob,
             Method::GET,
-            &format!("/api/entries/{chapter}"),
+            &format!("/api/v1/entries/{chapter}"),
             None,
         )
         .await?;
@@ -89,7 +89,7 @@ async fn permanent_addresses_name_each_drive_by_its_owner() -> anyhow::Result<()
     for owner in [&w.ada.id, &w.ada.uuid] {
         let (status, _, body) = fetch(
             &w,
-            &format!("/api/paths/{owner}/handbook/chapter%20one"),
+            &format!("/api/v1/paths/{owner}/handbook/chapter%20one"),
             Some(&w.bob.token),
         )
         .await?;
@@ -99,13 +99,13 @@ async fn permanent_addresses_name_each_drive_by_its_owner() -> anyhow::Result<()
     // What the caller cannot read, an unknown owner and a malformed owner
     // all answer 404.
     for (who, uri) in [
-        (&w.cat, format!("/api/paths/{}/handbook", w.ada.id)),
-        (&w.bob, format!("/api/paths/{}/diary", w.ada.id)),
-        (&w.bob, "/api/paths/c:nobody-at-all/handbook".to_owned()),
-        (&w.bob, "/api/paths/not%20an%20id/handbook".to_owned()),
+        (&w.cat, format!("/api/v1/paths/{}/handbook", w.ada.id)),
+        (&w.bob, format!("/api/v1/paths/{}/diary", w.ada.id)),
+        (&w.bob, "/api/v1/paths/c:nobody-at-all/handbook".to_owned()),
+        (&w.bob, "/api/v1/paths/not%20an%20id/handbook".to_owned()),
     ] {
         Mock::given(method("GET"))
-            .and(path("/accounts/by-id/c:nobody-at-all"))
+            .and(path("/v1/accounts/by-id/c:nobody-at-all"))
             .respond_with(ResponseTemplate::new(404).set_body_json(json!({
                 "error": { "code": "not_found", "message": "No account has that id." }
             })))
@@ -118,18 +118,31 @@ async fn permanent_addresses_name_each_drive_by_its_owner() -> anyhow::Result<()
     // The top of a drive: the owner sees it; someone with a share inside
     // sees only that it leads somewhere; an outsider sees nothing; without a
     // token it is refused, never public.
-    let (status, _, top) =
-        fetch(&w, &format!("/api/paths/{}", w.ada.id), Some(&w.ada.token)).await?;
+    let (status, _, top) = fetch(
+        &w,
+        &format!("/api/v1/paths/{}", w.ada.id),
+        Some(&w.ada.token),
+    )
+    .await?;
     assert_eq!(status, StatusCode::OK, "{top}");
     assert_eq!(top["path"], "");
     assert_eq!(top["permanent_url"], format!("{SITE}/{}", w.ada.id));
-    let (status, _, top) =
-        fetch(&w, &format!("/api/paths/{}", w.ada.id), Some(&w.bob.token)).await?;
+    let (status, _, top) = fetch(
+        &w,
+        &format!("/api/v1/paths/{}", w.ada.id),
+        Some(&w.bob.token),
+    )
+    .await?;
     assert_eq!(status, StatusCode::OK, "{top}");
     assert_eq!(top["visibility"], "traversal");
-    let (status, _, _) = fetch(&w, &format!("/api/paths/{}", w.ada.id), Some(&w.cat.token)).await?;
+    let (status, _, _) = fetch(
+        &w,
+        &format!("/api/v1/paths/{}", w.ada.id),
+        Some(&w.cat.token),
+    )
+    .await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, _, body) = fetch(&w, &format!("/api/paths/{}", w.ada.id), None).await?;
+    let (status, _, body) = fetch(&w, &format!("/api/v1/paths/{}", w.ada.id), None).await?;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(code(&body), "authentication_required");
 
@@ -139,24 +152,25 @@ async fn permanent_addresses_name_each_drive_by_its_owner() -> anyhow::Result<()
         .call(
             &w.ada,
             Method::PUT,
-            &format!("/api/entries/{handbook}/link-access"),
+            &format!("/api/v1/entries/{handbook}/link-access"),
             Some(json!({ "enabled": true })),
         )
         .await?;
     assert_eq!(status, StatusCode::OK, "{link}");
     assert_eq!(link["url"], format!("{SITE}/{}/handbook", w.ada.id));
     for owner in [&w.ada.id, &w.ada.uuid] {
-        let (status, _, body) = fetch(&w, &format!("/api/public/{owner}/handbook"), None).await?;
+        let (status, _, body) =
+            fetch(&w, &format!("/api/v1/public/{owner}/handbook"), None).await?;
         assert_eq!(status, StatusCode::OK, "{owner}: {body}");
         assert_eq!(body["id"], handbook.as_str());
         let (status, _, body) = fetch(
             &w,
-            &format!("/api/paths/{owner}/handbook/chapter%20one"),
+            &format!("/api/v1/paths/{owner}/handbook/chapter%20one"),
             None,
         )
         .await?;
         assert_eq!(status, StatusCode::OK, "{owner}: {body}");
-        let (status, _, _) = fetch(&w, &format!("/api/public/{owner}/diary"), None).await?;
+        let (status, _, _) = fetch(&w, &format!("/api/v1/public/{owner}/diary"), None).await?;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
     Ok(())
@@ -172,7 +186,7 @@ async fn an_id_the_owner_gave_up_moves_with_the_owner() -> anyhow::Result<()> {
         .call(
             &w.ada,
             Method::PUT,
-            &format!("/api/entries/{handbook}/link-access"),
+            &format!("/api/v1/entries/{handbook}/link-access"),
             Some(json!({ "enabled": true })),
         )
         .await?;
@@ -189,7 +203,7 @@ async fn an_id_the_owner_gave_up_moves_with_the_owner() -> anyhow::Result<()> {
     );
     // Silicon Accounts no longer knows the old id; the new one is Ada's.
     Mock::given(method("GET"))
-        .and(path(format!("/accounts/by-id/{old}")))
+        .and(path(format!("/v1/accounts/by-id/{old}")))
         .respond_with(ResponseTemplate::new(404).set_body_json(json!({
             "error": { "code": "not_found", "message": "No account has that id." }
         })))
@@ -197,7 +211,7 @@ async fn an_id_the_owner_gave_up_moves_with_the_owner() -> anyhow::Result<()> {
         .mount(&w.f.server)
         .await;
     Mock::given(method("GET"))
-        .and(path(format!("/accounts/by-id/{new}")))
+        .and(path(format!("/v1/accounts/by-id/{new}")))
         .respond_with(ResponseTemplate::new(200).set_body_json(carbon_summary(&w.ada.uuid, &new)))
         .with_priority(1)
         .mount(&w.f.server)
@@ -205,7 +219,7 @@ async fn an_id_the_owner_gave_up_moves_with_the_owner() -> anyhow::Result<()> {
 
     let (status, location, body) = fetch(
         &w,
-        &format!("/api/paths/{old}/handbook?disposition=inline"),
+        &format!("/api/v1/paths/{old}/handbook?disposition=inline"),
         Some(&w.ada.token),
     )
     .await?;
@@ -216,14 +230,14 @@ async fn an_id_the_owner_gave_up_moves_with_the_owner() -> anyhow::Result<()> {
     assert_eq!(body["permanent_url"], format!("{SITE}/{new}/handbook"));
     assert_eq!(body["owner"]["uuid"], w.ada.uuid.as_str());
 
-    let (status, location, _) = fetch(&w, &format!("/api/public/{old}/handbook"), None).await?;
+    let (status, location, _) = fetch(&w, &format!("/api/v1/public/{old}/handbook"), None).await?;
     assert_eq!(status, StatusCode::PERMANENT_REDIRECT);
     assert_eq!(location, Some(format!("{API}/public/{new}/handbook")));
 
     // The new id resolves, and new addresses use it.
     let (status, _, entry) = fetch(
         &w,
-        &format!("/api/paths/{new}/handbook"),
+        &format!("/api/v1/paths/{new}/handbook"),
         Some(&w.ada.token),
     )
     .await?;
@@ -321,14 +335,14 @@ async fn addresses_from_before_personal_drives_resolve_through_aliases() -> anyh
 
     // Links anyone may open keep working through the old public address
     // once the entry is link-shared, and only then.
-    let legacy_public = format!("/api/public/{organization}/public/handbook");
+    let legacy_public = format!("/api/v1/public/{organization}/public/handbook");
     let (status, _, _) = fetch(&w, &legacy_public, None).await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = w
         .call(
             &w.ada,
             Method::PUT,
-            &format!("/api/entries/{handbook}/link-access"),
+            &format!("/api/v1/entries/{handbook}/link-access"),
             Some(json!({ "enabled": true })),
         )
         .await?;

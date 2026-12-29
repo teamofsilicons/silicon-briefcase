@@ -30,7 +30,7 @@ pub(crate) async fn contract(
     next: Next,
 ) -> Response {
     use super::versioning::{self, SELECTED_VERSION_HEADER, SUPPORTED_VERSIONS_HEADER};
-    if request.uri().path() != "/api/version" && !request.uri().path().starts_with("/api/") {
+    if request.uri().path() != "/api/version" && !request.uri().path().starts_with("/api/v1/") {
         return next.run(request).await;
     }
     let values = request.headers().get_all(&SUPPORTED_VERSIONS_HEADER);

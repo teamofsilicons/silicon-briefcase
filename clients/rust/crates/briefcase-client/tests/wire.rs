@@ -17,7 +17,7 @@ const ENTRY_ID: &str = "01a067ce-7f19-7790-820a-0be6b3d4f828";
 async fn review_uses_the_managed_account_and_a_scoped_decision() {
     let server = MockServer::start().await;
     let client = connected(&server).await;
-    let endpoint = "/api/accounts/si:scout/share-review";
+    let endpoint = "/api/v1/accounts/si:scout/share-review";
     for (verb, url) in [
         ("PUT", format!("{endpoint}/senders/c:ada")),
         ("DELETE", format!("{endpoint}/senders/c:ada")),
@@ -77,7 +77,7 @@ async fn contacts_and_shared_filters_use_only_the_current_briefcase_credential()
     let server = MockServer::start().await;
     let client = connected(&server).await;
     Mock::given(method("PUT"))
-        .and(path("/api/contacts/connection"))
+        .and(path("/api/v1/contacts/connection"))
         .and(header("authorization", "Bearer test-token"))
         .and(body_json(json!({"enabled":true})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"connected":true})))
@@ -89,7 +89,7 @@ async fn contacts_and_shared_filters_use_only_the_current_briefcase_credential()
         true
     );
     Mock::given(method("POST"))
-        .and(path("/api/contacts"))
+        .and(path("/api/v1/contacts"))
         .and(header("authorization", "Bearer test-token"))
         .and(body_json(json!({"id":"c:ada","name":"My Ada","trust":9})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"name":"My Ada","trust":9})))
@@ -100,12 +100,12 @@ async fn contacts_and_shared_filters_use_only_the_current_briefcase_credential()
         client.save_contact("c:ada", "My Ada", 9).await.unwrap()["trust"],
         9
     );
-    Mock::given(method("GET")).and(path("/api/recipients"))
+    Mock::given(method("GET")).and(path("/api/v1/recipients"))
         .and(header("authorization", "Bearer test-token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"contacts_status":"connected","items":[{"uuid":"Ada","id":"c:ada","kind":"carbon","invited":2,"received":3}]}))).expect(1).mount(&server).await;
     assert_eq!(client.recipients().await.unwrap().items[0].received, 3);
     Mock::given(method("GET"))
-        .and(path("/api/shared"))
+        .and(path("/api/v1/shared"))
         .and(header("authorization", "Bearer test-token"))
         .and(query_param("contacts", "saved"))
         .and(query_param("min_trust", "9"))
@@ -142,7 +142,7 @@ async fn organization_actions_keep_the_briefcase_bearer_and_retry_key() {
     let client = connected(&server).await;
     let body = json!({"action":"team_create","name":"Design"});
     Mock::given(method("POST"))
-        .and(path("/api/organizations/example/actions"))
+        .and(path("/api/v1/organizations/example/actions"))
         .and(header("authorization", "Bearer test-token"))
         .and(header("idempotency-key", "organization-action-key"))
         .and(body_json(body.clone()))
@@ -222,7 +222,7 @@ fn entry_document() -> serde_json::Value {
 }
 
 fn base(server: &MockServer) -> String {
-    format!("{}/api/", server.uri())
+    format!("{}/api/v1/", server.uri())
 }
 
 async fn connected(server: &MockServer) -> Client {
@@ -383,7 +383,7 @@ async fn every_request_carries_the_bearer_and_no_organization_or_test_header() {
     let client = connected(&server).await;
 
     Mock::given(method("GET"))
-        .and(path("/api/entries"))
+        .and(path("/api/v1/entries"))
         .and(header("authorization", "Bearer test-token"))
         .and(query_param("limit", "2"))
         .respond_with(
@@ -409,7 +409,7 @@ async fn every_request_carries_the_bearer_and_no_organization_or_test_header() {
     }
     let listing = requests
         .iter()
-        .find(|request| request.url.path() == "/api/entries")
+        .find(|request| request.url.path() == "/api/v1/entries")
         .unwrap();
     // The top of the caller's own drive names no drive and no path.
     assert!(listing.url.query_pairs().all(|(key, _)| key == "limit"));
@@ -420,7 +420,7 @@ async fn listing_another_drive_names_its_owner_and_the_path_inside_it() {
     let server = MockServer::start().await;
     let client = connected(&server).await;
     Mock::given(method("GET"))
-        .and(path("/api/entries"))
+        .and(path("/api/v1/entries"))
         .and(query_param("drive", "si:scout"))
         .and(query_param("path", "reports/2026"))
         .and(query_param("filter", "is:pdf"))
@@ -443,7 +443,7 @@ async fn creating_a_folder_names_its_drive_and_parent_path_and_sends_an_idempote
     let client = connected(&server).await;
 
     Mock::given(method("POST"))
-        .and(path("/api/entries"))
+        .and(path("/api/v1/entries"))
         .and(header("content-type", "application/json"))
         .and(body_json(json!({
             "name": "drafts",
@@ -456,7 +456,7 @@ async fn creating_a_folder_names_its_drive_and_parent_path_and_sends_an_idempote
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/entries"))
+        .and(path("/api/v1/entries"))
         .and(body_json(json!({"name": "top", "invitees": []})))
         .respond_with(ResponseTemplate::new(201).set_body_json(entry_document()))
         .expect(1)
@@ -479,7 +479,7 @@ async fn creating_a_folder_names_its_drive_and_parent_path_and_sends_an_idempote
     assert!(
         requests
             .iter()
-            .filter(|request| request.url.path() == "/api/entries")
+            .filter(|request| request.url.path() == "/api/v1/entries")
             .all(|request| request.headers.contains_key("idempotency-key"))
     );
 }
@@ -490,7 +490,7 @@ async fn an_upload_is_multipart_with_the_drive_destination_and_the_file() {
     let client = connected(&server).await;
 
     Mock::given(method("POST"))
-        .and(path("/api/uploads"))
+        .and(path("/api/v1/uploads"))
         .and(body_string_contains("name=\"drive\""))
         .and(body_string_contains("c:ada"))
         .and(body_string_contains("name=\"path\""))
@@ -513,7 +513,7 @@ async fn an_upload_is_multipart_with_the_drive_destination_and_the_file() {
 
     // The top of the caller's own drive sends neither a drive nor a path.
     Mock::given(method("POST"))
-        .and(path("/api/uploads"))
+        .and(path("/api/v1/uploads"))
         .and(body_string_contains("filename=\"top.md\""))
         .respond_with(ResponseTemplate::new(201).set_body_json(entry_document()))
         .expect(1)
@@ -527,7 +527,7 @@ async fn an_upload_is_multipart_with_the_drive_destination_and_the_file() {
     let top = requests
         .iter()
         .rev()
-        .find(|request| request.url.path() == "/api/uploads")
+        .find(|request| request.url.path() == "/api/v1/uploads")
         .unwrap();
     let body = String::from_utf8_lossy(&top.body);
     assert!(!body.contains("name=\"path\""), "{body}");
@@ -541,7 +541,7 @@ async fn entry_update_and_version_restore_accept_durable_retry_keys() {
     let version_id = "01a067ce-7f19-7790-820a-0be6b3d4f899";
 
     Mock::given(method("PATCH"))
-        .and(path(format!("/api/entries/{ENTRY_ID}")))
+        .and(path(format!("/api/v1/entries/{ENTRY_ID}")))
         .and(header("idempotency-key", "move-attempt-0001"))
         .and(body_json(json!({"name": "renamed.md"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(entry_document()))
@@ -549,7 +549,7 @@ async fn entry_update_and_version_restore_accept_durable_retry_keys() {
         .await;
     Mock::given(method("POST"))
         .and(path(format!(
-            "/api/entries/{ENTRY_ID}/versions/{version_id}/restore"
+            "/api/v1/entries/{ENTRY_ID}/versions/{version_id}/restore"
         )))
         .and(header("idempotency-key", "restore-version-attempt-0001"))
         .respond_with(ResponseTemplate::new(200).set_body_json(entry_document()))
@@ -580,7 +580,7 @@ async fn a_refusal_keeps_its_code_hint_request_id_and_retry_delay() {
     let client = connected(&server).await;
 
     Mock::given(method("POST"))
-        .and(path("/api/uploads"))
+        .and(path("/api/v1/uploads"))
         .respond_with(
             ResponseTemplate::new(429)
                 .insert_header("retry-after", "3600")
@@ -621,7 +621,7 @@ async fn effective_access_names_the_drive_its_paths_are_in() {
     let server = MockServer::start().await;
     let client = connected(&server).await;
     Mock::given(method("POST"))
-        .and(path("/api/permissions/effective"))
+        .and(path("/api/v1/permissions/effective"))
         .and(body_json(
             json!({"entry_ids": [], "paths": ["notes"], "drive": "c:ada"}),
         ))
@@ -654,7 +654,7 @@ async fn an_address_resolves_by_owner_id_and_path_and_follows_one_move() {
     let client = connected(&server).await;
 
     Mock::given(method("GET"))
-        .and(path("/api/paths/c:ada/notes/plan.md"))
+        .and(path("/api/v1/paths/c:ada/notes/plan.md"))
         .and(header("authorization", "Bearer test-token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(entry_document()))
         .expect(1)
@@ -671,9 +671,9 @@ async fn an_address_resolves_by_owner_id_and_path_and_follows_one_move() {
 
     // An id the owner gave up moves to the owner's uuid, once.
     Mock::given(method("GET"))
-        .and(path("/api/paths/c:old-ada/notes/plan.md"))
+        .and(path("/api/v1/paths/c:old-ada/notes/plan.md"))
         .respond_with(ResponseTemplate::new(308).set_body_json(json!({
-            "moved_to": format!("{}/api/paths/c:ada/notes/plan.md", server.uri()),
+            "moved_to": format!("{}/api/v1/paths/c:ada/notes/plan.md", server.uri()),
             "permanent_url": "https://briefcase.example/c:ada/notes/plan.md",
             "owner": {"uuid": "zQo", "id": "c:ada"}
         })))
@@ -681,7 +681,7 @@ async fn an_address_resolves_by_owner_id_and_path_and_follows_one_move() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/paths/zQo/notes/plan.md"))
+        .and(path("/api/v1/paths/zQo/notes/plan.md"))
         .respond_with(ResponseTemplate::new(200).set_body_json(entry_document()))
         .expect(1)
         .mount(&server)
@@ -691,7 +691,7 @@ async fn an_address_resolves_by_owner_id_and_path_and_follows_one_move() {
 
     // The top of a drive is its own address.
     Mock::given(method("GET"))
-        .and(path("/api/paths/si:scout"))
+        .and(path("/api/v1/paths/si:scout"))
         .respond_with(ResponseTemplate::new(200).set_body_json(entry_document()))
         .expect(1)
         .mount(&server)
@@ -704,17 +704,17 @@ async fn an_address_that_keeps_moving_is_refused_rather_than_chased() {
     let server = MockServer::start().await;
     let client = connected(&server).await;
     let moved = ResponseTemplate::new(308).set_body_json(json!({
-        "moved_to": format!("{}/api/paths/zQo/a.md", server.uri()),
+        "moved_to": format!("{}/api/v1/paths/zQo/a.md", server.uri()),
         "permanent_url": "https://briefcase.example/c:ada/a.md",
         "owner": {"uuid": "zQo", "id": "c:ada"}
     }));
     Mock::given(method("GET"))
-        .and(path("/api/paths/c:old/a.md"))
+        .and(path("/api/v1/paths/c:old/a.md"))
         .respond_with(moved.clone())
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/paths/zQo/a.md"))
+        .and(path("/api/v1/paths/zQo/a.md"))
         .respond_with(moved)
         .mount(&server)
         .await;
@@ -730,7 +730,7 @@ async fn a_hidden_entry_reads_exactly_like_a_missing_one() {
     let server = MockServer::start().await;
     let client = connected(&server).await;
     Mock::given(method("GET"))
-        .and(path("/api/paths/c:ada/private/notes.md"))
+        .and(path("/api/v1/paths/c:ada/private/notes.md"))
         .respond_with(not_found())
         .mount(&server)
         .await;
@@ -769,7 +769,7 @@ async fn reads_ask_for_exactly_the_bytes_and_addresses_ask_for_inline_content() 
     let client = connected(&server).await;
 
     Mock::given(method("GET"))
-        .and(path(format!("/api/entries/{ENTRY_ID}/content")))
+        .and(path(format!("/api/v1/entries/{ENTRY_ID}/content")))
         .and(header("range", "bytes=2-8"))
         .respond_with(
             ResponseTemplate::new(206)
@@ -789,7 +789,7 @@ async fn reads_ask_for_exactly_the_bytes_and_addresses_ask_for_inline_content() 
     assert_eq!(stream.bytes().await.unwrap(), b"otes.md");
 
     Mock::given(method("GET"))
-        .and(path("/api/paths/c:ada/notes/plan.md"))
+        .and(path("/api/v1/paths/c:ada/notes/plan.md"))
         .and(query_param("disposition", "inline"))
         .respond_with(ResponseTemplate::new(200).set_body_bytes(b"# plan".to_vec()))
         .expect(1)
@@ -807,7 +807,7 @@ async fn an_archive_is_listed_without_extracting_it() {
     let server = MockServer::start().await;
     let client = connected(&server).await;
     Mock::given(method("GET"))
-        .and(path(format!("/api/entries/{ENTRY_ID}/archive")))
+        .and(path(format!("/api/v1/entries/{ENTRY_ID}/archive")))
         .and(query_param("limit", "2"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "format": "zip",
@@ -836,7 +836,7 @@ async fn an_archive_is_listed_without_extracting_it() {
 async fn incoming_shares_use_the_selected_account_and_explicit_boolean() {
     let server = MockServer::start().await;
     let client = connected(&server).await;
-    let endpoint = "/api/accounts/si:scout/incoming-shares";
+    let endpoint = "/api/v1/accounts/si:scout/incoming-shares";
     Mock::given(method("GET"))
         .and(path(endpoint))
         .and(header("authorization", "Bearer test-token"))
@@ -874,7 +874,7 @@ async fn the_account_its_drives_and_what_others_shared_are_read_with_the_bearer(
     let client = connected(&server).await;
     let summary = json!({"uuid": "zQo", "id": "c:ada", "kind": "carbon", "display_name": "Ada", "pfp_url": null});
     Mock::given(method("GET"))
-        .and(path("/api/me"))
+        .and(path("/api/v1/me"))
         .and(header("authorization", "Bearer test-token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "uuid": "Sc0", "id": "si:scout", "kind": "silicon", "display_name": "Scout",
@@ -884,7 +884,7 @@ async fn the_account_its_drives_and_what_others_shared_are_read_with_the_bearer(
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/drives"))
+        .and(path("/api/v1/drives"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items": [
             {"owner": summary, "relation": "own",
              "root_id": "01a067ce-7f19-7790-820a-0be6b3d4f801",
@@ -894,7 +894,7 @@ async fn the_account_its_drives_and_what_others_shared_are_read_with_the_bearer(
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/shared"))
+        .and(path("/api/v1/shared"))
         .and(query_param("cursor", "next"))
         .and(query_param("limit", "10"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items": [
@@ -917,7 +917,7 @@ async fn the_account_its_drives_and_what_others_shared_are_read_with_the_bearer(
 async fn discovery_needs_no_credential() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/accounts"))
+        .and(path("/api/v1/accounts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "app_id": "briefcase",
             "accounts_url": "https://accounts.teamofsilicons.com",
@@ -943,7 +943,7 @@ async fn a_silicons_allow_list_is_read_and_changed_by_account() {
     let server = MockServer::start().await;
     let client = connected(&server).await;
     Mock::given(method("GET"))
-        .and(path("/api/silicons/si:scout/allowed-accounts"))
+        .and(path("/api/v1/silicons/si:scout/allowed-accounts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "silicon": {"uuid": "Sc0", "id": "si:scout", "kind": "silicon"},
             "items": [{"account": {"uuid": "b0b", "id": "c:bob", "kind": "carbon"},
@@ -953,13 +953,13 @@ async fn a_silicons_allow_list_is_read_and_changed_by_account() {
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
-        .and(path("/api/silicons/si:scout/allowed-accounts/c:bob"))
+        .and(path("/api/v1/silicons/si:scout/allowed-accounts/c:bob"))
         .respond_with(ResponseTemplate::new(201))
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("DELETE"))
-        .and(path("/api/silicons/si:scout/allowed-accounts/c:bob"))
+        .and(path("/api/v1/silicons/si:scout/allowed-accounts/c:bob"))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&server)
@@ -975,7 +975,7 @@ async fn usage_storage_and_the_bin_name_the_drive_they_are_for() {
     let server = MockServer::start().await;
     let client = connected(&server).await;
     Mock::given(method("GET"))
-        .and(path("/api/usage"))
+        .and(path("/api/v1/usage"))
         .and(query_param("drive", "si:scout"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "storage": {"used_bytes": 1, "limit_bytes": 2, "remaining_bytes": 1},
@@ -986,7 +986,7 @@ async fn usage_storage_and_the_bin_name_the_drive_they_are_for() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/bin"))
+        .and(path("/api/v1/bin"))
         .and(query_param("drive", "si:scout"))
         .and(query_param("limit", "5"))
         .respond_with(
@@ -996,7 +996,7 @@ async fn usage_storage_and_the_bin_name_the_drive_they_are_for() {
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
-        .and(path("/api/storage/configuration"))
+        .and(path("/api/v1/storage/configuration"))
         .and(header("idempotency-key", "storage-attempt-1"))
         .and(body_string_contains("\"drive\":\"si:scout\""))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1051,7 +1051,7 @@ async fn delegated_calls_carry_only_the_proof() {
     assert_eq!(manifest.scope(), "briefcase.folders.create");
     assert_eq!(DelegatedCreateFolder::SCOPE, "briefcase.folders.create");
     Mock::given(method("POST"))
-        .and(path("/api/obo/folders/create"))
+        .and(path("/api/v1/obo/folders/create"))
         .and(header("authorization", "Proof sap_waveform_proof"))
         .and(body_json(serde_json::to_value(&folder).unwrap()))
         .respond_with(ResponseTemplate::new(201).set_body_json(entry_document()))
@@ -1069,7 +1069,7 @@ async fn delegated_calls_carry_only_the_proof() {
         ..DelegatedListEntries::default()
     };
     Mock::given(method("POST"))
-        .and(path("/api/obo/entries/list"))
+        .and(path("/api/v1/obo/entries/list"))
         .and(body_json(
             json!({"parent_id": null, "path": null, "drive": "c:ada",
                               "filter": null, "cursor": null, "limit": null}),
@@ -1142,7 +1142,7 @@ async fn a_refused_delegated_call_is_never_retried() {
     let manifest = DelegatedManifest::new(&intent).unwrap();
     assert_eq!(manifest.scope(), "briefcase.link_access.update");
     Mock::given(method("POST"))
-        .and(path("/api/obo/link-access"))
+        .and(path("/api/v1/obo/link-access"))
         .and(header("authorization", "Proof sap_link_proof"))
         .and(body_json(serde_json::to_value(&intent).unwrap()))
         .respond_with(ResponseTemplate::new(403).set_body_json(json!({"error": {
@@ -1172,7 +1172,7 @@ async fn the_byte_transfer_carries_only_its_capability() {
     .unwrap();
     let upload_id = uuid::Uuid::new_v4();
     Mock::given(method("PUT"))
-        .and(path(format!("/api/obo/uploads/{upload_id}/content")))
+        .and(path(format!("/api/v1/obo/uploads/{upload_id}/content")))
         .and(header("x-briefcase-upload-capability", "cap_secret"))
         .and(header("content-length", "5"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1219,7 +1219,7 @@ async fn shares_go_to_accounts_and_link_reads_never_carry_the_bearer() {
         expires_in_minutes: None,
     };
     Mock::given(method("POST"))
-        .and(path(format!("/api/entries/{id}/invitations")))
+        .and(path(format!("/api/v1/entries/{id}/invitations")))
         .and(header("authorization", "Bearer private-bearer"))
         .and(header("idempotency-key", "share-attempt-1"))
         .and(body_json(
@@ -1244,7 +1244,7 @@ async fn shares_go_to_accounts_and_link_reads_never_carry_the_bearer() {
     assert_eq!(invitation.invitation.principal.id(), "Sc0");
 
     Mock::given(method("GET"))
-        .and(path(format!("/api/entries/{id}/invitations")))
+        .and(path(format!("/api/v1/entries/{id}/invitations")))
         .and(query_param("cursor", &next))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"items": [], "next_cursor": null})),
@@ -1262,7 +1262,7 @@ async fn shares_go_to_accounts_and_link_reads_never_carry_the_bearer() {
     );
 
     Mock::given(method("GET"))
-        .and(path("/api/public/c:ada/talks/movie.mp4"))
+        .and(path("/api/v1/public/c:ada/talks/movie.mp4"))
         .and(query_param("view", "inline"))
         .and(header("range", "bytes=4-7"))
         .respond_with(
@@ -1282,9 +1282,9 @@ async fn shares_go_to_accounts_and_link_reads_never_carry_the_bearer() {
 
     // A link under an id the owner gave up moves to the owner's uuid.
     Mock::given(method("GET"))
-        .and(path("/api/public/c:old-ada/talks"))
+        .and(path("/api/v1/public/c:old-ada/talks"))
         .respond_with(ResponseTemplate::new(308).set_body_json(json!({
-            "moved_to": format!("{}/api/public/c:ada/talks", server.uri()),
+            "moved_to": format!("{}/api/v1/public/c:ada/talks", server.uri()),
             "permanent_url": "https://briefcase.example/c:ada/talks",
             "owner": {"uuid": "zQo", "id": "c:ada"}
         })))
@@ -1292,7 +1292,7 @@ async fn shares_go_to_accounts_and_link_reads_never_carry_the_bearer() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/public/zQo/talks"))
+        .and(path("/api/v1/public/zQo/talks"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": id, "name": "talks", "path": "talks", "entry_type": "folder",
             "content_type": null, "size": null
@@ -1313,7 +1313,7 @@ async fn shares_go_to_accounts_and_link_reads_never_carry_the_bearer() {
     assert!(
         requests
             .iter()
-            .filter(|request| request.url.path().starts_with("/api/public/"))
+            .filter(|request| request.url.path().starts_with("/api/v1/public/"))
             .all(|request| !request.headers.contains_key("authorization")),
         "link reads must never leak a configured bearer"
     );
@@ -1324,14 +1324,14 @@ async fn shares_go_to_accounts_and_link_reads_never_carry_the_bearer() {
 async fn every_request_opts_out_of_telemetry_and_nothing_is_ever_sent() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/accounts"))
+        .and(path("/api/v1/accounts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "app_id": "briefcase", "accounts_url": "https://accounts.example", "delegated_scopes": []
         })))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path(format!("/api/entries/{ENTRY_ID}")))
+        .and(path(format!("/api/v1/entries/{ENTRY_ID}")))
         .respond_with(ResponseTemplate::new(404).set_body_json(json!({
             "error": {"code": "not_found", "message": "The requested resource was not found."}
         })))
@@ -1361,7 +1361,7 @@ async fn every_request_opts_out_of_telemetry_and_nothing_is_ever_sent() {
     let requests = server.received_requests().await.unwrap();
     assert_eq!(requests.len(), 4);
     for request in &requests {
-        assert_ne!(request.url.path(), "/api/telemetry");
+        assert_ne!(request.url.path(), "/api/v1/telemetry");
         assert_eq!(request.headers["x-briefcase-telemetry"], "off");
         assert!(!request.headers.contains_key("x-briefcase-source"));
     }
@@ -1384,7 +1384,7 @@ async fn expiring_shares_and_self_destruct_use_the_contracted_shapes() {
         "access": ["read"], "inherit": true, "expires_at": "2026-10-25T10:00:00Z"});
 
     Mock::given(method("POST"))
-        .and(path(format!("/api/entries/{id}/invitations")))
+        .and(path(format!("/api/v1/entries/{id}/invitations")))
         .and(body_json(
             json!({"principal": {"type": "carbon", "id": "c:alex"},
             "access": ["read"], "inherit": true, "expires_in_minutes": 90}),
@@ -1416,7 +1416,7 @@ async fn expiring_shares_and_self_destruct_use_the_contracted_shapes() {
         (ExpiryChange::Permanent, json!({"permanent": true})),
     ] {
         Mock::given(method("PATCH"))
-            .and(path(format!("/api/entries/{id}/invitations/{grant}")))
+            .and(path(format!("/api/v1/entries/{id}/invitations/{grant}")))
             .and(header("idempotency-key", "expiring-change"))
             .and(body_json(body))
             .respond_with(ResponseTemplate::new(200).set_body_json(invitation.clone()))
@@ -1435,7 +1435,7 @@ async fn expiring_shares_and_self_destruct_use_the_contracted_shapes() {
     }
 
     Mock::given(method("PUT"))
-        .and(path(format!("/api/entries/{id}/link-access")))
+        .and(path(format!("/api/v1/entries/{id}/link-access")))
         .and(body_json(
             json!({"enabled": true, "expires_in_minutes": 60}),
         ))
@@ -1454,7 +1454,7 @@ async fn expiring_shares_and_self_destruct_use_the_contracted_shapes() {
     assert_eq!(link.expires_at.as_deref(), Some("2026-10-25T11:00:00Z"));
 
     Mock::given(method("DELETE"))
-        .and(path(format!("/api/entries/{id}/self-destruct")))
+        .and(path(format!("/api/v1/entries/{id}/self-destruct")))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&server)
@@ -1464,7 +1464,7 @@ async fn expiring_shares_and_self_destruct_use_the_contracted_shapes() {
     let mut document = entry_document();
     document["self_destruct_at"] = json!("2026-10-25T12:00:00Z");
     Mock::given(method("POST"))
-        .and(path("/api/uploads"))
+        .and(path("/api/v1/uploads"))
         .and(body_string_contains("name=\"self_destruct_minutes\""))
         .respond_with(ResponseTemplate::new(201).set_body_json(document))
         .expect(1)

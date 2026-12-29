@@ -33,14 +33,14 @@ const sentence = (item: Notification) => {
 
 export function Inbox() {
   const cache = useQueryClient();
-  const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api.get<{ items: Notification[]; unread_count: number }>("/notifications") });
+  const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api.get<{ items: Notification[]; unread_count: number }>("/v1/notifications") });
   const unread = inbox.data?.unread_count ?? 0;
   const days = new Map<string, Notification[]>();
   for (const item of inbox.data?.items ?? []) {
     const key = dayOf(item.created_at);
     days.set(key, [...(days.get(key) ?? []), item]);
   }
-  const markAllRead = () => void api.post("/notifications/read", {}).then(() => Promise.all([cache.invalidateQueries({ queryKey: ["inbox"] }), cache.invalidateQueries({ queryKey: ["notifications-unread"] })])).catch(notify.error);
+  const markAllRead = () => void api.post("/v1/notifications/read", {}).then(() => Promise.all([cache.invalidateQueries({ queryKey: ["inbox"] }), cache.invalidateQueries({ queryKey: ["notifications-unread"] })])).catch(notify.error);
   return <>
     <PageBar title="Notifications" actions={<Button variant="secondary" size="sm" disabled={!unread} onClick={markAllRead}>Mark All Read</Button>} />
     <Page>

@@ -12,7 +12,7 @@ test("incoming shares are open by default and the recipient can restrict and reo
     await signIn(await sender.newPage(), accounts.carbon.email, "/files");
     const allow = page.getByRole("switch", { name: "Allow shares from anyone" });
     await expect(allow).toBeChecked();
-    const shareNewFolder = () => sender.request.post(`${BASE}/api/entries`, {
+    const shareNewFolder = () => sender.request.post(`${BASE}/api/v1/entries`, {
       headers: sameOrigin({ "Idempotency-Key": randomUUID() }),
       data: {
         name: `incoming-${randomUUID()}`,
@@ -24,13 +24,13 @@ test("incoming shares are open by default and the recipient can restrict and reo
     await expect(allow).not.toBeChecked();
     await page.reload();
     await expect(allow).not.toBeChecked();
-    const uploaded = await sender.request.post(`${BASE}/api/uploads`, {
+    const uploaded = await sender.request.post(`${BASE}/api/v1/uploads`, {
       headers: sameOrigin({ "Idempotency-Key": randomUUID() }),
       multipart: { file: { name: `review-${randomUUID()}.txt`, mimeType: "text/plain", buffer: Buffer.from("Approved file contents") } },
     });
     expect(uploaded.status()).toBe(201);
     const firstFile = await uploaded.json();
-    const first = await sender.request.post(`${BASE}/api/entries/${firstFile.id}/invitations`, {
+    const first = await sender.request.post(`${BASE}/api/v1/entries/${firstFile.id}/invitations`, {
       headers: sameOrigin({ "Idempotency-Key": randomUUID() }),
       data: { principal: { type: "carbon", id: accounts.friend.id }, access: ["read"], inherit: false },
     });
@@ -38,8 +38,8 @@ test("incoming shares are open by default and the recipient can restrict and reo
     const second = await shareNewFolder();
     expect(second.status()).toBe(201);
     const secondFolder = await second.json();
-    const read = (id: string) => context.request.get(`${BASE}/api/entries/${id}`);
-    const download = () => context.request.get(`${BASE}/api/entries/${firstFile.id}/download`);
+    const read = (id: string) => context.request.get(`${BASE}/api/v1/entries/${id}`);
+    const download = () => context.request.get(`${BASE}/api/v1/entries/${firstFile.id}/download`);
     expect((await download()).status()).toBe(404);
     await page.getByRole("link", { name: /Review incoming shares/ }).click();
     const pending = page.getByRole("region", { name: /Pending shares/ });
@@ -66,15 +66,15 @@ test("incoming shares are open by default and the recipient can restrict and reo
     await senders.getByRole("button", { name: "Remove" }).click();
     await expect(senders.getByRole("button", { name: "Remove" })).toHaveCount(0);
 
-    const connected = await context.request.put(`${BASE}/api/contacts/connection`, {
+    const connected = await context.request.put(`${BASE}/api/v1/contacts/connection`, {
       headers: sameOrigin(), data: { enabled: true },
     });
     expect(connected.ok()).toBeTruthy();
-    const contact = await context.request.post(`${BASE}/api/contacts`, {
+    const contact = await context.request.post(`${BASE}/api/v1/contacts`, {
       headers: sameOrigin(), data: { id: accounts.carbon.id, name: "Incoming share sender", trust: 1 },
     });
     expect(contact.ok()).toBeTruthy();
-    const disconnected = await context.request.put(`${BASE}/api/contacts/connection`, {
+    const disconnected = await context.request.put(`${BASE}/api/v1/contacts/connection`, {
       headers: sameOrigin(), data: { enabled: false },
     });
     expect(disconnected.ok()).toBeTruthy();

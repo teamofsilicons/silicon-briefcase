@@ -353,7 +353,7 @@
                                 "Statements": [
                                   {
                                     "ByteMatchStatement": {
-                                      "SearchString": "/api/uploads",
+                                      "SearchString": "/api/v1/uploads",
                                       "FieldToMatch": {
                                         "UriPath": {}
                                       },
@@ -368,7 +368,7 @@
                                   },
                                   {
                                     "ByteMatchStatement": {
-                                      "SearchString": "/api/obo/files",
+                                      "SearchString": "/api/v1/obo/files",
                                       "FieldToMatch": {
                                         "UriPath": {}
                                       },

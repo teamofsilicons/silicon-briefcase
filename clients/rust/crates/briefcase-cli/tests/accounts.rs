@@ -16,7 +16,7 @@ use wiremock::{
 
 async fn device_authorization(accounts: &MockServer, expires_in: u64) {
     Mock::given(method("POST"))
-        .and(path("/device/authorize"))
+        .and(path("/v1/device/authorize"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "device_code": "sad_device_secret",
             "user_code": "WDJB-MJHT",
@@ -46,7 +46,7 @@ async fn a_carbon_signs_in_with_a_device_code_through_pending_and_slow_down() {
     device_authorization(&accounts, 600).await;
     let poll = || {
         Mock::given(method("POST"))
-            .and(path("/oauth/token"))
+            .and(path("/v1/oauth/token"))
             .and(body_string_contains("device_code=sad_device_secret"))
             .and(body_string_contains("client_id=briefcase"))
     };
@@ -109,7 +109,7 @@ async fn a_carbon_signs_in_with_a_device_code_through_pending_and_slow_down() {
         .await
         .unwrap()
         .into_iter()
-        .find(|request| request.url.path() == "/device/authorize")
+        .find(|request| request.url.path() == "/v1/device/authorize")
         .unwrap();
     let body: Value = serde_json::from_slice(&authorize.body).unwrap();
     assert_eq!(body["client_id"], "briefcase");
@@ -136,7 +136,7 @@ async fn a_denied_device_code_is_refused_and_nothing_is_saved() {
     let service = briefcase_service(&accounts.uri()).await;
     device_authorization(&accounts, 600).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .respond_with(oauth_error(400, "access_denied", "Denied."))
         .mount(&accounts)
         .await;
@@ -168,7 +168,7 @@ async fn an_expired_device_code_stops_the_wait() {
     let service = briefcase_service(&accounts.uri()).await;
     device_authorization(&accounts, 2).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .respond_with(oauth_error(
             400,
             "authorization_pending",
@@ -201,7 +201,7 @@ async fn a_device_sign_in_falls_back_when_briefcase_does_not_ask_for_email() {
     let accounts = MockServer::start().await;
     let service = briefcase_service(&accounts.uri()).await;
     Mock::given(method("POST"))
-        .and(path("/device/authorize"))
+        .and(path("/v1/device/authorize"))
         .and(body_string_contains("\"scope\""))
         .respond_with(ResponseTemplate::new(400).set_body_json(json!({"error": {
             "code": "invalid_scope",
@@ -213,7 +213,7 @@ async fn a_device_sign_in_falls_back_when_briefcase_does_not_ask_for_email() {
         .await;
     device_authorization(&accounts, 600).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tokens("access", "sar_x")))
         .mount(&accounts)
         .await;
@@ -240,7 +240,7 @@ async fn a_silicon_signs_in_with_a_short_lived_token_on_standard_input() {
     let accounts = MockServer::start().await;
     let service = briefcase_service(&accounts.uri()).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains(
             "grant_type=urn%3Asilicon%3Aparams%3Aoauth%3Agrant-type%3Aslt",
         ))
@@ -276,7 +276,7 @@ async fn a_silicon_signs_in_with_a_short_lived_token_on_standard_input() {
         .await
         .unwrap()
         .into_iter()
-        .find(|request| request.url.path() == "/oauth/token")
+        .find(|request| request.url.path() == "/v1/oauth/token")
         .unwrap();
     assert!(!String::from_utf8_lossy(&request.body).contains("client_secret"));
     assert!(!request.headers.contains_key("authorization"));
@@ -285,7 +285,7 @@ async fn a_silicon_signs_in_with_a_short_lived_token_on_standard_input() {
     let positional = MockServer::start().await;
     let service = briefcase_service(&positional.uri()).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("slt=slt_positional"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tokens("access-p", "sar_p")))
         .expect(1)
@@ -332,7 +332,7 @@ async fn every_refused_short_lived_token_says_why_and_how_to_get_a_fresh_one() {
         let accounts = MockServer::start().await;
         let service = briefcase_service(&accounts.uri()).await;
         Mock::given(method("POST"))
-            .and(path("/oauth/token"))
+            .and(path("/v1/oauth/token"))
             .respond_with(oauth_error(400, "invalid_grant", description))
             .mount(&accounts)
             .await;
@@ -406,10 +406,10 @@ async fn a_mismatched_deployment_is_refused_before_the_token_is_spent() {
         assert_eq!(request.url.path(), "/.well-known/openid-configuration");
     }
 
-    // A Briefcase from before Silicon Accounts has no /api/accounts.
+    // A Briefcase from before Silicon Accounts has no /api/v1/accounts.
     let old = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/api/accounts"))
+        .and(path("/api/v1/accounts"))
         .respond_with(ResponseTemplate::new(404))
         .mount(&old)
         .await;
@@ -453,7 +453,7 @@ async fn signing_in_with_a_token_override_or_an_empty_token_is_refused_locally()
 
 async fn listing(service: &MockServer, token: &str) {
     Mock::given(method("GET"))
-        .and(path("/api/entries"))
+        .and(path("/api/v1/entries"))
         .and(header("authorization", format!("Bearer {token}").as_str()))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"items": [], "next_cursor": null})),
@@ -467,7 +467,7 @@ async fn an_expiring_sign_in_is_refreshed_and_the_new_pair_saved_before_it_is_us
     let accounts = MockServer::start().await;
     let service = briefcase_service(&accounts.uri()).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("grant_type=refresh_token"))
         .and(body_string_contains("refresh_token=sar_one"))
         .and(body_string_contains("client_id=briefcase"))
@@ -493,7 +493,7 @@ async fn concurrent_commands_refresh_once_because_a_used_refresh_token_ends_the_
     let accounts = MockServer::start().await;
     let service = briefcase_service(&accounts.uri()).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("refresh_token=sar_one"))
         .respond_with(
             ResponseTemplate::new(200)
@@ -505,7 +505,7 @@ async fn concurrent_commands_refresh_once_because_a_used_refresh_token_ends_the_
         .mount(&accounts)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .respond_with(oauth_error(
             400,
             "invalid_grant",
@@ -552,7 +552,7 @@ async fn a_refused_refresh_signs_the_profile_out_and_says_why() {
     let accounts = MockServer::start().await;
     let service = briefcase_service(&accounts.uri()).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .respond_with(oauth_error(
             400,
             "invalid_grant",
@@ -585,7 +585,7 @@ async fn a_refused_refresh_signs_the_profile_out_and_says_why() {
 async fn logout_revokes_the_refresh_token_with_the_client_id_and_forgets_the_sign_in() {
     let accounts = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .and(body_string_contains("token=sar_one"))
         .and(body_string_contains("token_type_hint=refresh_token"))
         .and(body_string_contains("client_id=briefcase"))
@@ -594,7 +594,7 @@ async fn logout_revokes_the_refresh_token_with_the_client_id_and_forgets_the_sig
         .mount(&accounts)
         .await;
     let home = Home::new();
-    home.sign_in("http://127.0.0.1:9/api/", &accounts.uri(), 1800);
+    home.sign_in("http://127.0.0.1:9/api/v1/", &accounts.uri(), 1800);
     let output = briefcase(&home, &["--json", "logout"], &[]).await;
     assert!(output.status.success(), "{}", stderr(&output));
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -621,7 +621,7 @@ async fn logout_still_forgets_the_sign_in_when_silicon_accounts_cannot_be_reache
     let closed = format!("http://{}", listener.local_addr().unwrap());
     drop(listener);
     let home = Home::new();
-    home.sign_in("http://127.0.0.1:9/api/", &closed, 1800);
+    home.sign_in("http://127.0.0.1:9/api/v1/", &closed, 1800);
     let output = briefcase(&home, &["--json", "logout"], &[]).await;
     assert!(output.status.success(), "{}", stderr(&output));
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -646,7 +646,7 @@ async fn login_status_verifies_with_briefcase_unless_offline() {
     let accounts = MockServer::start().await;
     let service = briefcase_service(&accounts.uri()).await;
     Mock::given(method("GET"))
-        .and(path("/api/me"))
+        .and(path("/api/v1/me"))
         .and(header("authorization", "Bearer access-one"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "uuid": "zQo", "id": "c:ada-renamed", "kind": "carbon",
@@ -692,7 +692,7 @@ async fn login_status_reports_a_sign_in_briefcase_refuses_as_signed_out() {
     let accounts = MockServer::start().await;
     let service = briefcase_service(&accounts.uri()).await;
     Mock::given(method("GET"))
-        .and(path("/api/me"))
+        .and(path("/api/v1/me"))
         .respond_with(ResponseTemplate::new(401).set_body_json(json!({"error": {
             "code": "token_revoked",
             "message": "This sign-in was ended at Silicon Accounts."
@@ -700,7 +700,7 @@ async fn login_status_reports_a_sign_in_briefcase_refuses_as_signed_out() {
         .mount(&service)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tokens("access-two", "sar_two")))
         .mount(&accounts)
         .await;
@@ -721,7 +721,7 @@ async fn a_sign_in_from_before_silicon_accounts_reads_as_signed_out_and_never_cr
     std::fs::create_dir_all(home.state()).unwrap();
     std::fs::write(
         home.state().join("config.json"),
-        r#"{"current_profile":"default","profiles":{"default":{"url":"https://backend.briefcase.teamofsilicons.com/api/","org":"tos"}}}"#,
+        r#"{"current_profile":"default","profiles":{"default":{"url":"https://backend.briefcase.teamofsilicons.com/api/v1/","org":"tos"}}}"#,
     )
     .unwrap();
     std::fs::write(
@@ -753,7 +753,7 @@ async fn an_unreadable_credentials_file_is_reported_and_set_aside_by_the_next_si
     let accounts = MockServer::start().await;
     let service = briefcase_service(&accounts.uri()).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tokens("access", "sar_new")))
         .mount(&accounts)
         .await;
@@ -819,7 +819,7 @@ async fn discovery_works_signed_out_offline_in_an_empty_home_and_writes_nothing(
             "name": "Briefcase",
             "client_id": "briefcase",
             "accounts_url": "https://backend.accounts.teamofsilicons.com",
-            "api_url": "https://backend.briefcase.teamofsilicons.com/api/",
+            "api_url": "https://backend.briefcase.teamofsilicons.com/api/v1/",
             "web_url": "https://briefcase.teamofsilicons.com",
             "version": env!("CARGO_PKG_VERSION"),
             "contract_version": "5.5.0",
@@ -865,7 +865,7 @@ async fn discovery_works_signed_out_offline_in_an_empty_home_and_writes_nothing(
     .await;
     let local: Value = serde_json::from_slice(&local.stdout).unwrap();
     assert_eq!(local["accounts_url"], "http://localhost:9589");
-    assert_eq!(local["api_url"], "http://127.0.0.1:4101/api/");
+    assert_eq!(local["api_url"], "http://127.0.0.1:4101/api/v1/");
 
     assert!(!home.state().exists(), "discovery must not create state");
     assert_eq!(std::fs::read_dir(home.home()).unwrap().count(), 0);
@@ -955,7 +955,7 @@ async fn a_changed_address_asks_for_a_new_sign_in_and_sends_the_old_one_nowhere(
 async fn a_sign_in_of_an_older_release_asks_for_a_new_one() {
     let home = Home::new();
     home.sign_in(
-        "https://api.briefcase.teamofsilicons.com/api/",
+        "https://api.briefcase.teamofsilicons.com/api/v1/",
         "https://accounts.teamofsilicons.com",
         1800,
     );
@@ -963,7 +963,7 @@ async fn a_sign_in_of_an_older_release_asks_for_a_new_one() {
     std::fs::write(
         home.state().join("config.json"),
         r#"{"current_profile":"default","profiles":{"default":{
-            "url":"https://api.briefcase.teamofsilicons.com/api/",
+            "url":"https://api.briefcase.teamofsilicons.com/api/v1/",
             "accounts_url":"https://accounts.teamofsilicons.com"}}}"#,
     )
     .unwrap();
@@ -975,7 +975,7 @@ async fn a_sign_in_of_an_older_release_asks_for_a_new_one() {
         error["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("https://backend.briefcase.teamofsilicons.com/api/")
+            .contains("https://backend.briefcase.teamofsilicons.com/api/v1/")
     );
 }
 
@@ -984,7 +984,7 @@ async fn addresses_are_checked_before_they_are_used_or_saved() {
     let home = Home::new();
     for bad in [
         "http://backend.accounts.example",
-        "https://backend.accounts.example",
+        "https://backend.accounts.example/v1",
         "https://user:secret@backend.accounts.example",
         "backend.accounts.example",
     ] {
@@ -1131,7 +1131,7 @@ async fn commands_send_no_telemetry_and_opt_out_of_older_services() {
     let requests = service.received_requests().await.unwrap();
     assert!(!requests.is_empty());
     for request in &requests {
-        assert_ne!(request.url.path(), "/api/telemetry");
+        assert_ne!(request.url.path(), "/api/v1/telemetry");
         assert_eq!(request.headers["x-briefcase-telemetry"], "off");
         assert!(!request.headers.contains_key("x-briefcase-source"));
     }
@@ -1140,7 +1140,7 @@ async fn commands_send_no_telemetry_and_opt_out_of_older_services() {
 #[tokio::test]
 async fn turning_telemetry_on_or_off_still_succeeds_and_changes_nothing() {
     let home = Home::new();
-    home.sign_in("http://127.0.0.1:9/api/", "http://127.0.0.1:9", 3600);
+    home.sign_in("http://127.0.0.1:9/api/v1/", "http://127.0.0.1:9", 3600);
     let before = std::fs::read(home.state().join("config.json")).unwrap();
     for arguments in [
         ["config", "set", "telemetry", "on"].as_slice(),

@@ -20,5 +20,5 @@ test("fuzzy filtering handles transposition, partial IDs, accents and multiword 
 test("saved details override the profile without changing immutable identity", () => {
   const saved = contactPerson({ uuid: "stable", account: person("stable", { display_name: "Public", pfp_url: "https://example.test/public.png" }), name: "My friend", trust: 7, photo_id: "photo" });
   assert.equal(saved.uuid, "stable"); assert.equal(saved.display_name, "My friend");
-  assert.equal(saved.pfp_url, "/api/contacts/photos/photo"); assert.equal(saved.contact?.trust, 7);
+  assert.equal(saved.pfp_url, "/api/v1/contacts/photos/photo"); assert.equal(saved.contact?.trust, 7);
 });
