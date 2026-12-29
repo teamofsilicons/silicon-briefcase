@@ -26,6 +26,11 @@ A request passes these places:
 
 **The worker** sends invitation emails from the outbox. Other file changes are recorded only in the audit log. It takes jobs from tables in the database, so nothing is lost when it stops. It never opens untrusted documents itself. A separate function without secrets does that: [`deploy/render`](../deploy/render/README.md).
 
+Each published version queues its preview in the same transaction. PostgreSQL wakes the worker
+for uploads, invitation emails and expiry changes. A separate listener uses one connection.
+The worker checks deadlines at startup, after reconnecting and at least once a minute.
+It compares the full search, preview and storage tables hourly.
+
 Apps can set `self_destruct_minutes` when [reserving a new upload](../docs/obo.md). The timer starts at commit.
 
 Accounts tells Briefcase about changed names, photos and ended accounts at `POST /webhook/` (`api/handlers/accounts.rs`).

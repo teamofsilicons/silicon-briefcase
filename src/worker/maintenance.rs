@@ -143,7 +143,8 @@ pub(crate) async fn run(pool: &PgPool) -> Result<MaintenanceStats, sqlx::Error> 
            FROM briefcase.entry_versions AS version \
            JOIN briefcase.entries AS entry ON entry.org_id = version.org_id AND entry.entry_id = version.entry_id \
           GROUP BY version.org_id, entry.owner_type, entry.owner_id \
-         ON CONFLICT (org_id, actor_type, actor_id) DO UPDATE SET stored_bytes = EXCLUDED.stored_bytes",
+         ON CONFLICT (org_id, actor_type, actor_id) DO UPDATE SET stored_bytes = EXCLUDED.stored_bytes \
+           WHERE briefcase.actor_storage_usage.stored_bytes IS DISTINCT FROM EXCLUDED.stored_bytes",
     )
     .execute(&mut *transaction)
     .await?

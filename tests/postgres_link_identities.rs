@@ -157,7 +157,7 @@ impl World {
         sqlx::query(
             "INSERT INTO briefcase.entry_previews (org_id, entry_id, version_id) \
              SELECT org_id, entry_id, current_version_id FROM briefcase.entries \
-              WHERE current_version_id IS NOT NULL",
+              WHERE current_version_id IS NOT NULL ON CONFLICT (org_id,entry_id) DO NOTHING",
         )
         .execute(&mut world.superuser().await?)
         .await?;

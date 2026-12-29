@@ -133,10 +133,16 @@ where
         ..CleanupStats::default()
     };
 
+    // Finish in-flight claims, but stop issuing queries once the queue runs dry.
+    let empty = std::sync::atomic::AtomicBool::new(false);
     let mut operations = stream::iter(0..batch_size)
         .map(|_| async {
+            if empty.load(std::sync::atomic::Ordering::Relaxed) {
+                return Ok::<Option<ProcessOutcome>, CleanupBatchError>(None);
+            }
             let lease_token = Uuid::now_v7();
             let Some(job) = claim_one(pool, lease_token, lease_duration_millis).await? else {
+                empty.store(true, std::sync::atomic::Ordering::Relaxed);
                 return Ok::<Option<ProcessOutcome>, CleanupBatchError>(None);
             };
             process_claimed(

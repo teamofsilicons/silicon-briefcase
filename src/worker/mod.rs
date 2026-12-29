@@ -12,6 +12,7 @@ mod outbox;
 mod policy;
 pub(crate) mod previews;
 mod staging_cleanup;
+mod wake;
 
 use std::{io, time::Duration};
 
@@ -19,7 +20,7 @@ use anyhow::Context as _;
 use sqlx::{PgPool, Postgres, pool::PoolConnection};
 use tokio::{
     signal,
-    time::{MissedTickBehavior, interval},
+    time::{Instant, sleep},
 };
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
@@ -135,18 +136,16 @@ impl WorkerRuntime {
         O: ObjectStore + ?Sized,
     {
         let email = email::Sender::from_environment()?;
-        let mut poll_timer = interval(self.settings.poll_interval);
-        poll_timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-
-        let urgent = async {
-            loop {
-                tokio::select! {
-                    () = stop.cancelled() => return,
-                    _ = poll_timer.tick() => {}
-                }
-                // Lifetimes run on the fast tick: a self-destructing file
-                // should be gone within a poll interval of its deadline.
+        let wake = wake::Wake::default();
+        let expiry = async {
+            while wake::due(pool, wake::EXPIRY, &wake.expiry, stop).await {
                 Self::sweep_lifetimes(pool, self.batch_size).await;
+                // A due row can still be locked by a writer or another worker.
+                sleep(Duration::from_millis(25)).await;
+            }
+        };
+        let mail = async {
+            while wake::due(pool, wake::MAIL, &wake.mail, stop).await {
                 if let Err(error) = outbox::process_batch(
                     pool,
                     &email,
@@ -161,7 +160,9 @@ impl WorkerRuntime {
                         error_code = error.code(),
                         "outbox batch failed"
                     );
+                    sleep(Duration::from_secs(1)).await;
                 }
+                sleep(Duration::from_millis(25)).await;
             }
         };
 
@@ -170,7 +171,15 @@ impl WorkerRuntime {
         // email or a file's deletion. Neither may run inside the other's branch, where it would
         // keep the other from finishing while that one holds the connections it waits for.
         let work = async {
-            tokio::join!(urgent, self.maintain(pool, objects, gemini, reader, stop));
+            let listen = async {
+                tokio::select! { () = stop.cancelled() => {}, () = wake.listen(pool) => {} }
+            };
+            tokio::join!(
+                listen,
+                expiry,
+                mail,
+                self.maintain(pool, objects, gemini, reader, stop, &wake)
+            );
         };
         tokio::pin!(work);
         tokio::select! {
@@ -198,20 +207,41 @@ impl WorkerRuntime {
         gemini: Option<&GeminiEmbeddingService>,
         reader: Option<&RenderFunction>,
         stop: &CancellationToken,
+        wake: &wake::Wake,
     ) where
         O: ObjectStore + ?Sized,
     {
-        let mut timer = interval(self.settings.maintenance_interval);
-        timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let mut reconcile = Instant::now();
+        let mut next = Instant::now();
         loop {
-            tokio::select! {
+            let periodic = tokio::select! {
                 () = stop.cancelled() => return,
-                _ = timer.tick() => {}
+                () = tokio::time::sleep_until(next) => true,
+                () = wake.preview.notified() => false,
+            };
+            if periodic {
+                next = Instant::now() + self.settings.maintenance_interval.min(wake::MAX_SLEEP);
+                if Instant::now() < reconcile
+                    && matches!(wake::pending(pool, gemini.is_some()).await, Ok(false))
+                {
+                    continue;
+                }
             }
             match OnlyCopy::take(pool, MAINTENANCE_LOCK).await {
                 Ok(Some(mut only)) => {
-                    self.run_maintenance(pool, objects, gemini, reader, &mut only, stop)
-                        .await;
+                    if Instant::now() >= reconcile && Self::reconcile(pool).await {
+                        reconcile = Instant::now() + Duration::from_secs(3600);
+                    }
+                    self.run_maintenance(
+                        pool,
+                        objects,
+                        gemini,
+                        reader,
+                        &mut only,
+                        stop,
+                        &wake.preview,
+                    )
+                    .await;
                 }
                 Ok(None) => debug!(
                     event = "worker_maintenance_elsewhere",
@@ -244,18 +274,7 @@ impl WorkerRuntime {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
-    async fn run_maintenance<O>(
-        &self,
-        pool: &PgPool,
-        objects: &O,
-        gemini: Option<&GeminiEmbeddingService>,
-        reader: Option<&RenderFunction>,
-        only: &mut OnlyCopy,
-        stop: &CancellationToken,
-    ) where
-        O: ObjectStore + ?Sized,
-    {
+    async fn reconcile(pool: &PgPool) -> bool {
         if let Ok(stats) = maintenance::run(pool).await {
             info!(
                 event = "worker_maintenance_completed",
@@ -267,14 +286,30 @@ impl WorkerRuntime {
                 reconciled_actor_usage = stats.reconciled_actor_usage,
                 "worker database maintenance completed"
             );
+            true
         } else {
             error!(
                 event = "worker_maintenance_failed",
                 error_code = "maintenance_database_error",
                 "worker database maintenance failed"
             );
+            false
         }
+    }
 
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+    async fn run_maintenance<O>(
+        &self,
+        pool: &PgPool,
+        objects: &O,
+        gemini: Option<&GeminiEmbeddingService>,
+        reader: Option<&RenderFunction>,
+        only: &mut OnlyCopy,
+        stop: &CancellationToken,
+        preview: &tokio::sync::Notify,
+    ) where
+        O: ObjectStore + ?Sized,
+    {
         if stop.is_cancelled() || !only.still().await {
             return;
         }
@@ -299,6 +334,11 @@ impl WorkerRuntime {
             return;
         }
         if let Ok(stats) = previews::run(pool, objects, reader, self.batch_size).await {
+            if stats.generated > 0
+                && stats.generated + stats.deferred >= self.batch_size.unsigned_abs()
+            {
+                preview.notify_one();
+            }
             info!(
                 event = "preview_generation_completed",
                 generated = stats.generated,

@@ -306,13 +306,15 @@ async fn public_photos_load_directly_and_revalidate() -> anyhow::Result<()> {
 
     // Then its small copy, under a tag of its own, so a browser holding the photo fetches it.
     let admin = &w.f.admin;
-    sqlx::query(
-        "INSERT INTO briefcase.entry_previews (org_id, entry_id, version_id) \
-         SELECT org_id, entry_id, current_version_id FROM briefcase.entries WHERE entry_id = $1",
+    let pending: bool = sqlx::query_scalar(
+        "SELECT p.status='pending' AND p.version_id=e.current_version_id
+         FROM briefcase.entries e JOIN briefcase.entry_previews p USING(org_id,entry_id)
+         WHERE e.entry_id = $1",
     )
     .bind(Uuid::parse_str(&id)?)
-    .execute(admin)
+    .fetch_one(admin)
     .await?;
+    assert!(pending);
     while sqlx::query_scalar::<_, bool>(
         "SELECT status = 'pending' FROM briefcase.entry_previews WHERE entry_id = $1",
     )
