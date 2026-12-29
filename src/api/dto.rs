@@ -104,6 +104,16 @@ pub enum EntryVisibilityDto {
     Traversal,
 }
 
+/// Where the small picture of a file's current version is.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PictureDto {
+    /// `preview_url` answers with it.
+    Ready,
+    /// It is being made; `preview_url` answers with a card until then.
+    Pending,
+}
+
 /// Entry representation returned by the public API.
 #[derive(Clone, Debug, Serialize)]
 pub struct EntryDto {
@@ -140,6 +150,9 @@ pub struct EntryDto {
     pub download_url: Option<Url>,
     /// Authenticated generated preview-image URL for a file.
     pub preview_url: Option<Url>,
+    /// Whether the preview is a small picture of what is in the file; null
+    /// when it is only a card with the file's name.
+    pub picture: Option<PictureDto>,
     /// Represented actor who owns the entry; absent for a traversal folder.
     pub owner: Option<ActorRefDto>,
     /// Verified application that originated the entry.

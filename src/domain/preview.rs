@@ -2,6 +2,8 @@
 
 use std::{fmt::Write as _, io::Cursor};
 
+use super::media::media_type;
+
 use image::{
     DynamicImage, ImageDecoder as _, ImageEncoder as _, ImageFormat, ImageReader,
     codecs::{
@@ -28,6 +30,28 @@ const JPEG_MAX_PIXELS: u64 = 50_000_000;
 /// The same for a progressive JPEG, whose coefficients are all held until its last scan.
 const PROGRESSIVE_JPEG_MAX_PIXELS: u64 = 16_000_000;
 
+/// Whether a file has a small picture of what is in it, besides the card every file gets.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Picture {
+    /// The preview is one.
+    Ready,
+    /// One may follow within moments.
+    Pending,
+}
+
+impl Picture {
+    /// Reads what the database says of the file's current version: `ready`, `pending`, `none`,
+    /// or nothing before the worker has looked at the file.
+    #[must_use]
+    pub fn of(state: Option<&str>, content_type: Option<&str>, size: Option<u64>) -> Option<Self> {
+        match state {
+            Some("ready") => Some(Self::Ready),
+            Some("pending") | None if may_have_picture(content_type, size) => Some(Self::Pending),
+            _ => None,
+        }
+    }
+}
+
 /// A photo's small copy.
 #[derive(Clone, Debug)]
 pub struct Thumbnail {
@@ -51,6 +75,21 @@ pub fn may_have_thumbnail(content_type: Option<&str>, size_bytes: Option<u64>) -
                 .iter()
                 .any(|known| value.trim().eq_ignore_ascii_case(known))
         })
+}
+
+/// Whether the worker tries to make a picture of a file of this type and size: a photo's small
+/// copy, or what the render function shows of a PDF, a video or a sound.
+fn may_have_picture(content_type: Option<&str>, size: Option<u64>) -> bool {
+    may_have_thumbnail(content_type, size)
+        || content_type.is_some_and(|value| renders_picture(&media_type(value)))
+}
+
+/// Whether the render function makes a picture of this media type.
+#[must_use]
+pub fn renders_picture(media_type: &str) -> bool {
+    media_type.starts_with("audio/")
+        || media_type.starts_with("video/")
+        || media_type == "application/pdf"
 }
 
 /// A decoded picture, how to turn it, and the colours it is in.
@@ -228,7 +267,7 @@ mod tests {
 
     use image::{DynamicImage, GenericImageView as _, ImageFormat, Rgba, RgbaImage};
 
-    use super::{may_have_thumbnail, render_svg, thumbnail};
+    use super::{Picture, may_have_thumbnail, render_svg, thumbnail};
 
     /// A 1600 x 1000 photo: red on the left, noisy blue on the right.
     fn photo(alpha: u8) -> DynamicImage {
@@ -301,6 +340,22 @@ mod tests {
         assert!(!may_have_thumbnail(Some("image/svg+xml"), Some(1_000)));
         assert!(!may_have_thumbnail(None, Some(1_000)));
         Ok(())
+    }
+
+    #[test]
+    fn a_file_says_whether_a_picture_is_there_or_will_be() {
+        let photo = |state| Picture::of(state, Some("image/jpeg"), Some(5_000_000));
+        assert_eq!(photo(Some("ready")), Some(Picture::Ready));
+        assert_eq!(photo(Some("pending")), Some(Picture::Pending));
+        assert_eq!(photo(None), Some(Picture::Pending), "just uploaded");
+        assert_eq!(photo(Some("none")), None, "it is its own small copy");
+        assert_eq!(Picture::of(None, Some("image/gif"), Some(9)), None);
+        assert_eq!(
+            Picture::of(Some("pending"), Some("text/plain"), Some(9)),
+            None
+        );
+        let film = Picture::of(None, Some("video/mp4; codecs=x"), Some(9));
+        assert_eq!(film, Some(Picture::Pending));
     }
 
     #[test]

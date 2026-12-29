@@ -7,7 +7,7 @@ use crate::domain::quota::ActorStorageUsage;
 use super::{EntryPreview, MetadataService, MetadataServiceError, validate_context};
 
 impl MetadataService {
-    /// Loads the generated preview for a current file version.
+    /// Loads the generated preview for a current file version, and records that it was seen.
     ///
     /// # Errors
     ///
@@ -19,10 +19,16 @@ impl MetadataService {
         entry_id: EntryId,
     ) -> Result<Option<EntryPreview>, MetadataServiceError> {
         validate_context(context)?;
-        self.repository
+        let preview = self
+            .repository
             .load_entry_preview(context, entry_id)
-            .await
-            .map_err(Into::into)
+            .await?;
+        if preview.is_some() {
+            self.repository
+                .record_metadata_access(context, &[entry_id])
+                .await?;
+        }
+        Ok(preview)
     }
 
     /// Loads per-owner storage tallies for one drive.

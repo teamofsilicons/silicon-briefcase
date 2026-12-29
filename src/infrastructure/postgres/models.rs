@@ -118,6 +118,9 @@ pub struct EntryRow {
     pub updated_at: OffsetDateTime,
     /// When a self-destructing file is permanently deleted.
     pub self_destruct_at: Option<OffsetDateTime>,
+    /// `ready`, `pending` or `none`: the small picture of the current version. `None` before
+    /// the worker has looked at the file, and for a folder.
+    pub picture: Option<String>,
 }
 
 /// Immutable metadata for one file content version.
@@ -484,15 +487,21 @@ pub struct WebhookReceiptRow {
     pub updated_at: OffsetDateTime,
 }
 
-/// Expands to the exact `briefcase.entries` column list decoded into
-/// [`EntryRow`], so every projection stays in sync with the row type.
+/// Expands to the exact column list decoded into [`EntryRow`], so every projection stays in
+/// sync with the row type. It reads from `briefcase.entries AS entry`.
 macro_rules! entry_columns {
     () => {
         "org_id, entry_id, parent_id, entry_type, name, path, root_type, tag_id, \
          system_kind, owner_type, owner_id, origin_app_id, content_type, size_bytes, \
          current_version_id, created_by_type, created_by_id, updated_by_type, \
          updated_by_id, deletion_batch_id, deleted_at, purge_after, created_at, updated_at, \
-         self_destruct_at"
+         self_destruct_at, \
+         (SELECT CASE WHEN small.status = 'pending' THEN 'pending' \
+                      WHEN small.status = 'ready' AND small.content_type <> 'image/svg+xml' \
+                      THEN 'ready' ELSE 'none' END \
+            FROM briefcase.entry_previews AS small \
+           WHERE small.org_id = entry.org_id AND small.entry_id = entry.entry_id \
+             AND small.version_id = entry.current_version_id) AS picture"
     };
 }
 
