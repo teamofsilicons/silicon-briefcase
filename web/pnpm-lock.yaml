@@ -53,6 +53,9 @@ importers:
       fflate:
         specifier: 0.8.2
         version: 0.8.2
+      kubai-icons-react:
+        specifier: ^0.33.1
+        version: 0.33.1(react@19.2.8)
       lucide-react:
         specifier: 1.52.0
         version: 1.52.0(@types/react@19.3.0)(react@19.2.8)
@@ -2196,6 +2199,14 @@ packages:
 
   keyv@4.5.4:
     resolution: {integrity: sha512-oxVHkHR/EJf2CNXnWxRLW6mg7JyCCUcG0DtEGmL2ctUo1PNTin1PUil+r/+4r5MpVgC/fn1kjsx7mjSujKqIpw==}
+
+  kubai-icons-react@0.33.1:
+    resolution: {integrity: sha512-G/j1HCJxn690ikzZq5HhXEaN3q3jLg6sGGjvOmXZUVpzgFO6Ftp8nXIAlTPQQeqKnBKi9DhI1XaKHpR1ZpMh/w==}
+    peerDependencies:
+      react: '>=18'
+
+  kubai-icons@0.33.1:
+    resolution: {integrity: sha512-KJollGlSRpUJacsCAbFLsPdsIf8p+gySQWO6/PRIx8HRDd8N4rc3F0sEk4FeUjiDXc636/pkR/wo9ZtbilfAww==}
 
   language-subtag-registry@0.3.23:
     resolution: {integrity: sha512-0K65Lea881pHotoGEa5gDlMxt3pctLi2RplBb7Ezh4rRdLEOtgi7n4EwK9lamnUCkKBqaeKRVebTq6BAxSkpXQ==}
@@ -5116,6 +5127,13 @@ snapshots:
   keyv@4.5.4:
     dependencies:
       json-buffer: 3.0.1
+
+  kubai-icons-react@0.33.1(react@19.2.8):
+    dependencies:
+      kubai-icons: 0.33.1
+      react: 19.2.8
+
+  kubai-icons@0.33.1: {}
 
   language-subtag-registry@0.3.23: {}
 

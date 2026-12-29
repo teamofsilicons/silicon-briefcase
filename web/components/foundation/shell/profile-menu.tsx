@@ -1,121 +1,116 @@
 "use client";
 
-/**
- * The account menu at the top bar's end, copied from Silicon Accounts' profile menu (silicon-accounts web/components/
- * foundation/shell/profile-menu.tsx; decisions.md, 2026-11-18 "Browser profiles"): every account signed in to Briefcase on
- * this browser, each name above its id in an equal-height row with a check on the current one, then Add Another Account,
- * Your Accounts and Sign Out. A work account's id line names its organization, so choosing an account is choosing where
- * you work: this replaces the sidebar's workspace switcher. A dropdown from 640px; a bottom sheet on phones.
- */
 import { useState, useSyncExternalStore } from "react";
-import { Building2, Check, LogOut, UserRoundPlus, UsersRound } from "lucide-react";
-import { Avatar } from "@teamofsilicons/silicon-ui/avatar";
-import { Button } from "@teamofsilicons/silicon-ui/button";
-import { Drawer, DrawerContent, DrawerTrigger } from "@teamofsilicons/silicon-ui/drawer";
-import { DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuRoot, DropdownMenuSeparator, DropdownMenuTrigger } from "@teamofsilicons/silicon-ui/dropdown-menu";
-import { NavItem, NavList } from "@teamofsilicons/silicon-ui/nav-list";
+import { LogOut, UserRoundPlus, UsersRound } from "lucide-react";
+import { AccountMenu, AccountMenuAvatar, AccountMenuItem, AccountMenuLabel, AccountMenuSeparator } from "@teamofsilicons/silicon-ui/account-menu";
+import { useAppShell } from "@teamofsilicons/silicon-ui/app-shell";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useSilicons } from "@/components/briefcase/drives-query";
+import { briefcaseHref, siliconLine, siliconName } from "@/lib/briefcase/directory";
 import type { SessionAccount } from "@/lib/account";
 import { SignInEnded, addAccount, switchAccount, useSignedInAccounts, type SignedInAccount } from "@/lib/client/accounts";
+import { usePhoto } from "@/lib/client/photo";
 import { notify, notifyError } from "@/lib/notify";
-import styles from "./profile-menu.module.css";
 
-const phoneQuery = "(max-width: 639px)";
-const subscribePhone = (change: () => void) => {
-  const query = window.matchMedia(phoneQuery);
-  query.addEventListener("change", change);
-  return () => query.removeEventListener("change", change);
-};
-
-/** The id line: a work account's organization, then the id. */
+/** A work account's organization and ID distinguish it from the same person's personal account. */
 export function accountLine(account: Pick<SignedInAccount, "id" | "org">) {
   return account.org ? `${account.org.name} · ${account.id}` : account.id;
 }
 
+function Photo({ name, src }: { name: string; src: string | null | undefined }) {
+  return <AccountMenuAvatar name={name} src={usePhoto(src)} />;
+}
+
+const menuId = "briefcase-account-menu";
+
+// AccountMenu uses a native popover. Fetch other profiles only when it opens, including by keyboard.
+function subscribeToMenu(change: () => void) {
+  const menu = document.getElementById(menuId);
+  menu?.addEventListener("toggle", change);
+  return () => menu?.removeEventListener("toggle", change);
+}
+
 export function ProfileMenu({ account, accountsUrl, onSignOut, signingOut }: {
   account: SessionAccount;
-  /** Silicon Accounts' public origin: Your Accounts opens its list of your accounts. */
   accountsUrl: string;
-  onSignOut: () => void | Promise<void>;
+  onSignOut: () => Promise<void>;
   signingOut: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [switching, setSwitching] = useState<string | null>(null);
-  const phone = useSyncExternalStore(subscribePhone, () => window.matchMedia(phoneQuery).matches, () => false);
-  const cache = useQueryClient();
+  const { place, closeMenu } = useAppShell();
+  const inSheet = place === "menu";
+  const open = useSyncExternalStore(subscribeToMenu, () => inSheet || !!document.getElementById(menuId)?.matches(":popover-open"), () => false);
   const { accounts } = useSignedInAccounts(open);
-  const profiles: SignedInAccount[] = accounts.length ? accounts : [{ ...account, org: null, current: true }];
+  const [switching, setSwitching] = useState(false);
+  const cache = useQueryClient();
+  const router = useRouter();
+  const { silicons, open: silicon } = useSilicons(account.uuid);
+  const busy = switching || signingOut;
+  const photo = usePhoto(silicon ? silicon.owner.pfp_url : account.pfp_url);
+
+  /** Between your Briefcase and those of your Silicons: you stay signed in as yourself, so this is only a page change. */
+  function openBriefcase(href: string) {
+    closeMenu();
+    const menu = document.getElementById(menuId);
+    if (menu?.matches(":popover-open")) menu.hidePopover();
+    router.push(href);
+  }
 
   async function selectProfile(uuid: string) {
-    setOpen(false);
-    if (uuid === account.uuid) return;
-    setSwitching(uuid);
+    if (uuid === account.uuid) return silicon ? openBriefcase("/files") : closeMenu();
+    closeMenu();
+    setSwitching(true);
     try {
       await switchAccount(uuid);
     } catch (error) {
-      setSwitching(null);
+      setSwitching(false);
       if (error instanceof SignInEnded) {
         notify.error(error.message);
         void cache.invalidateQueries({ queryKey: ["signed-in-accounts"] });
-      } else notifyError(error, "Could not switch accounts");
+      } else notifyError(error, "Couldn’t switch accounts");
     }
   }
 
-  const actions = [
-    { id: "add", label: "Add another account", Icon: UserRoundPlus, select: () => { setOpen(false); addAccount(); } },
-    { id: "manage", label: "Your accounts", Icon: UsersRound, select: () => { setOpen(false); window.open(`${accountsUrl}/linked-accounts`, "_blank", "noopener"); } },
-    { id: "sign-out", label: signingOut ? "Signing out" : "Sign out", Icon: LogOut, select: () => {
-      const done = onSignOut();
-      if (done) void done.finally(() => setOpen(false));
-      else setOpen(false);
-    } },
-  ];
-
-  const trigger = (
-    <Button variant="ghost" className={styles.trigger} aria-label={`Account menu for ${account.display_name}`} loading={!!switching}>
-      <Avatar name={account.display_name} src={account.pfp_url ?? undefined} size="md" aria-hidden="true" />
-    </Button>
-  );
-  const rows = profiles.map(profile => {
-    const avatar = <Avatar name={profile.display_name} src={profile.pfp_url ?? undefined} size="md" aria-hidden="true" />;
-    const label = (
-      <span className={styles.identity}>
-        <span className={styles.name} title={profile.display_name}>{profile.display_name}</span>
-        <span className={styles.handle} title={accountLine(profile)}>
-          {profile.org ? <Building2 className={styles.orgIcon} size={12} strokeWidth={2} aria-hidden="true" /> : null}
-          {accountLine(profile)}
-        </span>
-      </span>
-    );
-    if (phone) {
-      return <NavItem key={profile.uuid} active={profile.current} icon={avatar} trailing={profile.current && <Check size={16} aria-hidden="true" />} onSelect={() => void selectProfile(profile.uuid)}>{label}</NavItem>;
-    }
-    return <DropdownMenuRadioItem key={profile.uuid} value={profile.uuid} textValue={`${profile.display_name} ${accountLine(profile)}`} icon={avatar}>{label}</DropdownMenuRadioItem>;
-  });
-  const utilities = actions.map(({ id, label, Icon, select }) => {
-    const icon = <span className={styles.actionIcon}><Icon size={18} strokeWidth={1.8} aria-hidden="true" /></span>;
-    return phone
-      ? <NavItem key={id} icon={icon} onSelect={select} disabled={signingOut}>{label}</NavItem>
-      : <DropdownMenuItem key={id} icon={icon} disabled={signingOut} onSelect={event => { event.preventDefault(); select(); }}>{label}</DropdownMenuItem>;
-  });
-
-  if (phone) return (
-    <Drawer open={open} onOpenChange={setOpen}>
-      <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-      <DrawerContent side="bottom" title="Switch accounts">
-        <NavList label="Signed-in accounts">{rows}</NavList>
-        <div className={styles.sheetActions}><NavList label="Account actions">{utilities}</NavList></div>
-      </DrawerContent>
-    </Drawer>
-  );
   return (
-    <DropdownMenuRoot open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent className={styles.menu} align="end">
-        <DropdownMenuRadioGroup aria-label="Signed-in accounts" value={account.uuid} onValueChange={uuid => void selectProfile(uuid)}>{rows}</DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        {utilities}
-      </DropdownMenuContent>
-    </DropdownMenuRoot>
+    <AccountMenu
+      id={menuId}
+      name={silicon ? siliconName(silicon) : account.display_name}
+      avatarSrc={photo}
+      label={silicon ? `Account menu, ${siliconName(silicon)}’s Briefcase` : `Account menu for ${account.display_name}`}
+      presentation={inSheet ? "list" : "menu"}
+      showIdentity={false}
+    >
+      {accounts.map(profile => (
+        <AccountMenuItem
+          key={profile.uuid}
+          icon={<Photo name={profile.display_name} src={profile.pfp_url} />}
+          description={accountLine(profile)}
+          current={profile.current && !silicon}
+          disabled={busy}
+          onClick={() => void selectProfile(profile.uuid)}
+        >
+          {profile.display_name}
+        </AccountMenuItem>
+      ))}
+      {silicons.length ? <AccountMenuLabel>Silicons</AccountMenuLabel> : null}
+      {silicons.map(item => (
+        <AccountMenuItem
+          key={item.owner.uuid}
+          icon={<Photo name={siliconName(item)} src={item.owner.pfp_url} />}
+          description={siliconLine(item)}
+          current={item === silicon}
+          disabled={busy}
+          onClick={() => openBriefcase(briefcaseHref("/files", item))}
+        >
+          {siliconName(item)}
+        </AccountMenuItem>
+      ))}
+      <AccountMenuSeparator />
+      <AccountMenuItem icon={<UserRoundPlus size={16} />} disabled={busy} onClick={() => { closeMenu(); addAccount(); }}>Add another account</AccountMenuItem>
+      <AccountMenuItem icon={<UsersRound size={16} />} href={`${accountsUrl}/linked-accounts`} target="_blank" rel="noopener" onClick={closeMenu}>Your accounts</AccountMenuItem>
+      <AccountMenuItem icon={<LogOut size={16} />} disabled={busy} onClick={() => { closeMenu(); void onSignOut(); }}>
+        {signingOut ? "Signing out" : "Sign out"}
+      </AccountMenuItem>
+    </AccountMenu>
   );
 }

@@ -1,4 +1,4 @@
-import { ContactRound, Inbox, Bell, Bot, Building2, Clock3, Files, FolderOpen, HardDrive, History, LockKeyhole, Share2, TerminalSquare, Trash2, UserRoundCheck } from "lucide-react";
+import { ContactRound, Bot, Building2, Clock3, Files, FolderOpen, History, LockKeyhole, Settings, Share2, TerminalSquare, Trash2, UserRoundCheck } from "lucide-react";
 import type { AppConfig } from "./app-config.types";
 import { APPS_URL, DOCS_URL } from "./endpoints";
 export const appConfig: AppConfig = {
@@ -8,16 +8,14 @@ export const appConfig: AppConfig = {
   mark: { paths: ["M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2", "M4 6h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z", "M3 12h18", "M10 11v3h4v-3"] },
   cli: { command: "briefcase" }, home: "/files",
   nav: [
-    { href: "/files", label: "My files", icon: FolderOpen, keywords: ["drive", "upload"] },
-    { href: "/shared", label: "Shared with me", icon: Share2 },
-    { href: "/contacts", label: "Contacts", icon: ContactRound, keywords: ["people", "trust", "address book"] },
-    { href: "/recent", label: "Recent", icon: Clock3 },
-    { href: "/organizations", label: "Organizations", icon: Building2, keywords: ["teams", "members", "admins", "work"] },
-    { href: "/silicons", label: "My Silicons", icon: Bot },
-    { href: "/bin", label: "Bin", icon: Trash2 },
-    { href: "/inbox", label: "Notifications", icon: Bell },
-    { href: "/settings", label: "Settings", icon: HardDrive },
-    { href: "/share-review", label: "Share review", icon: Inbox, keywords: ["pending", "incoming", "accept"] },
+    { href: "/files", label: "My files", icon: FolderOpen, shortcut: "1", keywords: ["drive", "upload"] },
+    { href: "/shared", label: "Shared with me", icon: Share2, shortcut: "2", keywords: ["pending", "review", "accept"] },
+    { href: "/recent", label: "Recent", icon: Clock3, shortcut: "4" },
+    { href: "/contacts", label: "Contacts", icon: ContactRound, shortcut: "3", secondary: true, keywords: ["people", "trust", "address book"] },
+    { href: "/organizations", label: "Organizations", icon: Building2, shortcut: "5", secondary: true, keywords: ["teams", "members", "admins", "work"] },
+    { href: "/silicons", label: "My Silicons", icon: Bot, shortcut: "6", keywords: ["agents", "managed drives"] },
+    { href: "/bin", label: "Bin", icon: Trash2, shortcut: "7", keywords: ["trash", "deleted"] },
+    { href: "/settings", label: "Settings", icon: Settings, shortcut: "9", secondary: true, keywords: ["storage", "share review", "incoming"] },
   ],
   links: { docs: DOCS_URL, store: `${APPS_URL}/apps/briefcase`, source: "https://github.com/teamofsilicons/silicon-briefcase" },
   signIn: { scopes: ["email"] },

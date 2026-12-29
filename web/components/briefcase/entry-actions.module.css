@@ -1,0 +1,15 @@
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-related); margin-top: var(--space-related); }
+/* One height while moving between folders, so the buttons stay under the pointer. */
+.folders { height: 15rem; margin-inline: calc(-1 * var(--space-related)); padding-inline: var(--space-related); overflow-y: auto; }
+.folders > section { margin-top: 0; }
+.none { margin: 0; padding-block: var(--space-group); color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
+
+/* The three-dot menu: a native popover under its button, over it when there is no room, on the account switcher's surface.
+   Centred, as a popover is by default, where the browser cannot anchor it. */
+.menu { width: max-content; min-width: 12rem; max-width: calc(100vw - 2 * var(--space-group)); margin: auto; padding: var(--space-tight); border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--shadow-floating); color: var(--foreground); text-align: start; white-space: normal; transform: translateY(calc(-1 * var(--space-tight))); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), overlay var(--duration-fast) allow-discrete, display var(--duration-fast) allow-discrete; }
+.menu:popover-open { display: grid; gap: var(--space-hair); opacity: 1; transform: none; }
+@starting-style { .menu:popover-open { opacity: 0; transform: translateY(calc(-1 * var(--space-tight))); } }
+@supports (anchor-name: --a) { .menu { inset: auto; margin: var(--space-tight) 0; position-area: block-end span-inline-start; position-try-fallbacks: flip-block; } }
+.danger, .danger > :first-child { color: var(--danger); }
+@media (prefers-reduced-motion: reduce) { .menu { transform: none; transition: none; } }

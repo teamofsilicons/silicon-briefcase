@@ -1,0 +1,8 @@
+/* The real list reads these; see directory-view.module.css. */
+.stage { display: contents; }
+.stage:is([data-type="large"], [data-type="fine"], [data-type="regular"]) { --name-size: var(--text-base); }
+.stage[data-type="medium"] { --file-weight: var(--weight-medium); }
+.stage[data-type="fine"] { --detail-size: var(--text-xs); }
+.stage[data-type="regular"] { --folder-weight: var(--weight-regular); }
+.stage[data-ending="grey"] { --ending-ink: var(--text-muted); }
+.switcher { position: fixed; z-index: var(--layer-sticky); bottom: var(--space-page); left: 50%; display: flex; max-width: calc(100% - 2 * var(--space-inset)); flex-wrap: wrap; justify-content: center; gap: var(--space-related); padding: var(--space-related); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--shadow-floating); translate: -50% 0; }

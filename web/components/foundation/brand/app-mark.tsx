@@ -1,7 +1,6 @@
 /**
  * The app's mark: the mark of its logo (lib/app-logo.ts `LOGO_MARK`) in ink, beside "Team of Silicons Briefcase" in the
- * body face with the product muted, as Silicon Accounts draws its own (the signed-in top bar draws the same,
- * components/foundation/shell/brand-mark.tsx). The browser-tab icon (app/icon.svg) is the same mark
+ * body face with the product muted, as on Silicon Accounts. The browser-tab icon (app/icon.svg) is the same mark
  * alone; the home-screen icon (app/apple-icon.tsx) and the Open Graph image draw the whole logo, the mark in #181818 on a
  * cream square (lib/brand-svg.ts).
  * Plain SVG, server-rendered, shared by the landing page, the sign-in page and the signed-in shell.
@@ -39,7 +38,7 @@ export function Wordmark({ size = 18, className }: { size?: number; className?: 
   return (
     <span className={[styles.wordmark, className].filter(Boolean).join(" ")}>
       <AppMark size={size} />
-      <span className={styles.name}>Team of Silicons <b className={styles.product}>{appConfig.name}</b></span>
+      <span className={styles.name}><span className={styles.prefix}>Team of Silicons </span><b className={styles.product}>{appConfig.name}</b></span>
     </span>
   );
 }

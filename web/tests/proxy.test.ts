@@ -126,7 +126,7 @@ test("the page may reach the service with files, TRANSFER_ORIGINS for images, me
   };
   const before = await policy();
   assert.equal(before["connect-src"], "'self' http://127.0.0.1:4261");
-  assert.equal(before["img-src"], "'self' data: blob: http://localhost:9590 https://iris.teamofsilicons.com");
+  assert.equal(before["img-src"], "'self' data: blob: http://localhost:9590 http://127.0.0.1:9589 https://iris.teamofsilicons.com https://apps.teamofsilicons.com");
   assert.equal(before["media-src"], "'self' blob:");
   applyTestEnv({ TRANSFER_ORIGINS: "https://d1.cloudfront.net,https://bucket.test" });
   assert.deepEqual(await policy(), {

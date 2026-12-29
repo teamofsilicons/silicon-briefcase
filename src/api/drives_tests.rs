@@ -868,3 +868,108 @@ async fn custodians_find_silicons_the_cutover_recorded_before_they_signed_in() -
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn custodians_see_what_their_silicon_sees_without_acting_as_it() -> anyhow::Result<()> {
+    let Some(w) = World::new().await? else {
+        return Ok(());
+    };
+    let view = |name: &str| format!("/api/v1/accounts/{}/{name}", w.scout.id);
+    let from_bob = w.folder(&w.bob, "for-scout", None, None).await?;
+    let from_ada = w.folder(&w.ada, "from-ada", None, None).await?;
+    for (who, entry) in [(&w.bob, &from_bob), (&w.ada, &from_ada)] {
+        let (status, body) = w
+            .share(who, entry, "silicon", &w.scout.id, &["read"])
+            .await?;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    // Shared with Scout: listed for Ada, who can open only what she could already.
+    let (status, page) = w.call(&w.ada, Method::GET, &view("shared"), None).await?;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let seen: Vec<_> = page["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| (item["entry"]["name"].as_str(), item["can_open"].as_bool()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (Some("from-ada"), Some(true)),
+            (Some("for-scout"), Some(false))
+        ]
+    );
+    assert_eq!(page["items"][1]["shared_by"][0]["uuid"], w.bob.uuid);
+    let entry = format!("/api/v1/entries/{from_bob}");
+    assert_eq!(
+        w.call(&w.ada, Method::GET, &entry, None).await?.0,
+        StatusCode::NOT_FOUND
+    );
+    // Bob's history must not say Scout looked when Ada did.
+    let (_, activity) = w
+        .call(&w.bob, Method::GET, &format!("{entry}/activity"), None)
+        .await?;
+    assert!(!activity.to_string().contains(&w.scout.uuid), "{activity}");
+    assert!(!activity.to_string().contains(&w.scout.id), "{activity}");
+    let (_, first) = w
+        .call(
+            &w.ada,
+            Method::GET,
+            &format!("{}?limit=1", view("shared")),
+            None,
+        )
+        .await?;
+    let cursor = first["next_cursor"].as_str().unwrap_or_default();
+    let (_, rest) = w
+        .call(
+            &w.ada,
+            Method::GET,
+            &format!("{}?limit=1&cursor={cursor}", view("shared")),
+            None,
+        )
+        .await?;
+    assert_eq!(rest["items"][0]["entry"]["name"], "for-scout", "{rest}");
+    assert_eq!(rest["next_cursor"], Value::Null);
+
+    // Notifications: the same inbox, still unread for Scout afterwards.
+    let (status, inbox) = w
+        .call(&w.ada, Method::GET, &view("notifications"), None)
+        .await?;
+    assert_eq!(status, StatusCode::OK, "{inbox}");
+    assert_eq!(inbox["unread_count"], 2);
+    let (_, own) = w
+        .call(&w.scout, Method::GET, "/api/v1/notifications", None)
+        .await?;
+    assert_eq!(own, inbox);
+    let (_, adas) = w
+        .call(&w.ada, Method::GET, "/api/v1/notifications", None)
+        .await?;
+    assert_ne!(adas, inbox);
+
+    // People it shares with, and nobody else's business.
+    let (status, people) = w
+        .call(&w.ada, Method::GET, &view("recipients"), None)
+        .await?;
+    assert_eq!(status, StatusCode::OK, "{people}");
+    assert_eq!(people["items"].as_array().map(Vec::len), Some(2));
+    for name in ["shared", "notifications", "recipients"] {
+        assert_eq!(
+            w.call(&w.scout, Method::GET, &view(name), None).await?.0,
+            StatusCode::OK
+        );
+        for stranger in [&w.bob, &w.cat, &w.rover] {
+            assert_eq!(
+                w.call(stranger, Method::GET, &view(name), None).await?.0,
+                StatusCode::FORBIDDEN,
+                "{name}"
+            );
+        }
+        let adas_own = format!("/api/v1/accounts/{}/{name}", w.ada.id);
+        assert_eq!(
+            w.call(&w.scout, Method::GET, &adas_own, None).await?.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    Ok(())
+}

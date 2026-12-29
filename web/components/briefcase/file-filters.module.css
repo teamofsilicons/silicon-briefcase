@@ -1,0 +1,32 @@
+.filters { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-related); }
+/* 28px high, with the corner and line of the view switch at the end of the row. */
+.button.button { --h: calc(var(--control-height-xs) + var(--space-tight)); --fs: var(--text-sm); --r: var(--radius-control); --chip-ring: var(--border); --chip-hover: var(--surface-muted); color: var(--text-secondary); }
+.words { display: flex; min-width: 0; align-items: center; gap: var(--space-tight); }
+/* A chip sets its words as tight as its letters, which would cut the ends of g and y. */
+.words > span { min-width: 0; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.words > :first-child { flex: none; }
+/* Once set, the name steps back and the value is what you read. */
+.button.button[data-variant="tint"] .words > :first-child:not(:only-child) { color: var(--text-secondary); }
+.value { max-width: 14rem; color: var(--foreground); }
+.chevron { flex: none; margin-inline: var(--space-hair) calc(-1 * var(--space-hair)); color: var(--text-muted); }
+/* Pointed at or open, it takes the menu's own light fill and nothing darker. */
+.button.button:is(:hover, [data-state="open"]):not(:disabled) { color: var(--foreground); }
+.button.button[data-variant="ring"][data-state="open"] { background: var(--surface-muted); }
+.button.button:disabled { opacity: .5; cursor: default; }
+.clear.clear { height: calc(var(--control-height-xs) + var(--space-tight)); padding-inline: var(--space-related); color: var(--text-secondary); font-size: var(--text-sm); }
+/* On a short screen a menu scrolls inside itself. */
+.menu.menu { max-height: min(24rem, var(--radix-dropdown-menu-content-available-height)); overflow-y: auto; overscroll-behavior: contain; }
+.panel.panel { width: min(15rem, var(--radix-popover-content-available-width)); }
+
+/* Who shared it: a photo beside a name over an ID. */
+.who { display: grid; min-width: 0; flex: 1; }
+.who > span { min-width: 0; overflow: hidden; color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.who > span + span { color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
+.peoplePanel.peoplePanel { --search-field-border: var(--border); display: grid; width: min(18rem, var(--radix-popover-content-available-width)); max-height: var(--radix-popover-content-available-height); grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--space-tight); padding: var(--space-related); }
+.people { min-height: 0; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+/* The filled row shows where the keyboard is. */
+.people { --focus-outline: transparent; }
+.person { display: flex; min-height: var(--control-height-sm); box-sizing: border-box; align-items: center; gap: var(--space-group); padding: var(--space-tight) var(--space-related); border-radius: var(--radius-control); corner-shape: var(--corner-shape); cursor: pointer; }
+.person[data-active] { background: var(--surface-muted); }
+.person > svg { flex: none; }
+.more { margin: 0; padding: var(--space-tight) var(--space-related); color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); overflow-wrap: anywhere; }

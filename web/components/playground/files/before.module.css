@@ -1,0 +1,39 @@
+.directory { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-block); }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-related); }
+.section table { table-layout: fixed; }
+.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-related); }
+.heading h2 { display: inline-flex; align-items: baseline; gap: var(--space-related); font: var(--h2); letter-spacing: var(--h2-tracking); }
+.heading h2 span, .note, .metadata, .deadline { font: var(--small); letter-spacing: var(--small-tracking); color: var(--text-soft); }
+.heading h2 span, .metadata { font-variant-numeric: tabular-nums; }
+.deadline { color: var(--danger); overflow-wrap: anywhere; }
+.folders, .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); margin: 0; padding: 0; gap: var(--space-group); list-style: none; }
+.directory[data-layout="list"] .folders { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: var(--space-related); }
+.directory[data-layout="list"] .folder .open { min-height: var(--control-height-lg); gap: var(--space-related); padding: var(--space-tight) var(--space-tight) var(--space-tight) var(--space-group); }
+.folders[hidden] { display: none; }
+.folder, .card { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); position: relative; display: flex; min-width: 0; align-items: center; border: 1px solid var(--sq-stroke); background: var(--sq-fill); }
+.folder { padding-inline-end: var(--space-related); }
+.folderIcon { flex: none; }
+.open, .cardOpen { display: flex; align-items: center; width: 100%; min-width: 0; gap: var(--space-group); padding: var(--space-related) 0; border: 0; color: var(--foreground); background: transparent; font: var(--body); letter-spacing: var(--body-tracking); text-align: start; cursor: pointer; }
+.folder .open { flex: 1; padding: var(--space-inset) var(--space-related) var(--space-inset) var(--space-inset); }
+.text { display: grid; min-width: 0; gap: var(--space-hair); }
+.name, .text .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name { font-weight: var(--weight-medium); }
+.actions.actions { --focus-outline-offset: -3px; flex: none; padding-inline: var(--space-related); }
+.card { align-items: flex-start; }
+.cardOpen { display: grid; grid-template-columns: minmax(0, 1fr); height: 100%; padding: var(--space-inset); gap: var(--space-tight); }
+.cardOpen > :first-child { margin-bottom: var(--space-related); }
+.card .info { position: absolute; top: var(--space-related); right: var(--space-related); }
+.open:focus-visible, .cardOpen:focus-visible { border-radius: var(--radius-control); }
+@media (hover: hover) and (pointer: fine) {
+  .folder:hover, .card:hover { --sq-fill: var(--surface-muted); }
+  .open:hover .name, .cardOpen:hover .name { color: var(--accent-ink); }
+}
+@media (max-width: 620px) {
+  .folders { gap: var(--space-related); }
+  .directory[data-layout="list"] .folders { grid-template-columns: minmax(0, 1fr); }
+  .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.25rem), 1fr)); gap: var(--space-related); }
+  .folder .open { padding-block: var(--space-group); }
+  .section th[data-key="details"] { display: none; }
+  .section td[data-label="Details"] { margin-inline-start: auto; }
+  .section td[data-label="Modified"] { align-self: center; }
+}

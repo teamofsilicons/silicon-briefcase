@@ -65,7 +65,7 @@ const DIRECT_MIN_BYTES: u64 = 1_048_576;
 const DIRECT_REDIRECT_CACHE: HeaderValue = HeaderValue::from_static("private, max-age=300");
 /// Kept by the browser that read them, but asked for again on every use: losing
 /// access works at once, and an unchanged file costs a 304.
-const REVALIDATED: HeaderValue = HeaderValue::from_static("private, no-cache");
+pub(super) const REVALIDATED: HeaderValue = HeaderValue::from_static("private, no-cache");
 
 /// How the caller wants file bytes delivered.
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -248,7 +248,7 @@ pub(super) fn picture(
     Ok(response)
 }
 
-fn header_text(value: &str) -> Result<HeaderValue, AppError> {
+pub(super) fn header_text(value: &str) -> Result<HeaderValue, AppError> {
     HeaderValue::from_str(value).map_err(|_| AppError::Internal {
         category: "content_response_header",
     })

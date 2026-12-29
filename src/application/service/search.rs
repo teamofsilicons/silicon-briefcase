@@ -1,11 +1,28 @@
 //! Permission-safe filename and extracted-content search.
 
+use std::cmp::Ordering;
+
 use crate::{application::context::ExecutionContext, domain::permission::Capability};
 
 use super::{
     MetadataService, MetadataServiceError, SearchQuery, SearchResultView, require_capability,
     validate_context,
 };
+
+/// Filename matches first, then content hits, then score. Without words to
+/// match, what changed last comes first.
+fn best_first(query: &SearchQuery, left: &SearchResultView, right: &SearchResultView) -> Ordering {
+    let (newer, older) = (&right.entry.entry, &left.entry.entry);
+    if query.query.is_empty() {
+        return (newer.updated_at, newer.id.as_uuid()).cmp(&(older.updated_at, older.id.as_uuid()));
+    }
+    right
+        .filename_match
+        .cmp(&left.filename_match)
+        .then(right.content_hits.cmp(&left.content_hits))
+        .then(right.score.total_cmp(&left.score))
+        .then(older.id.as_uuid().cmp(&newer.id.as_uuid()))
+}
 
 impl MetadataService {
     /// Searches visible files with query-time authorization defense in depth.
@@ -113,20 +130,7 @@ impl MetadataService {
                 ));
             }
         }
-        found.sort_by(|(_, left), (_, right)| {
-            right
-                .filename_match
-                .cmp(&left.filename_match)
-                .then(right.content_hits.cmp(&left.content_hits))
-                .then(right.score.total_cmp(&left.score))
-                .then(
-                    left.entry
-                        .entry
-                        .id
-                        .as_uuid()
-                        .cmp(&right.entry.entry.id.as_uuid()),
-                )
-        });
+        found.sort_by(|(_, left), (_, right)| best_first(query, left, right));
         found.truncate(usize::from(query.limit));
         // Each drive records the accesses its own results produced.
         for (index, context) in contexts.iter().enumerate() {
@@ -181,20 +185,7 @@ impl MetadataService {
                 ));
             }
         }
-        found.sort_by(|(_, left), (_, right)| {
-            right
-                .filename_match
-                .cmp(&left.filename_match)
-                .then(right.content_hits.cmp(&left.content_hits))
-                .then(right.score.total_cmp(&left.score))
-                .then(
-                    left.entry
-                        .entry
-                        .id
-                        .as_uuid()
-                        .cmp(&right.entry.entry.id.as_uuid()),
-                )
-        });
+        found.sort_by(|(_, left), (_, right)| best_first(query, left, right));
         found.truncate(usize::from(query.limit));
         for (index, context) in contexts.iter().enumerate() {
             let accessed: Vec<_> = found

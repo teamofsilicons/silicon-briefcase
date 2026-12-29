@@ -1,0 +1,57 @@
+/* The lightbox covers the window. It is dark so that white screenshots and pages stand out, and it stays under the menus
+   and dialogs opened from it. */
+.scrim, .lightbox { position: fixed; z-index: var(--layer-overlay); inset: 0; animation: appear var(--duration-fast) var(--ease-standard) both; }
+/* The page shows through softly. Any clearer, and the light ink on it gets hard to read over a white page. */
+.scrim { background: color-mix(in oklab, var(--foreground) 78%, transparent); backdrop-filter: blur(8px); }
+.lightbox { display: flex; flex-direction: column; outline: none; }
+/* What sits straight on the dark takes light ink; a sheet and the menu keep the page's own. */
+.bar > :not(.tools), .bar :is(button, a):not([popover] *), .canvas > button, .file > :not([data-look="sheet"]) { --foreground: var(--surface); --text-secondary: color-mix(in oklab, var(--surface) 72%, transparent); --text-soft: var(--text-secondary); --surface-muted: color-mix(in oklab, var(--surface) 16%, transparent); color: var(--foreground); }
+.bar { display: flex; min-width: 0; flex: none; align-items: center; gap: var(--space-related); padding: var(--space-related) var(--space-group) var(--space-related) var(--space-inset); }
+.name { overflow: hidden; min-width: 0; margin: 0; font: var(--small); font-weight: var(--weight-medium); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.count { flex: none; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); font-variant-numeric: tabular-nums; }
+.tools { display: flex; flex: none; gap: var(--space-hair); margin-inline-start: auto; }
+.bar button[aria-expanded="true"] { background: var(--surface-muted); }
+.wide { display: contents; }
+.more { display: inline-flex; }
+
+.canvas { position: relative; min-width: 0; min-height: 0; flex: 1; }
+/* Room at the sides for the arrows, so they never sit on the file. A note about the preview goes under it. */
+.file { display: flex; height: 100%; flex-direction: column; align-items: center; gap: var(--space-related); padding: var(--space-related) calc(var(--control-height-lg) + var(--space-inset)) var(--space-block); }
+.file.file > :first-child { width: 100%; height: auto; min-height: 0; flex: 1; border-color: transparent; background: transparent; }
+/* Words are read at a page's width; pictures and films take all there is. */
+.file.file > [data-look="sheet"] { max-width: 960px; background: var(--surface); }
+.previous, .next { position: absolute; top: 50%; translate: 0 -50%; }
+.previous { left: var(--space-related); }
+.next { right: var(--space-related); }
+.previous:disabled, .next:disabled { visibility: hidden; }
+
+/* What the bar opens: always this width, under its button. Centred where the browser cannot anchor it. */
+.panel { width: min(18.5rem, calc(100vw - 2 * var(--space-group))); max-height: min(36rem, 100% - 2 * var(--space-tight)); margin: auto; padding: var(--space-group); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--radius-container); outline: none; background: var(--surface-raised); box-shadow: var(--shadow-floating); color: var(--foreground); transform: translateY(calc(-1 * var(--space-tight))); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), overlay var(--duration-fast) allow-discrete, display var(--duration-fast) allow-discrete; }
+.panel:popover-open { opacity: 1; transform: none; }
+@starting-style { .panel:popover-open { opacity: 0; transform: translateY(calc(-1 * var(--space-tight))); } }
+.panelHead { display: none; align-items: center; justify-content: space-between; margin-bottom: var(--space-group); }
+.panelHead h2 { margin: 0; font: var(--h2); letter-spacing: var(--h2-tracking); }
+.wide [data-panel="share"] { anchor-name: --lightbox-share; }
+.tools [data-panel="info"] { anchor-name: --lightbox-info; }
+.more { anchor-name: --lightbox-more; }
+@supports (anchor-name: --a) {
+  .panel { inset: auto; margin: var(--space-tight) 0; position-anchor: --lightbox-more; position-area: block-end span-inline-start; }
+  .panel[data-for="share"] { position-anchor: --lightbox-share; }
+  .panel[data-for="info"] { position-anchor: --lightbox-info; }
+}
+/* As wide as the name in it, so nothing beside it jumps. */
+.rename { min-width: 12ch; max-width: 100%; margin-inline: calc(-1 * var(--space-tight)); padding: var(--space-hair) var(--space-tight); border: 0; border-radius: var(--radius-control); background: var(--surface-muted); color: var(--foreground); field-sizing: content; font: var(--small); font-weight: var(--weight-medium); letter-spacing: var(--small-tracking); }
+.rename::selection { background: color-mix(in oklab, var(--accent-strong) 72%, transparent); color: var(--foreground); }
+@keyframes appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .scrim, .lightbox { animation: none; } .panel { transform: none; transition: none; } }
+
+/* The menu has Share and Download too. On a phone the file has the whole width and the arrows sit under it. */
+@media (max-width: 620px) {
+  .wide { display: none; }
+  .panel.panel { inset: auto 0 0; width: 100%; max-width: none; max-height: 70dvh; margin: 0; border-width: 1px 0 0; border-radius: var(--radius-container) var(--radius-container) 0 0; position-area: none; transform: translateY(100%); }
+  .panel.panel:popover-open { transform: none; }
+  @starting-style { .panel.panel:popover-open { transform: translateY(100%); } }
+  .panelHead { display: flex; }
+  .file { padding: var(--space-related) var(--space-group) calc(var(--control-height-lg) + var(--space-block)); }
+  .previous, .next { top: auto; bottom: var(--space-group); translate: none; }
+}

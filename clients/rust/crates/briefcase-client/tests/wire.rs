@@ -253,7 +253,7 @@ async fn connected(server: &MockServer) -> Client {
 
 #[test]
 fn the_client_carries_the_five_point_five_operation_catalogue() {
-    assert_eq!(briefcase_client::OPERATIONS.len(), 75);
+    assert_eq!(briefcase_client::OPERATIONS.len(), 78);
     assert_eq!(briefcase_client::CONTRACT_VERSION, "5.5.0");
     for retired in [
         "submitTelemetry",
@@ -285,6 +285,9 @@ fn the_client_carries_the_five_point_five_operation_catalogue() {
         "readContactPhoto",
         "readIncomingShares",
         "setIncomingShares",
+        "listAccountNotifications",
+        "listSharedWithAccount",
+        "listAccountRecipients",
         "listShareReview",
         "decideShareReview",
         "allowReviewSender",

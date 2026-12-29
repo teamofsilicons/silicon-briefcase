@@ -2,8 +2,9 @@ name: ci
 
 on:
   pull_request:
+    branches: [staging]
   push:
-    branches: [main]
+    branches: [staging]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

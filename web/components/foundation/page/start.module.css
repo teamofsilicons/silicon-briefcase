@@ -1,0 +1,12 @@
+/* A page's start screen (start.tsx): one centred column, its words closest to each other. */
+.start { display: grid; justify-items: center; align-content: center; padding-block: var(--space-block); text-align: center; }
+/* On its own it stands in the middle of the page. With something under it, it takes only its own height. */
+.start:last-child { min-height: calc(100dvh - 10rem); }
+.start[data-as="empty"]:last-child { min-height: calc(100dvh - 14rem); }
+.image { width: min(20rem, 80%); height: auto; }
+.start[data-as="empty"] .image { width: min(15rem, 70%); }
+.title { margin: var(--space-group) 0 0; color: var(--foreground); font: var(--h2); letter-spacing: var(--h2-tracking); text-wrap: balance; }
+.description { max-width: 24rem; margin: var(--space-tight) 0 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-wrap: balance; }
+.action { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-related); margin-top: var(--space-section); }
+.note { margin: var(--space-group) 0 0; color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
+.note a, .description a { color: inherit; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }

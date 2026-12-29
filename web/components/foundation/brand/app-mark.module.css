@@ -2,6 +2,11 @@
    product muted, as Silicon Accounts' top bar draws its wordmark. */
 .mark { display: inline-grid; width: var(--mark-size, 22px); height: var(--mark-size, 22px); flex: none; place-items: center; color: var(--foreground); }
 .mark svg { display: block; }
-.wordmark { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-group); color: var(--foreground); font-family: var(--font-body); font-size: var(--text-base); font-weight: 500; letter-spacing: var(--tracking-body); }
-.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.product { color: var(--text-muted); font-weight: 500; }
+.wordmark { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-related); color: var(--foreground); font: var(--h3); letter-spacing: var(--h3-tracking); }
+.name { container-type: inline-size; width: 12.5rem; min-width: 0; white-space: nowrap; }
+.product { color: var(--text-muted); font-weight: var(--weight-medium); }
+/* Keep the product name when the sidebar narrows or the header shares space with actions. */
+@container (max-width: 11.75rem) {
+  .prefix { display: none; }
+  .product { color: var(--foreground); }
+}

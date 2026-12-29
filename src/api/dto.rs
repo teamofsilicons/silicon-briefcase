@@ -104,6 +104,16 @@ pub enum EntryVisibilityDto {
     Traversal,
 }
 
+/// Where the small picture of a file's current version is.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PictureDto {
+    /// `preview_url` answers with it.
+    Ready,
+    /// It is being made; `preview_url` answers with a card until then.
+    Pending,
+}
+
 /// Entry representation returned by the public API.
 #[derive(Clone, Debug, Serialize)]
 pub struct EntryDto {
@@ -140,6 +150,9 @@ pub struct EntryDto {
     pub download_url: Option<Url>,
     /// Authenticated generated preview-image URL for a file.
     pub preview_url: Option<Url>,
+    /// Whether the preview is a small picture of what is in the file; null
+    /// when it is only a card with the file's name.
+    pub picture: Option<PictureDto>,
     /// Represented actor who owns the entry; absent for a traversal folder.
     pub owner: Option<ActorRefDto>,
     /// Verified application that originated the entry.
@@ -553,8 +566,12 @@ pub struct DailyUsageMeasureDto {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SearchQueryDto {
-    /// Non-empty user query.
-    pub q: String,
+    /// Words to look for. May be left out when `filter` or `drive` is given.
+    pub q: Option<String>,
+    /// Conditions every result must meet, in the entry filter language.
+    pub filter: Option<String>,
+    /// The one drive to search, by its owner's id or uuid.
+    pub drive: Option<String>,
     /// Maximum result count from 1 through 20.
     pub limit: Option<u8>,
 }

@@ -3,10 +3,11 @@
  * account's session is found by its durable id, the account that stops being current is kept with its organization, and
  * an account that falls off the list has its sign-in ended at Silicon Accounts.
  */
+import type { NextRequest, NextResponse } from "next/server";
 import { serverEnv } from "./env";
 import { freshSession } from "./fresh";
 import { locateSession } from "./refresh-state";
-import type { OtherAccount, StoredSession } from "./session";
+import { clientHeaders, readOtherAccounts, readSession, rememberAccount, writeOtherAccounts, writeSession, type OtherAccount, type StoredSession } from "./session";
 import { revokeSession } from "./tokens";
 
 /** A remembered account's session as the token code reads it: the durable store holds its tokens under `sid`. */
@@ -51,4 +52,21 @@ export async function forget(account: OtherAccount, headers: Record<string, stri
   } catch {
     // Already ended, or the store will let it expire.
   }
+}
+
+/** Complete either sign-in flow, keeping other accounts and retiring a replaced sign-in. */
+export async function finishSignIn(request: NextRequest, response: NextResponse, session: StoredSession): Promise<void> {
+  const headers = clientHeaders(request);
+  const replaced = readSession(request);
+  let previous: OtherAccount | null = null;
+  if (replaced && replaced.acct.uuid === session.acct.uuid) {
+    if (replaced.rt !== session.rt) await revokeSession(replaced, headers);
+  } else {
+    previous = await rememberable(replaced, headers);
+  }
+  const { kept, dropped } = rememberAccount(readOtherAccounts(request), previous, { uuid: session.acct.uuid, sid: session.sid });
+  await Promise.all(dropped.map(item => forget(item, headers)));
+
+  writeSession(response, session);
+  writeOtherAccounts(response, kept);
 }

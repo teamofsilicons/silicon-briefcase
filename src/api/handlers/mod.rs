@@ -1,5 +1,6 @@
 //! Contracted HTTP route handlers.
 
+pub(crate) mod account_view;
 pub(crate) mod accounts;
 pub(crate) mod archive;
 pub(crate) mod archive_listing;
