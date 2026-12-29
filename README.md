@@ -1,6 +1,6 @@
 # Silicon Briefcase
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 File storage for personal and work accounts, Silicons, and apps acting with Silicon Accounts approval. Each account owns a drive. Accounts, organization and team shares, and custodian authority govern access. Briefcase 5.0 includes [Organizations management and sharing](docs/organizations.md), using Organizations' shared app-session API. The API, website, CLI and Rust client are released; see the [production release record](deploy/RELEASE-organizations.md).
 
@@ -42,6 +42,6 @@ pnpm --dir web build
 
 Database tests require `BRIEFCASE_TEST_DATABASE_URL`; S3 tests require `BRIEFCASE_TEST_S3_BUCKET`, `BRIEFCASE_S3_ENDPOINT_URL` and AWS-compatible credentials. A local S3-compatible service proves compatibility with that implementation, not an AWS production deployment. Browser checks require a configured Accounts stack and running Briefcase API/storage; see web/README.md.
 
-Build `briefcase-api`, `briefcase-worker` and `briefcase-migrate` with the root Cargo workspace. Build the CLI from `clients/rust`. Package a native target with `scripts/package-apps.py` and validate it with `silicon-apps`; no package helper publishes automatically. `Dockerfile.browser` builds the standalone Next server. Secrets are supplied at runtime.
+Build `briefcase-api`, `briefcase-worker` and `briefcase-migrate` with the root Cargo workspace. Build the CLI from `clients/rust`. Package a native target with `scripts/package-apps.py` and validate it with `silicon-apps`; no package helper publishes automatically. The root `Dockerfile` builds the pod image. Vercel builds the two sites. Secrets are supplied at runtime.
 
 Human-owned [UNDERSTANDING.md](UNDERSTANDING.md) remains unchanged. [The migration proposal](docs/migration/understanding-proposal.md) records requirement wording that needs human review.

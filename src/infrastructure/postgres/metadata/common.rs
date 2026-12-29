@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::anyhow;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::{Postgres, QueryBuilder, Transaction};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -24,7 +24,7 @@ use crate::{
 };
 
 use super::super::{
-    EntryRow, NewAuditEvent, NewOutboxEvent, PermissionGrantRow, PostgresRepository, TenantContext,
+    EntryRow, NewAuditEvent, PermissionGrantRow, PostgresRepository, TenantContext,
 };
 
 pub(in crate::infrastructure::postgres) type Result<T> =
@@ -695,8 +695,6 @@ pub(in crate::infrastructure::postgres) async fn record_change(
     context: &TenantContext,
     entry_id: Option<Uuid>,
     action: &'static str,
-    aggregate_type: &'static str,
-    aggregate_id: &str,
     payload: Value,
 ) -> Result<()> {
     PostgresRepository::insert_audit_event(
@@ -706,28 +704,7 @@ pub(in crate::infrastructure::postgres) async fn record_change(
             audit_id: Uuid::now_v7(),
             entry_id,
             action: action.to_owned(),
-            metadata: payload.clone(),
-        },
-    )
-    .await
-    .map_err(map_sql)?;
-    PostgresRepository::insert_outbox_event(
-        transaction,
-        context,
-        &NewOutboxEvent {
-            event_id: Uuid::now_v7(),
-            topic: "briefcase.domain-events.v1".to_owned(),
-            aggregate_type: aggregate_type.to_owned(),
-            aggregate_id: aggregate_id.to_owned(),
-            aggregate_version: None,
-            payload: json!({
-                "schema_version": 1,
-                "type": action,
-                "aggregate_type": aggregate_type,
-                "aggregate_id": aggregate_id,
-                "data": payload,
-            }),
-            available_at: OffsetDateTime::now_utc(),
+            metadata: payload,
         },
     )
     .await

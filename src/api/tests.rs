@@ -433,7 +433,7 @@ async fn accounts_discovery_is_public_and_me_needs_an_access_token() -> anyhow::
 }
 
 #[tokio::test]
-async fn retired_telemetry_intake_answers_gone_and_records_nothing() -> anyhow::Result<()> {
+async fn telemetry_is_not_a_route() -> anyhow::Result<()> {
     let router = test_router()?;
     let response = router
         .oneshot(
@@ -444,10 +444,10 @@ async fn retired_telemetry_intake_answers_gone_and_records_nothing() -> anyhow::
                 .body(Body::from(r#"{"id":"not-even-an-event"}"#))?,
         )
         .await?;
-    assert_eq!(response.status(), StatusCode::GONE);
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let bytes = axum::body::to_bytes(response.into_body(), 8192).await?;
     let body: serde_json::Value = serde_json::from_slice(&bytes)?;
-    assert_eq!(body["error"]["code"], "telemetry_removed");
+    assert_eq!(body["error"]["code"], "not_found");
     Ok(())
 }
 
@@ -581,7 +581,6 @@ pub(crate) fn test_state_with_store(
         delegated_uploads,
         database: database.clone(),
         stopping: stopping.clone(),
-        contract_database: None,
         mapper: ResponseMapper::new(&server.public_base_url, server.public_site_base_url.clone()),
         upload_tickets: super::upload_ticket::UploadTickets::new(&accounts.app_secret)
             .map_err(|error| anyhow::anyhow!("{error}"))?,

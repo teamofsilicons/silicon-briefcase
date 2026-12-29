@@ -295,6 +295,10 @@ async fn an_app_can_set_a_lifetime_only_for_a_new_upload() -> anyhow::Result<()>
          ON (e.org_id,e.entry_id)=(u.org_id,u.published_entry_id) WHERE u.upload_id=$1",
     ).bind(Uuid::parse_str(id)?).fetch_one(&w.f.admin).await?;
     assert!(timed);
+    let queued: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM briefcase.outbox_events WHERE org_id=$1 AND topic='briefcase.domain-events.v1'",
+    ).bind(&w.bob.uuid).fetch_one(&w.f.admin).await?;
+    assert_eq!(queued, 0);
     intent["operation_id"] = json!(Uuid::now_v7());
     let (status, body) = delegated(&w, token, reserve, intent).await?;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");

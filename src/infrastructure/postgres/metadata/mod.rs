@@ -637,7 +637,7 @@ impl MetadataRepository for PostgresRepository {
             .map_err(map_sql)?;
             record_change(
                 &mut request.transaction, &request.context, Some(entry_id.as_uuid()),
-                "permission.granted.v1", "entry", &entry_id.to_string(),
+                "permission.granted.v1",
                 json!({"grant_id": grant_id, "principal": invitee.principal,
                     "access": access_rights(invitee.access), "inherit": invitee.inherits_to_descendants}),
             ).await?;
@@ -647,8 +647,6 @@ impl MetadataRepository for PostgresRepository {
             &request.context,
             Some(entry_id.as_uuid()),
             "entry.folder_created.v1",
-            "entry",
-            &entry_id.to_string(),
             json!({"parent_id": mutation.command.parent_id.map(|id| id.to_string())}),
         )
         .await?;
@@ -770,8 +768,6 @@ impl MetadataRepository for PostgresRepository {
             &request.context,
             Some(command.entry_id.as_uuid()),
             "entry.metadata_updated.v1",
-            "entry",
-            &command.entry_id.to_string(),
             json!({
                 "renamed": command.name.is_some(),
                 "moved": destination_parent_id.is_some(),
@@ -932,8 +928,6 @@ impl MetadataRepository for PostgresRepository {
             } else {
                 "entry.subtree_deleted.v1"
             },
-            "entry",
-            &entry_id.to_string(),
             if permanent {
                 json!({"deletion_batch_id": permanent_batch_id, "permanent": true})
             } else {
@@ -1152,8 +1146,6 @@ impl MetadataRepository for PostgresRepository {
             } else {
                 "permission.granted.v1"
             },
-            "entry",
-            &command.entry_id.to_string(),
             json!({"grant_id": row.grant_id, "principal":command.principal, "access": access_rights(command.access),"inherit":command.inherits_to_descendants,"expires_at":row.expires_at.map(rfc3339)}),
         )
         .await?;
@@ -1282,8 +1274,6 @@ impl MetadataRepository for PostgresRepository {
             } else {
                 "permission.revoked.v1"
             },
-            "entry",
-            &command.entry_id.to_string(),
             json!({"grant_id": command.grant_id}),
         )
         .await?;
@@ -1657,8 +1647,6 @@ impl MetadataRepository for PostgresRepository {
             &request.context,
             Some(entry_id.as_uuid()),
             "entry.subtree_restored.v1",
-            "entry",
-            &entry_id.to_string(),
             json!({"deletion_batch_id": batch_id, "parent_id": destination}),
         )
         .await?;
@@ -1858,8 +1846,6 @@ impl MetadataRepository for PostgresRepository {
             &request.context,
             None,
             "notifications.inbox_read.v1",
-            "notification_inbox",
-            context.authorization().actor().id().as_str(),
             json!({}),
         )
         .await?;

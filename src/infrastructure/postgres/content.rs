@@ -467,8 +467,6 @@ impl ContentRepository for PostgresContentRepository {
             &request.context,
             Some(command.parent_id.as_uuid()),
             "multipart.initiated.v1",
-            "multipart_upload",
-            &preparation.upload_id.to_string(),
             json!({"parent_id": command.parent_id, "expires_at": preparation.expires_at}),
         )
         .await
@@ -818,8 +816,6 @@ impl ContentRepository for PostgresContentRepository {
             &request.context,
             Some(row.parent_entry_id),
             "multipart.aborted.v1",
-            "multipart_upload",
-            &upload_id.to_string(),
             json!({}),
         )
         .await
@@ -1122,8 +1118,6 @@ impl ContentRepository for PostgresContentRepository {
             &request.context,
             Some(command.entry_id.as_uuid()),
             "entry.version_restored.v1",
-            "entry",
-            &command.entry_id.to_string(),
             json!({
                 "version_id": preparation.new_version_id,
                 "source_version_id": command.version_id,
@@ -1242,8 +1236,6 @@ impl ContentRepository for PostgresContentRepository {
                 &request.context,
                 None,
                 "storage.configuration_validation_started.v1",
-                "storage_configuration",
-                &configuration_id.to_string(),
                 json!({"configuration_id": configuration_id}),
             )
             .await
@@ -1310,8 +1302,6 @@ impl ContentRepository for PostgresContentRepository {
             &request.context,
             None,
             "storage.configuration_activated.v1",
-            "storage_configuration",
-            &preparation.configuration_id.to_string(),
             json!({"tested_at": tested_at}),
         )
         .await
@@ -1383,8 +1373,6 @@ impl ContentRepository for PostgresContentRepository {
             &request.context,
             None,
             "storage.configuration_failed.v1",
-            "storage_configuration",
-            &preparation.configuration_id.to_string(),
             json!({"tested_at": tested_at, "reason": reason}),
         )
         .await
@@ -1963,8 +1951,6 @@ async fn publish_file_content(
         tenant,
         Some(entry_id.as_uuid()),
         "entry.file_created.v1",
-        "entry",
-        &entry_id.to_string(),
         json!({"parent_id": parent.entry.id, "version_id": version_id, "size": size}),
     )
     .await
@@ -1983,8 +1969,6 @@ async fn publish_file_content(
             tenant,
             Some(entry_id.as_uuid()),
             "entry.self_destruct_set.v1",
-            "entry",
-            &entry_id.to_string(),
             json!({"minutes": lifetime.minutes(), "self_destruct_at": self_destruct_at.map(rfc3339)}),
         )
         .await
@@ -2120,8 +2104,6 @@ async fn publish_next_version(
         tenant,
         Some(entry_id.as_uuid()),
         "entry.version_created.v1",
-        "entry",
-        &entry_id.to_string(),
         json!({"version_id": version_id, "version_number": version_number, "size": size}),
     )
     .await

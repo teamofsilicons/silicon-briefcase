@@ -24,7 +24,7 @@ A request passes these places:
 
 **Files.** A small file passes through this program into storage. For a file over 8 MiB the website, the command and the Rust package ask for links instead, and send its parts straight to storage (`/api/v1/uploads/direct`). A reader who asks for it is sent straight to storage too, from 1 MiB on. Uploading the same name again makes a new version and keeps the old one.
 
-**The worker** takes jobs from tables in the database, so nothing is lost when it stops. It never opens untrusted documents itself. A separate function without secrets does that: [`deploy/render`](../deploy/render/README.md).
+**The worker** sends invitation emails from the outbox. Other file changes are recorded only in the audit log. It takes jobs from tables in the database, so nothing is lost when it stops. It never opens untrusted documents itself. A separate function without secrets does that: [`deploy/render`](../deploy/render/README.md).
 
 Apps can set `self_destruct_minutes` when [reserving a new upload](../docs/obo.md). The timer starts at commit.
 

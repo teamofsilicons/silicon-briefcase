@@ -88,9 +88,7 @@ pnpm screens
 
 Browser tests require real local Accounts (public9590/API9589/mock sender9592), Briefcase API4101 and storage. The share review test verifies file download after approval and automatic delivery from an allowed sender. It also requires a local Silicon Contacts API with the Briefcase share-check route, registered as `silicon-contacts` on the same Accounts stack. Set `BRIEFCASE_CONTACTS_URL` on the Briefcase API to its loopback origin. The tests start Next on4100 in `.next-e2e`, create fresh identities, and exercise uploaded bytes, sharing, public reads, session refresh/revocation, CSRF and accessibility. There is no stub file API. E2E state under `test-results/.auth` contains local secrets and is ignored. Screenshots go to `screens/` for visual review in four light/dark desktop/phone combinations.
 
-`next build` produces `.next/standalone` by default. `Dockerfile.browser` copies that server, public files and static assets, runs unprivileged, and accepts runtime settings. For direct self-hosting, copy public and `.next/static` beside the standalone server before starting it. The nginx candidate routes streaming uploads through `/api/v1/uploads` without request buffering.
-
-Briefcase 5.0 is deployed on the Accounts runtime. The [production release record](../deploy/RELEASE-organizations.md) distinguishes live API/browser checks from local organization-role tests and records the immutable service images and backups.
+Vercel builds the website from `website` after backend rollout. See [deployment](../deploy/README.md).
 
 ## Durable browser sessions
 

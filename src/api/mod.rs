@@ -133,7 +133,6 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         delegated_uploads,
         database: database.clone(),
         stopping: stopping.clone(),
-        contract_database: Some(database.clone()),
         mapper: mapping::ResponseMapper::new(
             &settings.server.public_base_url,
             settings.server.public_site_base_url.clone(),
@@ -309,10 +308,7 @@ fn router(state: AppState, server: &ServerSettings, webhook_settings: &WebhookSe
         .layer(SetSensitiveRequestHeadersLayer::new(
             sensitive_request_headers(),
         ))
-        .layer(axum_middleware::from_fn_with_state(
-            state.clone(),
-            middleware::contract,
-        ))
+        .layer(axum_middleware::from_fn(middleware::contract))
         .layer(CatchPanicLayer::custom(middleware::handle_panic))
         // Answers belong to one account; a CDN in front must be told so, errors included.
         .layer(SetResponseHeaderLayer::if_not_present(
@@ -504,7 +500,6 @@ fn ordinary_routes() -> Router<AppState> {
         .route("/api/v1/search", get(entries::search))
         .route("/api/v1/entries/{entry_id}/preview", get(entries::preview))
         .route("/api/v1/reports", post(reports::submit))
-        .route("/api/v1/telemetry", post(system::telemetry_removed))
         .route(
             "/api/v1/notifications",
             get(notifications::list_notifications),

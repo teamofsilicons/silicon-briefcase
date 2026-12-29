@@ -34,7 +34,6 @@ pub(crate) struct AppState {
     pub(crate) delegated_uploads: Arc<DelegatedUploadUseCases>,
     pub(crate) database: PgPool,
     pub(crate) stopping: Stopping,
-    pub(crate) contract_database: Option<PgPool>,
     pub(crate) mapper: ResponseMapper,
     pub(crate) upload_tickets: UploadTickets,
     pub(crate) staging: UploadStaging,

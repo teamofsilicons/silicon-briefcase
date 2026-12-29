@@ -210,7 +210,7 @@ async fn deliver(
                      AND operation='grant_permission' AND actor_id=$2 AND resource_id=$3")
             .bind(actual).bind(&sender).bind(id).execute(&mut **tx).await.map_err(db)?;
     }
-    record_change(tx,tenant,Some(entry),"permission.share_accepted.v1","entry",&entry.to_string(),
+    record_change(tx,tenant,Some(entry),"permission.share_accepted.v1",
         json!({"grant_id":actual,"sender":sender,"principal":{"type":principal_type,"id":recipient},
             "access":common::decode_access(access).map_err(repo_error)?.rights().collect::<Vec<_>>(),
             "inherit":inherit,"expires_at":expiry.map(common::rfc3339)})).await.map_err(repo_error)?;

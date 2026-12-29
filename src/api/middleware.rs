@@ -19,16 +19,10 @@ use futures::{Stream, StreamExt as _};
 use tracing::{Instrument as _, info, info_span};
 use uuid::Uuid;
 
-use crate::{
-    config::endpoints::VERSION_POLICY_URL, error::AppError, request_context, shutdown::Stopping,
-};
+use crate::{error::AppError, request_context, shutdown::Stopping};
 
 /// Negotiates and enforces the contract on every versioned request.
-pub(crate) async fn contract(
-    axum::extract::State(state): axum::extract::State<super::state::AppState>,
-    request: Request,
-    next: Next,
-) -> Response {
+pub(crate) async fn contract(request: Request, next: Next) -> Response {
     use super::versioning::{self, SELECTED_VERSION_HEADER, SUPPORTED_VERSIONS_HEADER};
     if request.uri().path() != "/api/version" && !request.uri().path().starts_with("/api/v1/") {
         return next.run(request).await;
@@ -42,44 +36,16 @@ pub(crate) async fn contract(
     let Some(selected) = versioning::select(advertised.and_then(|v| v.to_str().ok())) else {
         return AppError::UnsupportedApiVersion.into_response();
     };
-    let status = if let Some(database) = &state.contract_database {
-        sqlx::query_scalar::<_, Option<String>>("SELECT briefcase.observe_api_contract($1)")
-            .bind(selected)
-            .fetch_one(database)
-            .await
-    } else {
-        Ok(Some("active".to_owned()))
-    };
-    let deprecated=match status {
-        Ok(Some(status)) if status=="active" => false,
-        Ok(Some(status)) if status=="deprecated" => true,
-        Ok(_) => return (axum::http::StatusCode::GONE, axum::Json(serde_json::json!({"error":{"code":"api_version_sunset","message":"This API version has been retired."}}))).into_response(),
-        Err(_) => return AppError::DependencyUnavailable{dependency:"contract_registry"}.into_response(),
-    };
     let mut response = next.run(request).await;
     response.headers_mut().insert(
         SELECTED_VERSION_HEADER,
-        axum::http::HeaderValue::from_static("v1"),
+        axum::http::HeaderValue::from_static(selected),
     );
     response.headers_mut().append(
         axum::http::header::VARY,
         axum::http::HeaderValue::from_static("Briefcase-Supported-API-Versions"),
     );
-    if deprecated {
-        response
-            .headers_mut()
-            .insert("deprecation", axum::http::HeaderValue::from_static("true"));
-        response
-            .headers_mut()
-            .append(axum::http::header::LINK, deprecation_link());
-    }
     response
-}
-
-fn deprecation_link() -> axum::http::HeaderValue {
-    format!("<{VERSION_POLICY_URL}>; rel=\"deprecation\"")
-        .parse()
-        .unwrap_or_else(|_| axum::http::HeaderValue::from_static(""))
 }
 
 /// Runs one request inside a validated request-ID scope and tracing span.
