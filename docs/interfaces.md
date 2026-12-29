@@ -48,10 +48,10 @@ An illustrative response is:
 ```
 
 Briefcase verifies the JWT's signature, issuer, audience, expiry and not-before
-time, and introspects it at Accounts on **every authenticated request**. It
+time on every authenticated request. It follows Accounts sign-outs and
 requires `active: true`, `token_type: "access_token"`, `client_id: "briefcase"`
-and the same account subject. Expiry has zero clock leeway. No successful
-introspection result is cached. Revoked or expired tokens, refresh tokens,
+and the same account subject. Expiry has zero clock leeway. See the
+[live checks and cache limits](accounts.md). Revoked or expired tokens, refresh tokens,
 Interface secrets/session capabilities, first-party Accounts tokens and other
 apps' tokens cannot authorize Briefcase API calls. If Accounts cannot verify
 access, the request fails closed.

@@ -17,10 +17,10 @@ The Rust code behind Silicon Briefcase. The website, the `briefcase` command, th
 A request passes these places:
 
 1. `api/mod.rs` lists every route and starts the server. `api/middleware.rs` adds request ids and time limits.
-2. `api/auth.rs` reads who is calling, and `infrastructure/accounts.rs` checks it. An access token from Silicon Accounts is checked against Accounts' public keys, and then with Accounts itself, on every request. Another app that acts for an account sends a proof instead, and may use only the `/api/v1/obo/*` routes.
+2. `api/auth.rs` reads who is calling, and `infrastructure/accounts.rs` checks it. An access token from Silicon Accounts is checked against Accounts' public keys, and `TokenChecker` follows sign-outs. Sharing, storage configuration and deletion check live. Ordinary requests reuse a verified organization membership for up to 60 seconds. Another app that acts for an account sends a proof instead, and may use only the `/api/v1/obo/*` routes.
 3. `api/drives.rs` decides in which drive the request acts, and with which rights: your own drive, the drive of a Silicon you look after, or a drive where something was shared with you.
 4. A handler in `api/handlers/` calls a use case in `application/`. The rules that need no database are in `domain/`; `domain/permission.rs` has the rights.
-5. `infrastructure/postgres/` reads and writes. PostgreSQL's own row security keeps each request inside one drive.
+5. `infrastructure/postgres/` reads and writes. PostgreSQL's own row security keeps each request inside one drive. Folder checks, cursor refills and the access history for the returned entries share a transaction.
 
 **Files.** A small file passes through this program into storage. For a file over 8 MiB the website, the command and the Rust package ask for links instead, and send its parts straight to storage (`/api/v1/uploads/direct`). A reader who asks for it is sent straight to storage too, from 1 MiB on. Uploading the same name again makes a new version and keeps the old one.
 

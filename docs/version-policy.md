@@ -26,7 +26,7 @@ Every versioned request also negotiates that header. Omission selects the latest
 
 | API contract | Backend | Rust client / CLI | Identity SDK |
 | --- | --- | --- | --- |
-| 5.5.0 / v1 | 5.5.0 | 5.6.0 | silicon-accounts-client 0.10.0 |
+| 5.5.0 / v1 | 5.5.0 | 5.6.0 | silicon-accounts-client 0.11.0 (server), 0.10.0 (client) |
 | 5.5.0 / v1 | 5.5.0 | 5.5.0 (its address no longer answers) | silicon-accounts-client 0.9.1 |
 | 5.3.0 / v1 | 5.3.0 | 5.3.0 | silicon-accounts-client 0.4.0 |
 | 5.2.0 / v1 | 5.2.0 | 5.2.0 | silicon-accounts-client 0.4.0 |

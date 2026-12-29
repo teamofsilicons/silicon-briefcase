@@ -128,7 +128,12 @@ pub(crate) async fn create_folder(
     let body = extract::json(body)?;
     extract::validation(validation::create_folder(&body))?;
     refuse_retired_spaces(&body)?;
-    let context = extract::authenticate(&state, &headers, Action::CreateFolder, "entries").await?;
+    let action = if body.invitees.is_empty() {
+        Action::CreateFolder
+    } else {
+        Action::GrantPermission
+    };
+    let context = extract::authenticate(&state, &headers, action, "entries").await?;
     let mut context = match body.parent_id {
         Some(parent_id) => {
             drives::for_entry(&state, context, extract::entry_id(parent_id)?).await?

@@ -4,8 +4,8 @@ info:
   version: 5.5.0
   description: File storage for personal and work accounts, with organization administration, team sharing,
     previews, search, versioning and recovery. Interfaces use Briefcase-specific Accounts access tokens on the
-    same endpoints as the website. Every bearer request is introspected for active access-token class, audience
-    and exact account subject. Delegated proof operations are a separate, narrower API.
+    same endpoints as the website. Tokens are checked for class, audience and exact subject. Briefcase follows sign-outs
+    and checks live before sensitive changes. Delegated proof operations are a separate, narrower API.
 externalDocs:
   description: Build a complete Briefcase interface
   url: https://docs.briefcase.teamofsilicons.com/interfaces/

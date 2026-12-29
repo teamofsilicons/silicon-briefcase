@@ -38,8 +38,8 @@ impl MetadataService {
         query: &ListEntriesQuery,
     ) -> Result<Page<EntryListItem>, MetadataServiceError> {
         validate_context(context)?;
-        self.validate_listing_parent(context, query.parent_id)
-            .await?;
+        let mut read = self.repository.folder_read(context).await?;
+        Self::validate_listing_parent(&mut *read, context, query.parent_id).await?;
 
         // A `permissions:` predicate is not a column. For an expression that
         // mixes one with persisted facts, the repository returns each atomic
@@ -66,16 +66,12 @@ impl MetadataService {
         // the folder. Each round asks only for what is still missing, so no
         // entry is fetched twice and the cursor keeps meaning what it says.
         loop {
-            let candidates = self
-                .repository
-                .list_active_children(
-                    context,
-                    &ListEntriesQuery {
-                        parent_id: query.parent_id,
-                        filter: query.filter.clone(),
-                        page: page.clone(),
-                    },
-                )
+            let candidates = read
+                .page(&ListEntriesQuery {
+                    parent_id: query.parent_id,
+                    filter: query.filter.clone(),
+                    page: page.clone(),
+                })
                 .await?;
             next_cursor = candidates.next_cursor;
             for entry in candidates.items {
@@ -146,25 +142,20 @@ impl MetadataService {
             accessed.reverse();
         }
 
-        if !accessed.is_empty() {
-            self.repository
-                .record_metadata_access(context, &accessed)
-                .await?;
-        }
+        read.finish(&accessed).await?;
         Ok(Page { items, next_cursor })
     }
 
     async fn validate_listing_parent(
-        &self,
+        read: &mut dyn super::FolderRead,
         context: &ExecutionContext,
         parent_id: Option<EntryId>,
     ) -> Result<(), MetadataServiceError> {
         let Some(parent_id) = parent_id else {
             return Ok(());
         };
-        let parent = self
-            .repository
-            .find_active_entry(context, parent_id)
+        let parent = read
+            .parent(parent_id)
             .await?
             .ok_or(MetadataServiceError::NotFound)?;
         if parent.entry.kind != EntryKind::Folder

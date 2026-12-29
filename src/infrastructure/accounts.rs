@@ -4,8 +4,7 @@
 //!   signature, `exp`/`nbf`, `aud` = Briefcase's app id and `iss` = the
 //!   issuer the Silicon Accounts backend names. An unknown `kid` refetches the keys at most
 //!   every 30 seconds.
-//! - Every bearer request is introspected online. Only active access tokens
-//!   issued to Briefcase are accepted; authorization answers are never cached.
+//! - `TokenChecker` follows sign-outs. Sensitive operations also check live.
 //! - Proofs (`sap_…`) are verified with Silicon Accounts on every use.
 //! - Account lookups spend one budget, shared by every copy of the API, kept
 //!   inside Silicon Accounts' 600 lookups a minute per app; callers consult the
@@ -16,7 +15,7 @@ use std::{sync::Arc, time::Duration};
 use secrecy::{ExposeSecret as _, SecretString};
 use silicon_accounts_client::{
     AccountSummary, AccountsClient, AppClient, Claims, Error as ClientError, Jwks,
-    ProofVerification, TokenError, UserInfo, VerifyOptions, verify_access_token,
+    ProofVerification, TokenChecker, TokenError, UserInfo, VerifyOptions, verify_access_token,
 };
 use sqlx::PgPool;
 use thiserror::Error;
@@ -119,6 +118,7 @@ pub enum Introspection {
 /// The Silicon Accounts calls Briefcase makes, with their caches and budgets.
 pub struct AccountsGateway {
     client: AccountsClient,
+    checker: TokenChecker,
     app_id: String,
     app_secret: SecretString,
     jwks: JwksCache,
@@ -154,6 +154,11 @@ impl AccountsGateway {
             .build()
             .map_err(|error| unavailable(&error))?;
         Ok(Self {
+            checker: TokenChecker::new(
+                client.clone(),
+                settings.app_id.clone(),
+                settings.app_secret.expose_secret().to_owned(),
+            ),
             client,
             app_id: settings.app_id.clone(),
             app_secret: settings.app_secret.clone(),
@@ -252,7 +257,16 @@ impl AccountsGateway {
     /// Returns [`AccountsError::Unavailable`] or
     /// [`AccountsError::CredentialsRejected`] when the check itself failed.
     pub async fn introspect(&self, token: &str) -> Result<Introspection, AccountsError> {
-        let answer = match self.app().introspect(token).await {
+        self.check(token, true).await
+    }
+
+    async fn check(&self, token: &str, live: bool) -> Result<Introspection, AccountsError> {
+        let checked = if live {
+            self.checker.check_live(token).await
+        } else {
+            self.checker.check(token).await
+        };
+        let answer = match checked {
             Ok(result)
                 if result.active
                     && result.token_type.as_deref() == Some("access_token")
@@ -666,6 +680,8 @@ mod tests {
     {
         let server = MockServer::start().await;
         let gateway = AccountsGateway::new(&settings(&server)?)?;
+        let issuer = TestIssuer::new(42, "test-key", &server.uri());
+        let token = issuer.token("zQo", "carbon", "c:ada");
         for answer in [
             json!({"active": true, "sub": "zQo", "client_id": "briefcase", "token_type": "access_token"}),
             json!({"active": false}),
@@ -675,10 +691,16 @@ mod tests {
             json!({"active": true, "sub": "zQo", "token_type": "access_token"}),
         ] {
             server.reset().await;
+            issuer.names_itself(&server).await;
+            Mock::given(method("GET"))
+                .and(path("/.well-known/jwks.json"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(issuer.jwks_json()))
+                .mount(&server)
+                .await;
             Mock::given(method("POST"))
                 .and(path("/v1/oauth/introspect"))
                 .and(header_exists("authorization"))
-                .and(body_string_contains("token=same-token"))
+                .and(body_string_contains(format!("token={token}")))
                 .respond_with(ResponseTemplate::new(200).set_body_json(answer.clone()))
                 .expect(2)
                 .mount(&server)
@@ -694,7 +716,7 @@ mod tests {
                 Introspection::Inactive
             };
             for _ in 0..2 {
-                assert_eq!(gateway.introspect("same-token").await?, expected);
+                assert_eq!(gateway.introspect(&token).await?, expected);
             }
         }
         server.reset().await;
@@ -704,7 +726,7 @@ mod tests {
             .mount(&server)
             .await;
         assert!(matches!(
-            gateway.introspect("same-token").await,
+            gateway.introspect(&token).await,
             Err(AccountsError::Unavailable { .. })
         ));
         Ok(())

@@ -90,8 +90,14 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
     assert_eq!(listing["items"].as_array().map(Vec::len), Some(1));
     assert_eq!(listing["items"][0]["principal"]["name"], "Design");
 
+    let after_membership_window = async || {
+        tokio::time::pause();
+        tokio::time::advance(std::time::Duration::from_secs(60)).await;
+        tokio::time::resume();
+    };
     for allowed in [false, true, false, true] {
         joined.store(allowed, Ordering::SeqCst);
+        after_membership_window().await;
         for route in [
             format!("/api/v1/entries/{file}"),
             format!("/api/v1/entries/{file}/download"),
@@ -160,6 +166,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     // Service failures cannot fall back to stale memberships.
     healthy.store(false, Ordering::SeqCst);
+    after_membership_window().await;
     let (status, _) = world
         .call(
             &world.bob,
@@ -176,6 +183,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
         .await?;
     assert_eq!(status, StatusCode::CREATED, "{direct}");
     joined.store(false, Ordering::SeqCst);
+    after_membership_window().await;
     assert_eq!(
         world
             .call(
@@ -219,6 +227,7 @@ async fn team_shares_follow_live_membership_across_every_read_surface() -> anyho
         StatusCode::NO_CONTENT
     );
     joined.store(true, Ordering::SeqCst);
+    after_membership_window().await;
     // Whole-organization grants use the same inheritance and expiry boundary.
     let (status, expiring) = world.call(&world.ada, Method::POST, &endpoint, Some(json!({"principal":{"type":"organization","id":org},"expires_in_minutes":5,"inherit":true}))).await?;
     assert_eq!(status, StatusCode::CREATED, "{expiring}");

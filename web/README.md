@@ -73,7 +73,7 @@ With `TRANSFER_ORIGINS` set, large files skip the service too: images, video, au
 
 File pages cover own/custodial drives, explicit shares, folder navigation, search, filters, list/grid views, uploads, folder creation, download, sharing, public links, activity, versions, rename/move, self-destruction, bin restore, notifications, usage and S3 setup. Preview readers are bounded: 256 KiB text, 10 MiB Office input and 12 MiB expanded XML. Office rendering is a text/table preview; originals preserve the complete formatting and media.
 
-The frontend uses no file-content indexing service; search and authorization belong to Briefcase. Browser previews do not execute uploaded scripts or external document relationships.
+Organization views refresh when the window regains focus. The frontend uses no file-content indexing service; search and authorization belong to Briefcase. Browser previews do not execute uploaded scripts or external document relationships.
 
 ## Verify
 
