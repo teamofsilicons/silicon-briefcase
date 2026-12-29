@@ -99,6 +99,8 @@ pub struct ReserveDelegatedUpload {
     pub size: u64,
     /// SHA-256 of the complete raw body, not a multipart composite checksum.
     pub sha256: [u8; 32],
+    /// Optional lifetime for a new file, starting at publication.
+    pub self_destruct: Option<crate::domain::lifetime::LifetimeMinutes>,
     /// Canonical hash of the complete caller-visible manifest.
     pub request_hash: [u8; 32],
 }

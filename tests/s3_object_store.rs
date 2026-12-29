@@ -6,7 +6,7 @@
 //! set; the AWS credential chain and endpoint come from the same
 //! `BRIEFCASE_S3_*` variables the services use.
 //!
-//! `.github/workflows/pod.yml` runs them against `S3Mock` behind
+//! `.github/workflows/ci.yaml` runs them against `S3Mock` behind
 //! `deploy/pods/test/s3-guard.mjs`, which checks signatures like S3 does.
 
 use std::time::Duration;

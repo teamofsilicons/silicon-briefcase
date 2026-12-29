@@ -207,10 +207,13 @@ impl ObjectStore for MemoryStore {
         key: &ObjectKey,
         _provider_version_id: Option<&str>,
     ) -> Result<ObjectMetadata, ObjectStoreError> {
-        let size = self
-            .object(key)
-            .map(|bytes| bytes.len() as u64)
-            .ok_or(ObjectStoreError::NotFound)?;
+        let bytes = self.object(key).ok_or(ObjectStoreError::NotFound)?;
+        let checksum = ObjectChecksum::new(
+            ObjectChecksumAlgorithm::Sha256,
+            ObjectChecksumType::FullObject,
+            STANDARD.encode(Sha256::digest(&bytes)),
+        )
+        .map_err(|error| ObjectStoreError::Internal(error.into()))?;
         let assembled = self
             .assembled
             .lock()
@@ -219,10 +222,10 @@ impl ObjectStore for MemoryStore {
             .get(key.as_str())
             .cloned()
             .unwrap_or(ObjectMetadata {
-                size,
+                size: bytes.len() as u64,
                 etag: None,
                 provider_version_id: None,
-                checksum: None,
+                checksum: Some(checksum),
             }))
     }
 

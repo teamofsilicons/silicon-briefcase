@@ -442,7 +442,7 @@ async fn the_repository_serves_paths_filters_and_application_folders() -> anyhow
     let accessible_to_outsider = metadata
         .list_entries(&context, &accessible(&outsider)?)
         .await?;
-    assert!(accessible_to_outsider.items.is_empty());
+    assert_eq!(accessible_to_outsider.items.len(), 0);
     let accessible_to_owner = metadata.list_entries(&context, &accessible(&ada)?).await;
     assert!(
         accessible_to_owner.is_ok(),

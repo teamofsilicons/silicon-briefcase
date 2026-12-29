@@ -2,7 +2,13 @@
 use crate::error::AppError;
 use reqwest::{Client, Method};
 use serde_json::Value;
-use std::time::Duration;
+use sha2::{Digest as _, Sha256};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::time::Instant;
 use url::Url;
 
 pub use crate::domain::organizations::{OrganizationContext, ShareTarget};
@@ -12,7 +18,11 @@ pub use crate::domain::organizations::{OrganizationContext, ShareTarget};
 pub struct OrganizationsGateway {
     base: Url,
     http: Client,
+    memberships: Arc<Mutex<Memberships>>,
 }
+
+type Memberships = HashMap<[u8; 32], (Instant, OrganizationContext)>;
+const MEMBERSHIP_TTL: Duration = Duration::from_secs(60);
 
 fn unavailable() -> AppError {
     AppError::Explained { status: http::StatusCode::SERVICE_UNAVAILABLE, code: "organizations_unavailable".into(), message: "Organization access could not be verified. Try again when Silicon Organizations is available.".into() }
@@ -41,7 +51,11 @@ impl OrganizationsGateway {
             .timeout(Duration::from_secs(10))
             .build()
             .map_err(|_| unavailable())?;
-        Ok(Self { base, http })
+        Ok(Self {
+            base,
+            http,
+            memberships: Arc::default(),
+        })
     }
 
     /// Makes a credential-bound request; neither upstream tokens nor headers
@@ -61,6 +75,7 @@ impl OrganizationsGateway {
             .map_err(|()| unavailable())?
             .extend(["v1", "integrations", "briefcase"])
             .extend(segments.iter().copied());
+        let changing = method != Method::GET;
         let mut request = self.http.request(method, url).bearer_auth(token);
         if let Some(body) = body {
             request = request.json(body);
@@ -69,6 +84,9 @@ impl OrganizationsGateway {
             request = request.header("Idempotency-Key", key);
         }
         let mut response = request.send().await.map_err(|_| unavailable())?;
+        if changing {
+            self.memberships.lock().map_err(|_| unavailable())?.clear();
+        }
         let status = response.status();
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
@@ -115,6 +133,39 @@ impl OrganizationsGateway {
         validate_context(&context, account)?;
         Ok(context)
     }
+
+    pub(crate) async fn membership(
+        &self,
+        token: &str,
+        account: &str,
+        live: bool,
+    ) -> Result<OrganizationContext, AppError> {
+        let key: [u8; 32] = Sha256::digest(token).into();
+        let started = Instant::now();
+        {
+            let mut cache = self.memberships.lock().map_err(|_| unavailable())?;
+            if !live
+                && let Some((at, context)) = cache.get(&key)
+                && at.elapsed() < MEMBERSHIP_TTL
+                && context.account_uuid == account
+            {
+                return Ok(context.clone());
+            }
+            cache.remove(&key);
+        }
+        let context = self.context(token, account).await?;
+        // Large directories are served directly rather than filling the process with copies.
+        if serde_json::to_vec(&context).is_ok_and(|bytes| bytes.len() <= 64 * 1024) {
+            let mut cache = self.memberships.lock().map_err(|_| unavailable())?;
+            if cache.len() >= 128 {
+                cache.retain(|_, (at, _)| at.elapsed() < MEMBERSHIP_TTL);
+            }
+            if cache.len() < 128 && cache.get(&key).is_none_or(|(at, _)| *at <= started) {
+                cache.insert(key, (started, context.clone()));
+            }
+        }
+        Ok(context)
+    }
 }
 
 fn validate_context(context: &OrganizationContext, account: &str) -> Result<(), AppError> {
@@ -138,6 +189,40 @@ fn validate_context(context: &OrganizationContext, account: &str) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn a_live_check_and_expiry_both_observe_removed_membership() -> anyhow::Result<()> {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
+        let server = MockServer::start().await;
+        let gateway = OrganizationsGateway::new(&server.uri())?;
+        for groups in [vec!["team:one"], vec![]] {
+            server.reset().await;
+            Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_json(
+                serde_json::json!({"account_uuid":"one","groups":groups,"organizations":[],"share_targets":[]})
+            )).mount(&server).await;
+            if groups.is_empty() {
+                tokio::time::pause();
+                tokio::time::advance(MEMBERSHIP_TTL).await;
+                tokio::time::resume();
+            }
+            assert_eq!(
+                gateway
+                    .membership("first", "one", false)
+                    .await?
+                    .groups
+                    .len(),
+                groups.len()
+            );
+            assert_eq!(
+                gateway
+                    .membership("second", "one", true)
+                    .await?
+                    .groups
+                    .len(),
+                groups.len()
+            );
+        }
+        Ok(())
+    }
     #[test]
     fn rejects_cross_account_membership_and_unsafe_transport() {
         let context = OrganizationContext {

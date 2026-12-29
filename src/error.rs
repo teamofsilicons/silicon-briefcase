@@ -131,7 +131,27 @@ pub struct ErrorEnvelope {
 pub struct ErrorBody {
     code: Cow<'static, str>,
     message: Cow<'static, str>,
+    hint: &'static str,
     request_id: String,
+}
+
+fn hint(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::UNAUTHORIZED => "Sign in again, then retry the request.",
+        StatusCode::FORBIDDEN => "Check the selected account or ask the owner for access.",
+        StatusCode::NOT_FOUND => "Check the address and which account you are using.",
+        StatusCode::METHOD_NOT_ALLOWED => "Check the HTTP method for this address.",
+        StatusCode::NOT_ACCEPTABLE => "Update the client to a supported API version.",
+        StatusCode::CONFLICT => "Check the current state before retrying the operation.",
+        StatusCode::PAYLOAD_TOO_LARGE => "Reduce the request size or use a multipart upload.",
+        StatusCode::RANGE_NOT_SATISFIABLE => "Check the file size and request a valid byte range.",
+        StatusCode::TOO_MANY_REQUESTS => "Wait for the retry interval before trying again.",
+        StatusCode::INSUFFICIENT_STORAGE => "Check the drive's storage allowance.",
+        status if status.is_server_error() => {
+            "Check the result before retrying. Reuse the same operation key."
+        }
+        _ => "Check the request fields against the API reference.",
+    }
 }
 
 impl AppError {
@@ -363,6 +383,7 @@ impl IntoResponse for AppError {
                 error: ErrorBody {
                     code,
                     message,
+                    hint: hint(status),
                     request_id: request_id(),
                 },
             }),
@@ -414,6 +435,7 @@ mod tests {
             error: ErrorBody {
                 code: "not_found".into(),
                 message: "The requested resource was not found.".into(),
+                hint: "Check the address and which account you are using.",
                 request_id: "request-123".to_owned(),
             },
         });
@@ -424,6 +446,7 @@ mod tests {
                 "error": {
                     "code": "not_found",
                     "message": "The requested resource was not found.",
+                    "hint": "Check the address and which account you are using.",
                     "request_id": "request-123"
                 }
             }))

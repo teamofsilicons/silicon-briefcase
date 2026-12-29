@@ -72,7 +72,7 @@ export function OrganizationWorkspace({ organization }: { organization: string }
   const session = useSessionView();
   const cache = useQueryClient();
   const endpoint = `/v1/organizations/${encodeURIComponent(organization)}`;
-  const query = useQuery({ queryKey: ["organization", session.account?.uuid, organization], queryFn: () => api.get<OrganizationDetail>(endpoint), refetchInterval: 30_000 });
+  const query = useQuery({ queryKey: ["organization", session.account?.uuid, organization], queryFn: () => api.get<OrganizationDetail>(endpoint), refetchOnWindowFocus: "always" });
   const [tab, setTab] = useState("people");
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);

@@ -1,6 +1,9 @@
 # briefcase-cli
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
+
+Keep the CLI version in this crate's manifest in sync with `clients/rust/Cargo.toml`.
+The shared release planner reads the former; the native packager checks the latter.
 
 ## What this is
 

@@ -167,8 +167,6 @@ impl PostgresRepository {
                     &request.context,
                     Some(id.as_uuid()),
                     action,
-                    "entry",
-                    &id.to_string(),
                     json!({"enabled":enabled,"expires_at":expires_at.map(common::rfc3339),"previous_expires_at":previous_expires_at.map(common::rfc3339)}),
                 )
                 .await,

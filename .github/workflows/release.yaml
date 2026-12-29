@@ -1,21 +1,27 @@
-name: Build validated Silicon Apps release
+name: Packages
 
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    branches: [staging]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: packages-${{ github.event_name == 'push' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/packages.yml@main
+    with:
+      step: plan
+      by_hand: ${{ github.event_name != 'push' }}
+
   binaries:
-    permissions:
-      contents: write
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -99,36 +105,15 @@ jobs:
         shell: bash
         run: |
           VERSION=$(./target/${{ matrix.triple }}/release/${{ matrix.binary }} --version | cut -d " " -f 2 | tr -d '\r')
-          if [[ "$GITHUB_REF" == refs/tags/* ]] && [[ "$GITHUB_REF_NAME" != "v$VERSION" ]]; then echo "Tag must match v$VERSION" >&2; exit 1; fi
           python ../../scripts/package-apps.py "$VERSION" ${{ matrix.target }} target/${{ matrix.triple }}/release/${{ matrix.binary }}
-      - name: Retain the validated native package
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          gh release create "native-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${TARGET}" \
-            --draft --target "$GITHUB_SHA" --title "Briefcase native candidate $TARGET" \
-            --notes "Validated native candidate; publication is a separate release step." ../../dist/apps/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: briefcase-${{ matrix.target }}
+          path: dist/apps/*
+          if-no-files-found: error
 
-  collect:
-    permissions:
-      contents: write
-    needs: binaries
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Collect exact validated packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          mkdir -p dist/apps
-          for target in linux-x86_64 linux-aarch64 windows-x86_64 windows-aarch64 macos-x86_64 macos-aarch64; do
-            gh release download "native-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${target}" --dir dist/apps
-          done
-          (cd dist/apps && cat *.sha256 > SHA256SUMS)
-          gh release create "native-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
-            --draft --target "$GITHUB_SHA" --title "Briefcase native release candidate" \
-            --notes "All six native packages passed platform checks. Publication is a separate release step." dist/apps/*
-# Artifacts only. Release upload and publication are separate operator actions.
+  keep:
+    needs: [plan, binaries]
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/packages.yml@main
+    with:
+      step: record

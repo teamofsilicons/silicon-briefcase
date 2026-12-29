@@ -1,6 +1,8 @@
 # Briefcase documentation site
 
-Last updated: 2026-12-26
+The displayed contract version comes from `info.version` in `../openapi.yaml`.
+
+Last updated: 2026-12-29
 
 Build and verify:
 

@@ -394,7 +394,7 @@ async fn app_folders_and_shares_across_drives_are_live() -> anyhow::Result<()> {
         1,
         "an idempotent revocation notifies once"
     );
-    assert!(repo.shared_with(&bob, None, 10).await?.is_empty());
+    assert_eq!(repo.shared_with(&bob, None, 10).await?.len(), 0);
     let revoked = repo
         .find_active_entry(&visitor, private.entry.id)
         .await?

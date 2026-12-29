@@ -23,6 +23,7 @@ pub(super) async fn serve(
         .await
         .with_context(|| format!("the worker cannot answer health checks on {address}"))?;
     let routes = Router::new()
+        .route("/health", get(async || "ok"))
         .route("/healthz", get(async || "ok"))
         .route("/readyz", get(ready))
         .with_state((pool, stop));

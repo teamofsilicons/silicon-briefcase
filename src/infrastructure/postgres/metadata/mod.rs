@@ -22,10 +22,10 @@ use crate::{
         context::ExecutionContext,
         service::{
             ActivityEvent, AuthorizableEntry, CreateFolderMutation, ENTRY_ACTIVITY_HISTORY_SIZE,
-            EntryPreview, FileVersionView, GrantPermissionCommand, ListBinQuery, ListEntriesQuery,
-            ListPermissionsQuery, ListVersionsQuery, MetadataRepository, MetadataRepositoryError,
-            MutationMetadata, Page, RevokePermissionCommand, SearchCandidate, SearchQuery,
-            UpdateEntryCommand,
+            EntryPreview, FileVersionView, FolderRead, GrantPermissionCommand, ListBinQuery,
+            ListEntriesQuery, ListPermissionsQuery, ListVersionsQuery, MetadataRepository,
+            MetadataRepositoryError, MutationMetadata, Page, RevokePermissionCommand,
+            SearchCandidate, SearchQuery, UpdateEntryCommand,
         },
     },
     domain::{
@@ -332,6 +332,162 @@ async fn search_inner(
     Ok(results)
 }
 
+struct Listing<'a> {
+    request: common::RequestTransaction<'a>,
+    context: &'a ExecutionContext,
+}
+
+#[async_trait]
+impl FolderRead for Listing<'_> {
+    async fn parent(&mut self, id: EntryId) -> Result<Option<AuthorizableEntry>> {
+        load_entry(
+            &mut self.request.transaction,
+            self.context,
+            id,
+            false,
+            false,
+        )
+        .await
+    }
+
+    async fn finish(mut self: Box<Self>, seen: &[EntryId]) -> Result<()> {
+        if !seen.is_empty() {
+            record_reads(&mut self.request, seen).await?;
+        }
+        self.request.transaction.commit().await.map_err(map_sql)
+    }
+
+    async fn page(&mut self, query: &ListEntriesQuery) -> Result<Page<AuthorizableEntry>> {
+        let request = &mut self.request;
+        let context = self.context;
+        let filter = query.filter.as_ref();
+        let scan = filter.map_or(SortOrder::Newest, FilterQuery::scan_order);
+        let cursor = decode_optional::<ChangeCursor>(query.page.cursor.as_deref())?;
+        let page_size = query.page.limit;
+        let actor = context.authorization().actor();
+        let creators = context.authorization().creator_ids();
+        let caller = filter_sql::FilterCaller {
+            kind: actor_kind(actor.kind()),
+            id: actor.id().as_str(),
+            creators: &creators,
+            owner_rights: context.authorization().has_owner_rights(),
+        };
+        let mut builder = QueryBuilder::<Postgres>::new(concat!("SELECT ", entry_columns!()));
+        let policy_expression = filter
+            .and_then(|filter| filter.expression.as_ref())
+            .filter(|expression| expression.requires_policy_evaluation());
+        builder.push(", ");
+        if let Some(expression) = policy_expression {
+            filter_sql::push_database_predicate_matches(&mut builder, expression, caller);
+        } else {
+            builder.push("ARRAY[]::boolean[]");
+        }
+        builder.push(" AS database_filter_matches");
+        builder.push(
+            " FROM briefcase.entries AS entry \
+              WHERE entry.org_id = briefcase.current_org_id() \
+                AND entry.deleted_at IS NULL",
+        );
+        // Without a filter the listing browses one level: the top of the
+        // drive, or a folder. With one, an unspecified parent widens the scan
+        // to the whole drive so a `location:` predicate can reach anywhere the
+        // caller may look.
+        if let Some(parent_id) = query.parent_id {
+            builder.push(" AND entry.parent_id = ");
+            builder.push_bind(parent_id.as_uuid());
+        } else if filter.is_none() {
+            builder.push(
+                " AND entry.parent_id = ( \
+                     SELECT root.entry_id FROM briefcase.entries AS root \
+                      WHERE root.org_id = briefcase.current_org_id() \
+                        AND root.system_kind = 'drive_root' AND root.deleted_at IS NULL)",
+            );
+        } else {
+            builder.push(" AND entry.system_kind IS DISTINCT FROM 'drive_root'");
+        }
+        if let Some(cursor) = cursor {
+            builder.push(" AND (entry.updated_at, entry.entry_id) ");
+            builder.push(match scan {
+                SortOrder::Newest => "< (",
+                SortOrder::Oldest => "> (",
+            });
+            builder.push_bind(cursor.changed_at);
+            builder.push(", ");
+            builder.push_bind(cursor.id);
+            builder.push(")");
+        }
+        if let Some(expression) = filter
+            .and_then(|filter| filter.expression.as_ref())
+            .filter(|expression| !expression.requires_policy_evaluation())
+        {
+            builder.push(" AND ");
+            filter_sql::push_expression(&mut builder, expression, caller);
+        }
+        builder.push(match scan {
+            SortOrder::Newest => " ORDER BY entry.updated_at DESC, entry.entry_id DESC LIMIT ",
+            SortOrder::Oldest => " ORDER BY entry.updated_at ASC, entry.entry_id ASC LIMIT ",
+        });
+        builder.push_bind(i64::from(page_size) + 1);
+
+        let rows = builder
+            .build_query_as::<FilteredEntryRow>()
+            .fetch_all(&mut *request.transaction)
+            .await
+            .map_err(map_sql)?;
+        let has_more = rows.len() > usize::from(page_size);
+        let (rows, matches): (Vec<_>, Vec<_>) = rows
+            .into_iter()
+            .take(usize::from(page_size))
+            .map(|row| (row.entry, row.database_filter_matches))
+            .unzip();
+        let mut items = build_authorizables(&mut request.transaction, context, rows).await?;
+        for (entry, matches) in items.iter_mut().zip(matches) {
+            entry.database_filter_matches = matches;
+        }
+        let next_cursor = if has_more {
+            items
+                .last()
+                .map(|entry| {
+                    encode_cursor(&ChangeCursor {
+                        changed_at: entry.entry.updated_at,
+                        id: entry.entry.id.as_uuid(),
+                    })
+                })
+                .transpose()?
+        } else {
+            None
+        };
+
+        Ok(Page { items, next_cursor })
+    }
+}
+
+async fn record_reads(
+    request: &mut common::RequestTransaction<'_>,
+    entry_ids: &[EntryId],
+) -> Result<()> {
+    let ids: Vec<Uuid> = entry_ids.iter().map(|id| id.as_uuid()).collect();
+    let audit_ids: Vec<Uuid> = ids.iter().map(|_| Uuid::now_v7()).collect();
+    sqlx::query(
+            "INSERT INTO briefcase.audit_events ( \
+                    org_id, audit_id, entry_id, actor_type, actor_id, origin_app_id, \
+                    action, request_id, metadata) \
+             SELECT $1, seen.audit_id, seen.entry_id, $2, $3, $4, 'entry.metadata_read.v1', $5, '{}' \
+               FROM unnest($6::uuid[], $7::uuid[]) AS seen(audit_id, entry_id)",
+        )
+        .bind(request.context.org_id())
+        .bind(request.context.actor_type())
+        .bind(request.context.actor_id())
+        .bind(request.context.origin_app_id())
+        .bind(request.context.request_id())
+        .bind(&audit_ids)
+        .bind(&ids)
+        .execute(&mut *request.transaction)
+        .await
+        .map_err(map_sql)?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_lines)]
 #[async_trait]
 impl MetadataRepository for PostgresRepository {
@@ -412,111 +568,25 @@ impl MetadataRepository for PostgresRepository {
         Ok(entries)
     }
 
+    async fn folder_read<'a>(
+        &'a self,
+        context: &'a ExecutionContext,
+    ) -> Result<Box<dyn FolderRead + 'a>> {
+        Ok(Box::new(Listing {
+            request: begin(self, context).await?,
+            context,
+        }))
+    }
+
     async fn list_active_children(
         &self,
         context: &ExecutionContext,
         query: &ListEntriesQuery,
     ) -> Result<Page<AuthorizableEntry>> {
-        let filter = query.filter.as_ref();
-        let scan = filter.map_or(SortOrder::Newest, FilterQuery::scan_order);
-        let cursor = decode_optional::<ChangeCursor>(query.page.cursor.as_deref())?;
-        let page_size = query.page.limit;
-        let actor = context.authorization().actor();
-        let creators = context.authorization().creator_ids();
-        let caller = filter_sql::FilterCaller {
-            kind: actor_kind(actor.kind()),
-            id: actor.id().as_str(),
-            creators: &creators,
-            owner_rights: context.authorization().has_owner_rights(),
-        };
-        let mut builder = QueryBuilder::<Postgres>::new(concat!("SELECT ", entry_columns!()));
-        let policy_expression = filter
-            .and_then(|filter| filter.expression.as_ref())
-            .filter(|expression| expression.requires_policy_evaluation());
-        builder.push(", ");
-        if let Some(expression) = policy_expression {
-            filter_sql::push_database_predicate_matches(&mut builder, expression, caller);
-        } else {
-            builder.push("ARRAY[]::boolean[]");
-        }
-        builder.push(" AS database_filter_matches");
-        builder.push(
-            " FROM briefcase.entries AS entry \
-              WHERE entry.org_id = briefcase.current_org_id() \
-                AND entry.deleted_at IS NULL",
-        );
-        // Without a filter the listing browses one level: the top of the
-        // drive, or a folder. With one, an unspecified parent widens the scan
-        // to the whole drive so a `location:` predicate can reach anywhere the
-        // caller may look.
-        if let Some(parent_id) = query.parent_id {
-            builder.push(" AND entry.parent_id = ");
-            builder.push_bind(parent_id.as_uuid());
-        } else if filter.is_none() {
-            builder.push(
-                " AND entry.parent_id = ( \
-                     SELECT root.entry_id FROM briefcase.entries AS root \
-                      WHERE root.org_id = briefcase.current_org_id() \
-                        AND root.system_kind = 'drive_root' AND root.deleted_at IS NULL)",
-            );
-        } else {
-            builder.push(" AND entry.system_kind IS DISTINCT FROM 'drive_root'");
-        }
-        if let Some(cursor) = cursor {
-            builder.push(" AND (entry.updated_at, entry.entry_id) ");
-            builder.push(match scan {
-                SortOrder::Newest => "< (",
-                SortOrder::Oldest => "> (",
-            });
-            builder.push_bind(cursor.changed_at);
-            builder.push(", ");
-            builder.push_bind(cursor.id);
-            builder.push(")");
-        }
-        if let Some(expression) = filter
-            .and_then(|filter| filter.expression.as_ref())
-            .filter(|expression| !expression.requires_policy_evaluation())
-        {
-            builder.push(" AND ");
-            filter_sql::push_expression(&mut builder, expression, caller);
-        }
-        builder.push(match scan {
-            SortOrder::Newest => " ORDER BY entry.updated_at DESC, entry.entry_id DESC LIMIT ",
-            SortOrder::Oldest => " ORDER BY entry.updated_at ASC, entry.entry_id ASC LIMIT ",
-        });
-        builder.push_bind(i64::from(page_size) + 1);
-
-        let mut request = begin(self, context).await?;
-        let rows = builder
-            .build_query_as::<FilteredEntryRow>()
-            .fetch_all(&mut *request.transaction)
-            .await
-            .map_err(map_sql)?;
-        let has_more = rows.len() > usize::from(page_size);
-        let (rows, matches): (Vec<_>, Vec<_>) = rows
-            .into_iter()
-            .take(usize::from(page_size))
-            .map(|row| (row.entry, row.database_filter_matches))
-            .unzip();
-        let mut items = build_authorizables(&mut request.transaction, context, rows).await?;
-        for (entry, matches) in items.iter_mut().zip(matches) {
-            entry.database_filter_matches = matches;
-        }
-        let next_cursor = if has_more {
-            items
-                .last()
-                .map(|entry| {
-                    encode_cursor(&ChangeCursor {
-                        changed_at: entry.entry.updated_at,
-                        id: entry.entry.id.as_uuid(),
-                    })
-                })
-                .transpose()?
-        } else {
-            None
-        };
-        request.transaction.commit().await.map_err(map_sql)?;
-        Ok(Page { items, next_cursor })
+        let mut read = self.folder_read(context).await?;
+        let page = read.page(query).await?;
+        read.finish(&[]).await?;
+        Ok(page)
     }
 
     async fn create_folder(
@@ -637,7 +707,7 @@ impl MetadataRepository for PostgresRepository {
             .map_err(map_sql)?;
             record_change(
                 &mut request.transaction, &request.context, Some(entry_id.as_uuid()),
-                "permission.granted.v1", "entry", &entry_id.to_string(),
+                "permission.granted.v1",
                 json!({"grant_id": grant_id, "principal": invitee.principal,
                     "access": access_rights(invitee.access), "inherit": invitee.inherits_to_descendants}),
             ).await?;
@@ -647,8 +717,6 @@ impl MetadataRepository for PostgresRepository {
             &request.context,
             Some(entry_id.as_uuid()),
             "entry.folder_created.v1",
-            "entry",
-            &entry_id.to_string(),
             json!({"parent_id": mutation.command.parent_id.map(|id| id.to_string())}),
         )
         .await?;
@@ -770,8 +838,6 @@ impl MetadataRepository for PostgresRepository {
             &request.context,
             Some(command.entry_id.as_uuid()),
             "entry.metadata_updated.v1",
-            "entry",
-            &command.entry_id.to_string(),
             json!({
                 "renamed": command.name.is_some(),
                 "moved": destination_parent_id.is_some(),
@@ -932,8 +998,6 @@ impl MetadataRepository for PostgresRepository {
             } else {
                 "entry.subtree_deleted.v1"
             },
-            "entry",
-            &entry_id.to_string(),
             if permanent {
                 json!({"deletion_batch_id": permanent_batch_id, "permanent": true})
             } else {
@@ -1152,8 +1216,6 @@ impl MetadataRepository for PostgresRepository {
             } else {
                 "permission.granted.v1"
             },
-            "entry",
-            &command.entry_id.to_string(),
             json!({"grant_id": row.grant_id, "principal":command.principal, "access": access_rights(command.access),"inherit":command.inherits_to_descendants,"expires_at":row.expires_at.map(rfc3339)}),
         )
         .await?;
@@ -1282,8 +1344,6 @@ impl MetadataRepository for PostgresRepository {
             } else {
                 "permission.revoked.v1"
             },
-            "entry",
-            &command.entry_id.to_string(),
             json!({"grant_id": command.grant_id}),
         )
         .await?;
@@ -1657,8 +1717,6 @@ impl MetadataRepository for PostgresRepository {
             &request.context,
             Some(entry_id.as_uuid()),
             "entry.subtree_restored.v1",
-            "entry",
-            &entry_id.to_string(),
             json!({"deletion_batch_id": batch_id, "parent_id": destination}),
         )
         .await?;
@@ -1858,8 +1916,6 @@ impl MetadataRepository for PostgresRepository {
             &request.context,
             None,
             "notifications.inbox_read.v1",
-            "notification_inbox",
-            context.authorization().actor().id().as_str(),
             json!({}),
         )
         .await?;
@@ -1882,25 +1938,7 @@ impl MetadataRepository for PostgresRepository {
         entry_ids: &[EntryId],
     ) -> Result<()> {
         let mut request = begin(self, context).await?;
-        let ids: Vec<Uuid> = entry_ids.iter().map(|id| id.as_uuid()).collect();
-        let audit_ids: Vec<Uuid> = ids.iter().map(|_| Uuid::now_v7()).collect();
-        sqlx::query(
-            "INSERT INTO briefcase.audit_events ( \
-                    org_id, audit_id, entry_id, actor_type, actor_id, origin_app_id, \
-                    action, request_id, metadata) \
-             SELECT $1, seen.audit_id, seen.entry_id, $2, $3, $4, 'entry.metadata_read.v1', $5, '{}' \
-               FROM unnest($6::uuid[], $7::uuid[]) AS seen(audit_id, entry_id)",
-        )
-        .bind(request.context.org_id())
-        .bind(request.context.actor_type())
-        .bind(request.context.actor_id())
-        .bind(request.context.origin_app_id())
-        .bind(request.context.request_id())
-        .bind(&audit_ids)
-        .bind(&ids)
-        .execute(&mut *request.transaction)
-        .await
-        .map_err(map_sql)?;
+        record_reads(&mut request, entry_ids).await?;
         request.transaction.commit().await.map_err(map_sql)?;
         Ok(())
     }

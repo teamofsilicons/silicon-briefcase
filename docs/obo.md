@@ -4,7 +4,7 @@ Briefcase 4 accepts Silicon Accounts **User verification proofs** on its delegat
 
 The backend verifies the proof at Accounts and checks the issuer against `BRIEFCASE_PROOF_ISSUERS`. The proof's represented immutable account UUID acts in its own drive. Ordinary issuers are confined to `apps/{issuer}/`; explicitly configured first-party issuers can reach what the represented account may reach, including shares and custodial drives. File permissions remain in force.
 
-| Scope | POST route under `/api/v1` |
+| Scope | POST route under `/v1` or `/api/v1` |
 | --- | --- |
 | `briefcase.folders.create` | `/obo/folders/create` |
 | `briefcase.entries.list` | `/obo/entries/list` |
@@ -21,7 +21,7 @@ The exact destination, range and disposition belong in the typed JSON payload. M
 
 ## Delegated uploads
 
-1. Reserve with the destination, filename, content type, size and SHA-256 under the reserve scope.
+1. Reserve with the destination, filename, content type, size and SHA-256 under the reserve scope. For a new file only, `self_destruct_minutes` (1–43,200) schedules permanent deletion from the time of commit. Omit it to leave the lifetime alone. Use the same value on retries.
 2. Transfer bytes with the returned `X-Briefcase-Upload-Capability` to the exact transfer route. Send no account bearer or proof on the transfer. For files over 8 MiB, `POST /obo/uploads/{upload_id}/parts` hands out links instead, so the bytes go [straight to storage](api/delegated-uploads.md).
 3. Commit with a fresh proof under the commit scope. Publication rechecks authority, integrity and quota.
 4. Reconcile uncertain outcomes through status and a fresh status proof. Cancel abandoned reservations with a cancel proof.

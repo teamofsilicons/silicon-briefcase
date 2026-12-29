@@ -300,10 +300,14 @@ test("small previews outlive a reload, follow the file, and go when the sign-in 
   await expect(page.getByText("Plan of 2026-12-21")).toBeVisible();
   expect(reads.sort()).toEqual(["broken", "plan", "plan"]);
   await expect.poll(kept).toEqual(mine);
+  const history = ["briefcase-opened", "briefcase-recent-searches"];
+  await page.evaluate(keys => keys.forEach(key => localStorage.setItem(key, '{"account":["notes"]}')), history);
   await context.clearCookies();
   await page.goto("/sign-in?reason=session_ended");
   await expect(page.getByRole("heading", { name: "Sign in again" })).toBeVisible();
   await expect.poll(kept).toEqual([]);
+  expect(await page.evaluate(keys => keys.map(key => localStorage.getItem(key)), history))
+    .toEqual(history.map(() => '{"account":["notes"]}'));
 });
 
 test("signing out clears the small previews before it leaves", async ({ page }) => {

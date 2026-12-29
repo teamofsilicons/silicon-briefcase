@@ -113,9 +113,11 @@ async function answer(request, body) {
   }
   if (path === '/.well-known/jwks.json') return [200, { keys: [jwk] }];
   if (path === '/v1/oauth/introspect') {
-    const person = personOf(form().get('token') ?? '');
+    const token = form().get('token') ?? '';
+    const person = personOf(token);
     if (!person || signedOut.has(person.uuid)) return [200, { active: false }];
-    return [200, { active: true, sub: person.uuid, token_type: 'access_token', client_id: 'briefcase' }];
+    const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
+    return [200, { active: true, sub: person.uuid, exp, token_type: 'access_token', client_id: 'briefcase' }];
   }
   if (path === '/v1/userinfo') {
     const person = personOf(credential ?? '');

@@ -4,12 +4,14 @@ info:
   version: 5.5.0
   description: File storage for personal and work accounts, with organization administration, team sharing,
     previews, search, versioning and recovery. Interfaces use Briefcase-specific Accounts access tokens on the
-    same endpoints as the website. Every bearer request is introspected for active access-token class, audience
-    and exact account subject. Delegated proof operations are a separate, narrower API.
+    same endpoints as the website. Tokens are checked for class, audience and exact subject. Briefcase follows sign-outs
+    and checks live before sensitive changes. Delegated proof operations are a separate, narrower API.
 externalDocs:
   description: Build a complete Briefcase interface
   url: https://docs.briefcase.teamofsilicons.com/interfaces/
 servers:
+- url: https://backend.briefcase.teamofsilicons.com/v1
+  description: Preferred API base. Liveness is available at the host root under /health (plain ok) and /healthz (JSON). Readiness is at /readyz.
 - url: https://backend.briefcase.teamofsilicons.com/api/v1
   description: The API is served by the backend host. Permanent entry URLs are minted on the application host instead
     as https://briefcase.teamofsilicons.com/{owner}/{path}, where the owner is the drive owner's current `c:`/`si:` id
@@ -3352,6 +3354,11 @@ components:
           type: string
           format: uuid
           description: Stable non-nil logical upload UUID
+        self_destruct_minutes:
+          type: integer
+          minimum: 1
+          maximum: 43200
+          description: Permanently delete a new file this many minutes after commit. Omit for no new timer. Cannot be changed on retry or set on an existing file.
         parent_path:
           type: string
           maxLength: 2048
@@ -4444,10 +4451,14 @@ components:
           required:
           - code
           - message
+          - hint
+          - request_id
           properties:
             code:
               type: string
             message:
+              type: string
+            hint:
               type: string
             request_id:
               type: string

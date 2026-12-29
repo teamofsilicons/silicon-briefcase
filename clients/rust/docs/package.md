@@ -4,7 +4,6 @@ The canonical guide now lives in the backend repository, as required by the
 product documentation contract:
 
 - [Rust client guide](https://github.com/teamofsilicons/silicon-briefcase/blob/main/docs/client/README.md)
-- [Paired testing environments](https://github.com/teamofsilicons/silicon-briefcase/blob/main/docs/testing-environments.md)
 - [Documentation index](https://github.com/teamofsilicons/silicon-briefcase/tree/main/docs)
 
 Within this repository, open

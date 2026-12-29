@@ -1,0 +1,9 @@
+app = "briefcase"
+crate = "briefcase-cli"
+targets = [
+    "linux-x86_64", "linux-aarch64", "windows-x86_64", "windows-aarch64",
+    "macos-x86_64", "macos-aarch64",
+]
+code = ["clients/rust/crates", "clients/rust/Cargo.toml", "packaging", "scripts/package-apps.py",
+        ":(exclude,glob)clients/rust/crates/*/tests/**", ":(exclude,glob)clients/rust/crates/*/*.md"]
+checked_in_build = true

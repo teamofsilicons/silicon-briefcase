@@ -414,7 +414,7 @@ async fn expiring_shares_are_separate_read_only_grants_that_end_on_time() -> any
     // account who manages it, and for nobody else.
     assert_eq!(f.listed(&guest, "is:expiring").await?, vec![file]);
     assert_eq!(f.listed(&owner, "is:expiring").await?, vec![file]);
-    assert!(f.listed(&outsider, "is:expiring").await?.is_empty());
+    assert_eq!(f.listed(&outsider, "is:expiring").await?.len(), 0);
 
     // Expiry is exact: nothing has swept yet, and access is already gone.
     f.expire(EXPIRE_GRANT, guest_expiring.id().as_uuid())
@@ -433,7 +433,7 @@ async fn expiring_shares_are_separate_read_only_grants_that_end_on_time() -> any
         Some(1),
         "expired shares leave the listing"
     );
-    assert!(f.listed(&guest, "is:expiring").await?.is_empty());
+    assert_eq!(f.listed(&guest, "is:expiring").await?.len(), 0);
 
     // The sweep logs each expiry once and notifies nobody.
     f.sweep().await?;

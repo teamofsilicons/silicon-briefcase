@@ -231,6 +231,47 @@ async fn exercise(world: &RoleWorld) -> anyhow::Result<()> {
     sqlx::query("INSERT INTO briefcase.group_permission_grants(org_id,entry_id,grant_id,principal_type,principal_id,display_name,access_mask,inherits_to_descendants,granted_by_type,granted_by_id) VALUES($1,$2,$3,'organization','example','Example',1,true,'carbon',$1)")
         .bind(ada).bind(folder).bind(Uuid::new_v4()).execute(&mut api).await?;
 
+    // The API may not write previews itself; publishing a version queues one.
+    let (file, version) = (Uuid::now_v7(), Uuid::now_v7());
+    let mut publication = api.begin().await?;
+    sqlx::query(
+        "INSERT INTO briefcase.entries (org_id, entry_id, parent_id, entry_type, name, root_type, \
+                owner_type, owner_id, created_by_type, created_by_id, updated_by_type, \
+                updated_by_id, content_type, size_bytes, current_version_id) \
+         VALUES ($1, $2, $3, 'file', 'photo.png', 'private', 'carbon', $1, 'carbon', $1, \
+                 'carbon', $1, 'image/png', 0, $4)",
+    )
+    .bind(ada)
+    .bind(file)
+    .bind(root)
+    .bind(version)
+    .execute(&mut *publication)
+    .await?;
+    sqlx::query(
+        "INSERT INTO briefcase.entry_versions (org_id, entry_id, version_id, version_number, \
+                source, storage_backend, bucket_name, storage_region, storage_prefix, \
+                storage_encryption_mode, object_key, checksum_algorithm, checksum_type, \
+                checksum_value, size_bytes, content_type, created_by_type, created_by_id) \
+         VALUES ($1, $2, $3, 1, 'upload', 'platform', 'test-bucket', 'us-east-1', '', 'sse_s3', \
+                 'roles/photo', 'sha256', 'full_object', \
+                 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', 0, 'image/png', 'carbon', $1)",
+    )
+    .bind(ada)
+    .bind(file)
+    .bind(version)
+    .execute(&mut *publication)
+    .await?;
+    assert_eq!(
+        count(
+            &mut publication,
+            "SELECT count(*) FROM briefcase.entry_previews WHERE status = 'pending'"
+        )
+        .await?,
+        1,
+        "the upload queued its preview"
+    );
+    publication.rollback().await?;
+
     // A notification lands in the recipient's own inbox, creating that
     // drive's bookkeeping, and the caller's drive setting is restored.
     let delivered: bool = sqlx::query_scalar(
@@ -312,7 +353,7 @@ async fn exercise(world: &RoleWorld) -> anyhow::Result<()> {
     )
     .fetch_all(&mut api)
     .await?;
-    assert!(without_group.is_empty());
+    assert_eq!(without_group, Vec::<String>::new());
     let group_entries: Vec<Uuid> = sqlx::query_scalar("SELECT entry_id FROM briefcase.shared_with_groups('carbon','CatRole1',ARRAY['organization:example'],NULL,NULL,10)").fetch_all(&mut api).await?;
     assert_eq!(group_entries, vec![folder]);
 

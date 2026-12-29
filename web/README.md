@@ -1,6 +1,12 @@
 # Silicon Briefcase web
 
-Last updated: 2026-12-28
+Last updated: 2026-12-29
+
+In `pnpm dev`, sign in and open `/playground/files` to compare the file layouts.
+The design playground is excluded from production builds.
+
+An expired sign-in clears cached file previews. Recent searches and opened files stay
+under the account's UUID until explicit sign-out.
 
 Next.js 16 App Router, React 19, TypeScript, TanStack Query and Silicon UI (`@teamofsilicons/silicon-ui`, pinned to the version Silicon Accounts uses). The app uses the shared AppShell, Allo font and Silicon UI design tokens (see DESIGN.md). Node 24+, pnpm 10.33.0. Product configuration is in `lib/app.config.ts`; credentials are server-only.
 
@@ -67,7 +73,7 @@ With `TRANSFER_ORIGINS` set, large files skip the service too: images, video, au
 
 File pages cover own/custodial drives, explicit shares, folder navigation, search, filters, list/grid views, uploads, folder creation, download, sharing, public links, activity, versions, rename/move, self-destruction, bin restore, notifications, usage and S3 setup. Preview readers are bounded: 256 KiB text, 10 MiB Office input and 12 MiB expanded XML. Office rendering is a text/table preview; originals preserve the complete formatting and media.
 
-The frontend uses no file-content indexing service; search and authorization belong to Briefcase. Browser previews do not execute uploaded scripts or external document relationships.
+Organization views refresh when the window regains focus. The frontend uses no file-content indexing service; search and authorization belong to Briefcase. Browser previews do not execute uploaded scripts or external document relationships.
 
 ## Verify
 
@@ -82,9 +88,7 @@ pnpm screens
 
 Browser tests require real local Accounts (public9590/API9589/mock sender9592), Briefcase API4101 and storage. The share review test verifies file download after approval and automatic delivery from an allowed sender. It also requires a local Silicon Contacts API with the Briefcase share-check route, registered as `silicon-contacts` on the same Accounts stack. Set `BRIEFCASE_CONTACTS_URL` on the Briefcase API to its loopback origin. The tests start Next on4100 in `.next-e2e`, create fresh identities, and exercise uploaded bytes, sharing, public reads, session refresh/revocation, CSRF and accessibility. There is no stub file API. E2E state under `test-results/.auth` contains local secrets and is ignored. Screenshots go to `screens/` for visual review in four light/dark desktop/phone combinations.
 
-`next build` produces `.next/standalone` by default. `Dockerfile.browser` copies that server, public files and static assets, runs unprivileged, and accepts runtime settings. For direct self-hosting, copy public and `.next/static` beside the standalone server before starting it. The nginx candidate routes streaming uploads through `/api/v1/uploads` without request buffering.
-
-Briefcase 5.0 is deployed on the Accounts runtime. The [production release record](../deploy/RELEASE-organizations.md) distinguishes live API/browser checks from local organization-role tests and records the immutable service images and backups.
+Vercel builds the website from `website` after backend rollout. See [deployment](../deploy/README.md).
 
 ## Durable browser sessions
 

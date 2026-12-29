@@ -168,7 +168,7 @@ async fn list_zip(
         let at = usize::try_from(directory.offset - tail_start).map_err(|_| storage_failed())?;
         let end = usize::try_from(directory.offset - tail_start + wanted)
             .map_err(|_| storage_failed())?;
-        tail.get(at..end).map(<[u8]>::to_vec).unwrap_or_default()
+        tail.get(at..end).map_or_default(<[u8]>::to_vec)
     } else {
         read_range(
             state,
