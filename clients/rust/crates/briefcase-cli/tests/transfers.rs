@@ -43,7 +43,7 @@ fn refusal(status: u16, code: &str) -> ResponseTemplate {
 
 /// Serves `name` at the top of the caller's drive, by entry and by content.
 async fn serve(server: &MockServer, name: &str, content: ResponseTemplate) {
-    let address = format!("/api/paths/{UUID}/{name}");
+    let address = format!("/api/v1/paths/{UUID}/{name}");
     Mock::given(method("GET"))
         .and(path(address.clone()))
         .and(query_param("disposition", "attachment"))
@@ -96,8 +96,8 @@ async fn one_file_is_one_trip_and_the_contract_is_asked_for_once_a_day() {
         requests(&server).await,
         [
             "GET /api/version".to_owned(),
-            format!("GET /api/paths/{UUID}/a.txt"),
-            format!("GET /api/paths/{UUID}/notes"),
+            format!("GET /api/v1/paths/{UUID}/a.txt"),
+            format!("GET /api/v1/paths/{UUID}/notes"),
         ]
     );
     let checks = home.state().join("contract.json");
@@ -185,7 +185,7 @@ async fn several_downloads_report_in_order_and_one_failure_does_not_stop_the_res
 #[tokio::test(flavor = "multi_thread")]
 async fn several_uploads_share_one_folder_lookup_and_outlive_a_failure() {
     let (home, server) = signed_in().await;
-    let folder = format!("/api/paths/{UUID}/notes");
+    let folder = format!("/api/v1/paths/{UUID}/notes");
     Mock::given(method("GET"))
         .and(path(folder))
         .respond_with(
@@ -199,7 +199,7 @@ async fn several_uploads_share_one_folder_lookup_and_outlive_a_failure() {
         std::fs::write(home.home().join(name), name).unwrap();
         let stored = entry(ENTRY_ID, UUID, name, &format!("notes/{name}"), false);
         Mock::given(method("POST"))
-            .and(path("/api/uploads"))
+            .and(path("/api/v1/uploads"))
             .and(body_string_contains(format!("filename=\"{name}\"")))
             .and(body_string_contains(FOLDER_ID))
             .respond_with(ResponseTemplate::new(201).set_body_json(stored))
@@ -243,24 +243,24 @@ async fn a_restarted_command_sends_only_the_parts_the_last_one_did_not() {
         }))
     };
     Mock::given(method("GET"))
-        .and(path(format!("/api/paths/{UUID}")))
+        .and(path(format!("/api/v1/paths/{UUID}")))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(entry(FOLDER_ID, UUID, "", "", true)),
         )
         .mount(&server)
         .await;
     // The first run gets links once, loses part 2, and is then turned away.
-    Mock::given(path("/api/uploads/direct"))
+    Mock::given(path("/api/v1/uploads/direct"))
         .respond_with(missing.clone())
         .up_to_n_times(1)
         .mount(&server)
         .await;
-    Mock::given(path("/api/uploads/direct"))
+    Mock::given(path("/api/v1/uploads/direct"))
         .respond_with(refusal(500, "internal_error"))
         .up_to_n_times(1)
         .mount(&server)
         .await;
-    Mock::given(path("/api/uploads/direct"))
+    Mock::given(path("/api/v1/uploads/direct"))
         .respond_with(missing)
         .mount(&server)
         .await;

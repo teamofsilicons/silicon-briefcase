@@ -146,7 +146,7 @@ impl World {
             body["drive"] = json!(drive);
         }
         let (status, created) = self
-            .call(who, Method::POST, "/api/entries", Some(body))
+            .call(who, Method::POST, "/api/v1/entries", Some(body))
             .await?;
         anyhow::ensure!(status == StatusCode::CREATED, "{status}: {created}");
         Ok(created["id"].as_str().unwrap_or_default().to_owned())
@@ -163,7 +163,7 @@ impl World {
         self.call(
             who,
             Method::POST,
-            &format!("/api/entries/{entry}/invitations"),
+            &format!("/api/v1/entries/{entry}/invitations"),
             Some(json!({
                 "principal": { "type": kind, "id": recipient },
                 "access": access,
@@ -204,7 +204,7 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
         .call(
             &w.ada,
             Method::POST,
-            "/api/entries",
+            "/api/v1/entries",
             Some(json!({ "name": "apps" })),
         )
         .await?;
@@ -215,7 +215,7 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
             .call(
                 &w.ada,
                 Method::POST,
-                "/api/entries",
+                "/api/v1/entries",
                 Some(json!({ "name": "x", "root_type": root_type })),
             )
             .await?;
@@ -224,7 +224,7 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
     }
 
     // The drives Ada opens with the owner's rights: hers and Scout's.
-    let (status, drives) = w.call(&w.ada, Method::GET, "/api/drives", None).await?;
+    let (status, drives) = w.call(&w.ada, Method::GET, "/api/v1/drives", None).await?;
     assert_eq!(status, StatusCode::OK, "{drives}");
     let items = drives["items"].as_array().cloned().unwrap_or_default();
     assert_eq!(items.len(), 2, "{drives}");
@@ -241,18 +241,20 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/entries/{ada_root}"),
+            &format!("/api/v1/entries/{ada_root}"),
             None,
         )
         .await?;
     assert_eq!(status, StatusCode::OK, "{root}");
     assert_eq!(root["path"], "");
     assert!(root["parent_id"].is_null());
-    let (status, bob_drives) = w.call(&w.bob, Method::GET, "/api/drives", None).await?;
+    let (status, bob_drives) = w.call(&w.bob, Method::GET, "/api/v1/drives", None).await?;
     assert_eq!(status, StatusCode::OK);
     let bob_items = bob_drives["items"].as_array().cloned().unwrap_or_default();
     assert_eq!(bob_items.len(), 2, "Bob looks after Rover: {bob_drives}");
-    let (_, scout_drives) = w.call(&w.scout, Method::GET, "/api/drives", None).await?;
+    let (_, scout_drives) = w
+        .call(&w.scout, Method::GET, "/api/v1/drives", None)
+        .await?;
     assert_eq!(
         scout_drives["items"].as_array().map(Vec::len),
         Some(1),
@@ -261,7 +263,7 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
 
     // Scout keeps its own files; its custodian sees and manages them.
     let scout_work = w.folder(&w.scout, "work", None, None).await?;
-    let scout_drive = format!("/api/entries?drive={}", w.scout.id);
+    let scout_drive = format!("/api/v1/entries?drive={}", w.scout.id);
     let (status, listing) = w.call(&w.ada, Method::GET, &scout_drive, None).await?;
     assert_eq!(status, StatusCode::OK, "{listing}");
     assert_eq!(names(&listing), vec!["work"]);
@@ -269,7 +271,7 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
         .call(
             &w.ada,
             Method::PATCH,
-            &format!("/api/entries/{scout_work}"),
+            &format!("/api/v1/entries/{scout_work}"),
             Some(json!({ "name": "work-reviewed" })),
         )
         .await?;
@@ -281,7 +283,7 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
         .call(
             &w.ada,
             Method::POST,
-            "/api/entries",
+            "/api/v1/entries",
             Some(json!({ "name": "from-custodian", "drive": w.scout.id })),
         )
         .await?;
@@ -292,7 +294,7 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/usage?drive={}", w.scout.id),
+            &format!("/api/v1/usage?drive={}", w.scout.id),
             None,
         )
         .await?;
@@ -300,16 +302,16 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
 
     // Nobody else reaches either drive.
     for (who, uri) in [
-        (&w.bob, format!("/api/entries/{scout_work}")),
-        (&w.bob, format!("/api/entries/{notes}")),
-        (&w.cat, format!("/api/entries/{notes}/permissions")),
-        (&w.cat, format!("/api/entries/{notes}/invitations")),
-        (&w.cat, format!("/api/entries/{notes}/link-access")),
-        (&w.cat, format!("/api/entries/{notes}/logs")),
-        (&w.cat, format!("/api/entries/{notes}/activity")),
-        (&w.cat, format!("/api/usage?drive={}", w.ada.id)),
-        (&w.scout, format!("/api/entries/{notes}")),
-        (&w.scout, format!("/api/usage?drive={}", w.ada.id)),
+        (&w.bob, format!("/api/v1/entries/{scout_work}")),
+        (&w.bob, format!("/api/v1/entries/{notes}")),
+        (&w.cat, format!("/api/v1/entries/{notes}/permissions")),
+        (&w.cat, format!("/api/v1/entries/{notes}/invitations")),
+        (&w.cat, format!("/api/v1/entries/{notes}/link-access")),
+        (&w.cat, format!("/api/v1/entries/{notes}/logs")),
+        (&w.cat, format!("/api/v1/entries/{notes}/activity")),
+        (&w.cat, format!("/api/v1/usage?drive={}", w.ada.id)),
+        (&w.scout, format!("/api/v1/entries/{notes}")),
+        (&w.scout, format!("/api/v1/usage?drive={}", w.ada.id)),
     ] {
         let (status, body) = w.call(who, Method::GET, &uri, None).await?;
         assert_eq!(status, StatusCode::NOT_FOUND, "{uri}: {body}");
@@ -317,13 +319,13 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
     for (method, uri, body) in [
         (
             Method::PATCH,
-            format!("/api/entries/{notes}"),
+            format!("/api/v1/entries/{notes}"),
             Some(json!({ "name": "taken" })),
         ),
-        (Method::DELETE, format!("/api/entries/{notes}"), None),
+        (Method::DELETE, format!("/api/v1/entries/{notes}"), None),
         (
             Method::PUT,
-            format!("/api/entries/{notes}/link-access"),
+            format!("/api/v1/entries/{notes}/link-access"),
             Some(json!({ "enabled": true })),
         ),
     ] {
@@ -334,7 +336,7 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
         .call(
             &w.cat,
             Method::GET,
-            &format!("/api/entries?drive={}", w.ada.id),
+            &format!("/api/v1/entries?drive={}", w.ada.id),
             None,
         )
         .await?;
@@ -344,7 +346,7 @@ async fn each_account_owns_one_drive_and_custodians_open_their_silicons_drives()
         .call(
             &w.cat,
             Method::POST,
-            "/api/entries",
+            "/api/v1/entries",
             Some(json!({ "name": "intrusion", "drive": w.ada.id })),
         )
         .await?;
@@ -371,7 +373,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/entries/{plans}/invitations"),
+            &format!("/api/v1/entries/{plans}/invitations"),
             None,
         )
         .await?;
@@ -388,7 +390,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.cat,
             Method::GET,
-            &format!("/api/entries/{plans}/invitations"),
+            &format!("/api/v1/entries/{plans}/invitations"),
             None,
         )
         .await?;
@@ -396,25 +398,35 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
 
     // Bob opens it by id, in Ada's drive, and nothing else of hers.
     let (status, entry) = w
-        .call(&w.bob, Method::GET, &format!("/api/entries/{plans}"), None)
+        .call(
+            &w.bob,
+            Method::GET,
+            &format!("/api/v1/entries/{plans}"),
+            None,
+        )
         .await?;
     assert_eq!(status, StatusCode::OK, "{entry}");
     assert_eq!(entry["org_id"], w.ada.uuid.as_str());
     assert_eq!(entry["effective_access"], json!(["read"]));
     let (status, _) = w
-        .call(&w.bob, Method::GET, &format!("/api/entries/{secret}"), None)
+        .call(
+            &w.bob,
+            Method::GET,
+            &format!("/api/v1/entries/{secret}"),
+            None,
+        )
         .await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Shared with me lists it with the drive's owner.
-    let (status, shared) = w.call(&w.bob, Method::GET, "/api/shared", None).await?;
+    let (status, shared) = w.call(&w.bob, Method::GET, "/api/v1/shared", None).await?;
     assert_eq!(status, StatusCode::OK, "{shared}");
     let items = shared["items"].as_array().cloned().unwrap_or_default();
     assert_eq!(items.len(), 1, "{shared}");
     assert_eq!(items[0]["owner"]["uuid"], w.ada.uuid.as_str());
     assert_eq!(items[0]["owner"]["id"], w.ada.id.as_str());
     assert_eq!(items[0]["entry"]["id"], plans.as_str());
-    let (_, cat_shared) = w.call(&w.cat, Method::GET, "/api/shared", None).await?;
+    let (_, cat_shared) = w.call(&w.cat, Method::GET, "/api/v1/shared", None).await?;
     assert_eq!(cat_shared["items"].as_array().map(Vec::len), Some(0));
 
     // Read does not add: Bob cannot create in it until Ada adds write.
@@ -422,7 +434,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.bob,
             Method::POST,
-            "/api/entries",
+            "/api/v1/entries",
             Some(json!({ "name": "draft", "parent_id": plans })),
         )
         .await?;
@@ -433,7 +445,12 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
     assert_eq!(status, StatusCode::CREATED);
     let draft = w.folder(&w.bob, "draft", Some(&plans), None).await?;
     let (status, draft_entry) = w
-        .call(&w.ada, Method::GET, &format!("/api/entries/{draft}"), None)
+        .call(
+            &w.ada,
+            Method::GET,
+            &format!("/api/v1/entries/{draft}"),
+            None,
+        )
         .await?;
     assert_eq!(
         status,
@@ -448,7 +465,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.bob,
             Method::PUT,
-            &format!("/api/entries/{draft}/link-access"),
+            &format!("/api/v1/entries/{draft}/link-access"),
             Some(json!({ "enabled": true })),
         )
         .await?;
@@ -458,7 +475,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.bob,
             Method::PUT,
-            &format!("/api/entries/{plans}/link-access"),
+            &format!("/api/v1/entries/{plans}/link-access"),
             Some(json!({ "enabled": true })),
         )
         .await?;
@@ -468,7 +485,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .await?;
     assert_eq!(status, StatusCode::FORBIDDEN);
     // The top of a drive never gets a link, even from its owner.
-    let (_, drives) = w.call(&w.ada, Method::GET, "/api/drives", None).await?;
+    let (_, drives) = w.call(&w.ada, Method::GET, "/api/v1/drives", None).await?;
     let root = drives["items"][0]["root_id"]
         .as_str()
         .unwrap_or_default()
@@ -477,7 +494,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.ada,
             Method::PUT,
-            &format!("/api/entries/{root}/link-access"),
+            &format!("/api/v1/entries/{root}/link-access"),
             Some(json!({ "enabled": true })),
         )
         .await?;
@@ -490,7 +507,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.bob,
             Method::DELETE,
-            &format!("/api/entries/{plans}"),
+            &format!("/api/v1/entries/{plans}"),
             None,
         )
         .await?;
@@ -499,18 +516,18 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.bob,
             Method::DELETE,
-            &format!("/api/entries/{draft}"),
+            &format!("/api/v1/entries/{draft}"),
             None,
         )
         .await?;
     assert_eq!(status, StatusCode::NO_CONTENT);
     // Bins are per drive: the creator and the drive's owner see it there,
     // an outsider does not.
-    let bin = format!("/api/bin?drive={}", w.ada.id);
+    let bin = format!("/api/v1/bin?drive={}", w.ada.id);
     let (status, bob_bin) = w.call(&w.bob, Method::GET, &bin, None).await?;
     assert_eq!(status, StatusCode::OK, "{bob_bin}");
     assert_eq!(names(&bob_bin), vec!["draft"]);
-    let (_, ada_bin) = w.call(&w.ada, Method::GET, "/api/bin", None).await?;
+    let (_, ada_bin) = w.call(&w.ada, Method::GET, "/api/v1/bin", None).await?;
     assert_eq!(names(&ada_bin), vec!["draft"]);
     let (_, cat_bin) = w.call(&w.cat, Method::GET, &bin, None).await?;
     assert!(names(&cat_bin).is_empty());
@@ -518,7 +535,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.bob,
             Method::POST,
-            &format!("/api/bin/{draft}/restore"),
+            &format!("/api/v1/bin/{draft}/restore"),
             None,
         )
         .await?;
@@ -526,7 +543,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
 
     // Bob's own inbox, in his own drive, holds the share with Ada's drive.
     let (status, inbox) = w
-        .call(&w.bob, Method::GET, "/api/notifications", None)
+        .call(&w.bob, Method::GET, "/api/v1/notifications", None)
         .await?;
     assert_eq!(status, StatusCode::OK, "{inbox}");
     let granted = inbox["items"]
@@ -548,7 +565,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
         .call(
             &w.bob,
             Method::POST,
-            "/api/permissions/effective",
+            "/api/v1/permissions/effective",
             Some(json!({ "entry_ids": [mine, plans, secret] })),
         )
         .await?;
@@ -570,7 +587,7 @@ async fn shares_by_id_reach_across_drives_and_show_in_shared_with_me() -> anyhow
 
     // Search covers the drives shared with Bob.
     let (status, results) = w
-        .call(&w.bob, Method::GET, "/api/search?q=plans", None)
+        .call(&w.bob, Method::GET, "/api/v1/search?q=plans", None)
         .await?;
     assert_eq!(status, StatusCode::OK, "{results}");
     Ok(())
@@ -616,7 +633,10 @@ async fn silicons_accept_shares_by_default_and_legacy_allowances_do_not_restrict
     assert_eq!(status, StatusCode::CREATED);
 
     // Only Scout or its custodian manages who may share with it.
-    let allowance = format!("/api/silicons/{}/allowed-accounts/{}", w.scout.id, w.bob.id);
+    let allowance = format!(
+        "/api/v1/silicons/{}/allowed-accounts/{}",
+        w.scout.id, w.bob.id
+    );
     let (status, body) = w.call(&w.bob, Method::PUT, &allowance, None).await?;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(code(&body), "not_silicons_custodian");
@@ -632,7 +652,7 @@ async fn silicons_accept_shares_by_default_and_legacy_allowances_do_not_restrict
         .call(
             &w.scout,
             Method::GET,
-            &format!("/api/silicons/{}/allowed-accounts", w.scout.id),
+            &format!("/api/v1/silicons/{}/allowed-accounts", w.scout.id),
             None,
         )
         .await?;
@@ -644,7 +664,7 @@ async fn silicons_accept_shares_by_default_and_legacy_allowances_do_not_restrict
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/silicons/{}/allowed-accounts", w.ada.id),
+            &format!("/api/v1/silicons/{}/allowed-accounts", w.ada.id),
             None,
         )
         .await?;
@@ -668,7 +688,12 @@ async fn silicons_accept_shares_by_default_and_legacy_allowances_do_not_restrict
         .folder(&w.scout, "scout-report", Some(&bob_folder), None)
         .await?;
     let (status, seen) = w
-        .call(&w.ada, Method::GET, &format!("/api/entries/{report}"), None)
+        .call(
+            &w.ada,
+            Method::GET,
+            &format!("/api/v1/entries/{report}"),
+            None,
+        )
         .await?;
     assert_eq!(status, StatusCode::OK, "{seen}");
     assert_eq!(seen["org_id"], w.bob.uuid.as_str());
@@ -678,7 +703,7 @@ async fn silicons_accept_shares_by_default_and_legacy_allowances_do_not_restrict
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/entries/{bob_folder}"),
+            &format!("/api/v1/entries/{bob_folder}"),
             None,
         )
         .await?;
@@ -690,7 +715,7 @@ async fn silicons_accept_shares_by_default_and_legacy_allowances_do_not_restrict
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/entries/{bob_other}"),
+            &format!("/api/v1/entries/{bob_other}"),
             None,
         )
         .await?;
@@ -703,7 +728,7 @@ async fn silicons_accept_shares_by_default_and_legacy_allowances_do_not_restrict
         .call(
             &w.ada,
             Method::DELETE,
-            &format!("/api/entries/{report}"),
+            &format!("/api/v1/entries/{report}"),
             None,
         )
         .await?;
@@ -723,7 +748,7 @@ async fn silicons_accept_shares_by_default_and_legacy_allowances_do_not_restrict
         .call(
             &w.scout,
             Method::GET,
-            &format!("/api/entries/{bob_folder}"),
+            &format!("/api/v1/entries/{bob_folder}"),
             None,
         )
         .await?;
@@ -780,7 +805,7 @@ async fn a_deleted_accounts_drive_is_erased_and_its_shares_end() -> anyhow::Resu
         .call(
             &w.cat,
             Method::GET,
-            &format!("/api/entries/{bob_files}"),
+            &format!("/api/v1/entries/{bob_files}"),
             None,
         )
         .await?;
@@ -793,7 +818,7 @@ async fn a_deleted_accounts_drive_is_erased_and_its_shares_end() -> anyhow::Resu
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/entries/{ada_folder}"),
+            &format!("/api/v1/entries/{ada_folder}"),
             None,
         )
         .await?;
@@ -824,7 +849,7 @@ async fn custodians_find_silicons_the_cutover_recorded_before_they_signed_in() -
     .bind(&id)
     .execute(&w.f.admin)
     .await?;
-    let (status, drives) = w.call(&w.ada, Method::GET, "/api/drives", None).await?;
+    let (status, drives) = w.call(&w.ada, Method::GET, "/api/v1/drives", None).await?;
     assert_eq!(status, StatusCode::OK, "{drives}");
     let custodial: Vec<&str> = drives["items"]
         .as_array()

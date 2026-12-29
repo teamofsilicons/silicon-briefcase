@@ -33,7 +33,7 @@ const ISSUERS: &str = "briefcase.entries.list=interface|waveform \
      briefcase.entries.trash=interface|waveform \
      briefcase.uploads.reserve=waveform";
 
-/// Serves `POST /proofs/verify` for one proof token: `app` acting for
+/// Serves `POST /v1/proofs/verify` for one proof token: `app` acting for
 /// `who` with `scopes`.
 pub(super) async fn proof(
     w: &World,
@@ -44,7 +44,7 @@ pub(super) async fn proof(
     scopes: &[&str],
 ) {
     Mock::given(method("POST"))
-        .and(path("/proofs/verify"))
+        .and(path("/v1/proofs/verify"))
         .and(body_string_contains(token))
         .respond_with(ResponseTemplate::new(200).set_body_json(valid_proof(
             app,
@@ -105,7 +105,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, listing) = delegated(
         &w,
         "sap_interface_bob",
-        "/api/obo/entries/list",
+        "/api/v1/obo/entries/list",
         json!({ "parent_id": plans }),
     )
     .await?;
@@ -114,7 +114,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, listing) = delegated(
         &w,
         "sap_interface_bob",
-        "/api/obo/entries/list",
+        "/api/v1/obo/entries/list",
         json!({ "path": "notes" }),
     )
     .await?;
@@ -122,7 +122,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, top) = delegated(
         &w,
         "sap_interface_bob",
-        "/api/obo/entries/list",
+        "/api/v1/obo/entries/list",
         json!({ "drive": w.ada.id }),
     )
     .await?;
@@ -132,7 +132,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, made) = delegated(
         &w,
         "sap_interface_bob",
-        "/api/obo/folders/create",
+        "/api/v1/obo/folders/create",
         json!({ "operation_id": Uuid::now_v7(), "parent_path": "notes", "name": "from-interface" }),
     )
     .await?;
@@ -145,7 +145,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, empty) = delegated(
         &w,
         "sap_waveform_bob",
-        "/api/obo/entries/list",
+        "/api/v1/obo/entries/list",
         json!({ "path": "apps/waveform" }),
     )
     .await?;
@@ -162,7 +162,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
         let (status, response) = delegated(
             &w,
             "sap_waveform_bob",
-            "/api/obo/entries/list",
+            "/api/v1/obo/entries/list",
             body.clone(),
         )
         .await?;
@@ -171,7 +171,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, refused) = delegated(
         &w,
         "sap_waveform_bob",
-        "/api/obo/entries/list",
+        "/api/v1/obo/entries/list",
         json!({ "drive": w.ada.id }),
     )
     .await?;
@@ -180,7 +180,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, made) = delegated(
         &w,
         "sap_waveform_bob",
-        "/api/obo/folders/create",
+        "/api/v1/obo/folders/create",
         json!({ "operation_id": Uuid::now_v7(), "parent_path": "", "name": "takes" }),
     )
     .await?;
@@ -194,7 +194,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, body) = delegated(
         &w,
         "sap_interface_bob",
-        "/api/obo/entries/trash",
+        "/api/v1/obo/entries/trash",
         json!({ "operation_id": Uuid::now_v7(), "entry_id": takes }),
     )
     .await?;
@@ -203,7 +203,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, body) = delegated(
         &w,
         "sap_waveform_bob",
-        "/api/obo/entries/trash",
+        "/api/v1/obo/entries/trash",
         json!({ "operation_id": Uuid::now_v7(), "entry_id": takes }),
     )
     .await?;
@@ -215,7 +215,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, scout) = delegated(
         &w,
         "sap_interface_ada",
-        "/api/obo/entries/list",
+        "/api/v1/obo/entries/list",
         json!({ "drive": w.scout.id }),
     )
     .await?;
@@ -235,7 +235,7 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
     let (status, refused) = delegated(
         &w,
         "sap_listonly_for_bob",
-        "/api/obo/folders/create",
+        "/api/v1/obo/folders/create",
         json!({ "operation_id": Uuid::now_v7(), "parent_path": "notes", "name": "nope" }),
     )
     .await?;
@@ -263,7 +263,7 @@ async fn the_byte_transfer_finds_its_drive_from_the_reservation() -> anyhow::Res
     let (status, reserved) = delegated(
         &w,
         "sap_waveform_bob_upload",
-        "/api/obo/uploads/reserve",
+        "/api/v1/obo/uploads/reserve",
         json!({
             "operation_id": Uuid::now_v7(), "parent_path": "", "name": "take.wav",
             "content_type": "audio/wav", "size": bytes.len(), "sha256": digest,
@@ -288,7 +288,7 @@ async fn the_byte_transfer_finds_its_drive_from_the_reservation() -> anyhow::Res
     let transfer = |upload: Uuid, capability: String, length: usize| {
         Request::builder()
             .method(Method::PUT)
-            .uri(format!("/api/obo/uploads/{upload}/content"))
+            .uri(format!("/api/v1/obo/uploads/{upload}/content"))
             .header("x-briefcase-upload-capability", capability)
             .header(header::CONTENT_LENGTH, length.to_string())
             .body(Body::from(vec![0_u8; length]))
@@ -351,7 +351,7 @@ async fn confined_file_read_honors_foreign_shares_without_custodial_powers() -> 
     let (status, folder) = delegated(
         &w,
         "sap_extend_scout",
-        "/api/obo/folders/create",
+        "/api/v1/obo/folders/create",
         json!({"operation_id": Uuid::now_v7(), "parent_path": "", "name": "screenshots"}),
     )
     .await?;
@@ -394,7 +394,7 @@ async fn confined_file_read_honors_foreign_shares_without_custodial_powers() -> 
     let (status, _) = delegated(
         &w,
         "sap_extend_ada",
-        "/api/obo/files/read",
+        "/api/v1/obo/files/read",
         json!({"entry_id": file}),
     )
     .await?;
@@ -426,7 +426,7 @@ async fn confined_file_read_honors_foreign_shares_without_custodial_powers() -> 
             .oneshot(
                 Request::builder()
                     .method(Method::POST)
-                    .uri("/api/obo/files/read")
+                    .uri("/api/v1/obo/files/read")
                     .header(header::AUTHORIZATION, "Proof sap_extend_ada")
                     .header(header::CONTENT_TYPE, "application/json")
                     .body(Body::from(
@@ -448,14 +448,19 @@ async fn confined_file_read_honors_foreign_shares_without_custodial_powers() -> 
         ("sap_extend_bob", &file, StatusCode::NOT_FOUND),
         ("sap_extend_no_read", &file, StatusCode::FORBIDDEN),
     ] {
-        let (status, body) =
-            delegated(&w, token, "/api/obo/files/read", json!({"entry_id": entry})).await?;
+        let (status, body) = delegated(
+            &w,
+            token,
+            "/api/v1/obo/files/read",
+            json!({"entry_id": entry}),
+        )
+        .await?;
         assert_eq!(status, expected, "{token}: {body}");
     }
     for (uri, body) in [
-        ("/api/obo/entries/list", json!({"parent_id": folder})),
+        ("/api/v1/obo/entries/list", json!({"parent_id": folder})),
         (
-            "/api/obo/entries/trash",
+            "/api/v1/obo/entries/trash",
             json!({"entry_id": file, "operation_id": Uuid::now_v7()}),
         ),
     ] {
@@ -467,7 +472,7 @@ async fn confined_file_read_honors_foreign_shares_without_custodial_powers() -> 
         .call(
             &w.scout,
             Method::DELETE,
-            &format!("/api/entries/{file}/permissions/{grant}"),
+            &format!("/api/v1/entries/{file}/permissions/{grant}"),
             None,
         )
         .await?;
@@ -475,7 +480,7 @@ async fn confined_file_read_honors_foreign_shares_without_custodial_powers() -> 
     let (status, body) = delegated(
         &w,
         "sap_extend_ada",
-        "/api/obo/files/read",
+        "/api/v1/obo/files/read",
         json!({"entry_id": file}),
     )
     .await?;

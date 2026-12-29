@@ -141,22 +141,22 @@ macro_rules! upload_operation {
 upload_operation!(
     DelegatedReserveUpload,
     "briefcase.uploads.reserve",
-    "/api/obo/uploads/reserve"
+    "/api/v1/obo/uploads/reserve"
 );
 upload_operation!(
     DelegatedCommitUpload,
     "briefcase.uploads.commit",
-    "/api/obo/uploads/commit"
+    "/api/v1/obo/uploads/commit"
 );
 upload_operation!(
     DelegatedUploadQuery,
     "briefcase.uploads.status",
-    "/api/obo/uploads/status"
+    "/api/v1/obo/uploads/status"
 );
 upload_operation!(
     DelegatedCancelUpload,
     "briefcase.uploads.cancel",
-    "/api/obo/uploads/cancel"
+    "/api/v1/obo/uploads/cancel"
 );
 
 impl sealed::Operation for DelegatedReserveUpload {

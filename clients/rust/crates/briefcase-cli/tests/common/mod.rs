@@ -65,7 +65,7 @@ impl Home {
                 "telemetry": true,
                 "current_profile": "default",
                 "profiles": {"default": {
-                    "briefcase_backend_url": api.trim_end_matches("/api/"),
+                    "briefcase_backend_url": api.trim_end_matches("/api/v1/"),
                     "accounts_backend_url": accounts,
                 }}
             }))
@@ -214,7 +214,7 @@ pub async fn briefcase_service(accounts: &str) -> MockServer {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/accounts"))
+        .and(path("/api/v1/accounts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "app_id": "briefcase",
             "accounts_url": accounts,
@@ -233,7 +233,7 @@ pub async fn names_itself(accounts: &MockServer, issuer: &str) {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "issuer": issuer,
             "authorization_endpoint": format!("{issuer}/authorize"),
-            "token_endpoint": format!("{backend}/oauth/token"),
+            "token_endpoint": format!("{backend}/v1/oauth/token"),
             "jwks_uri": format!("{backend}/.well-known/jwks.json"),
         })))
         .mount(accounts)
@@ -241,7 +241,7 @@ pub async fn names_itself(accounts: &MockServer, issuer: &str) {
 }
 
 pub fn api(server: &MockServer) -> String {
-    format!("{}/api/", server.uri())
+    format!("{}/api/v1/", server.uri())
 }
 
 /// A token response for the account `zQo` / `c:ada`.

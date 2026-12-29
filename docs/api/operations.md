@@ -1,6 +1,6 @@
 # Operation inventory
 
-Contract **5.5.0**, API rooted at `/api`. Generated from [openapi.yaml](../../openapi.yaml), which is
+Contract **5.5.0**, API namespace **v1** (`/api/v1`). Generated from [openapi.yaml](../../openapi.yaml), which is
 the wire reference; the service serves the same list at `GET /api/version`, and a client checks every operation's
 id, method, path and revision there before its first call.
 

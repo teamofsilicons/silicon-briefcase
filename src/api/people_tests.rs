@@ -19,8 +19,11 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
     let contacts = MockServer::start().await;
     w.f.with_contacts(&contacts.uri())?;
     let folder = w.folder(&w.bob, "incoming", None, None).await?;
-    let settings = format!("/api/accounts/{}/incoming-shares", w.scout.id);
-    let allowance = format!("/api/silicons/{}/allowed-accounts/{}", w.scout.id, w.bob.id);
+    let settings = format!("/api/v1/accounts/{}/incoming-shares", w.scout.id);
+    let allowance = format!(
+        "/api/v1/silicons/{}/allowed-accounts/{}",
+        w.scout.id, w.bob.id
+    );
     assert_eq!(
         w.call(&w.scout, Method::PUT, &allowance, None).await?.0,
         StatusCode::CREATED
@@ -43,13 +46,13 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
         StatusCode::FORBIDDEN
     );
 
-    Mock::given(method("POST")).and(path("/proofs/app-verification"))
+    Mock::given(method("POST")).and(path("/v1/proofs/app-verification"))
         .and(body_partial_json(json!({"receiving_app":"silicon-contacts", "scopes":["briefcase.share.check",format!("recipient:{}",w.scout.uuid),format!("sender:{}",w.bob.uuid)]})))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({"proof_token":"sap_bound_pair"})))
         .mount(&w.f.server).await;
     let pair_check = || {
         Mock::given(method("POST"))
-            .and(path("/integrations/briefcase/share-check"))
+            .and(path("/v1/integrations/briefcase/share-check"))
             .and(header("authorization", "Proof sap_bound_pair"))
             .and(body_partial_json(
                 json!({"recipient":w.scout.uuid,"sender":w.bob.uuid}),
@@ -57,22 +60,28 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
     };
     let invite =
         json!({"principal":{"type":"silicon","id":w.scout.id},"access":["read"],"inherit":true});
-    let queue = format!("/api/accounts/{}/share-review", w.scout.uuid);
+    let queue = format!("/api/v1/accounts/{}/share-review", w.scout.uuid);
     {
         let _unsaved = pair_check()
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"saved":false})))
             .mount_as_scoped(&contacts)
             .await;
         for (url, body) in [
-            (format!("/api/entries/{folder}/invitations"), invite.clone()),
-            (format!("/api/entries/{folder}/permissions"), invite.clone()),
             (
-                "/api/entries".into(),
+                format!("/api/v1/entries/{folder}/invitations"),
+                invite.clone(),
+            ),
+            (
+                format!("/api/v1/entries/{folder}/permissions"),
+                invite.clone(),
+            ),
+            (
+                "/api/v1/entries".into(),
                 json!({"name":"offered-folder","invitees":[invite]}),
             ),
         ] {
             let (status, error) = w.call(&w.bob, Method::POST, &url, Some(body)).await?;
-            if url == "/api/entries" {
+            if url == "/api/v1/entries" {
                 assert_eq!(status, StatusCode::CREATED, "{error}");
             } else {
                 assert_eq!(status, StatusCode::ACCEPTED, "{url}: {error}");
@@ -81,7 +90,7 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
         }
         let scope = "briefcase.invitations.create";
         Mock::given(method("POST"))
-            .and(path("/proofs/verify"))
+            .and(path("/v1/proofs/verify"))
             .respond_with(ResponseTemplate::new(200).set_body_json(
                 crate::infrastructure::accounts::test_support::valid_proof(
                     "interface",
@@ -92,7 +101,7 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
             ))
             .mount(&w.f.server)
             .await;
-        let (status, error) = w.f.send(Method::POST, "/api/obo/invitations", Some("Proof sap_delegated_check"),
+        let (status, error) = w.f.send(Method::POST, "/api/v1/obo/invitations", Some("Proof sap_delegated_check"),
             Some(json!({"operation_id":uuid::Uuid::now_v7(),"entry_id":folder,"invitation":invite})), &[]).await?;
         assert_eq!(status, StatusCode::ACCEPTED, "{error}");
         assert_eq!(error["pending_review"], true);
@@ -109,13 +118,15 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
             w.call(&w.bob, Method::GET, &queue, None).await?.0,
             StatusCode::FORBIDDEN
         );
-        let entry = format!("/api/entries/{folder}");
+        let entry = format!("/api/v1/entries/{folder}");
         assert_eq!(
             w.call(&w.scout, Method::GET, &entry, None).await?.0,
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            w.call(&w.scout, Method::GET, "/api/shared", None).await?.1["items"],
+            w.call(&w.scout, Method::GET, "/api/v1/shared", None)
+                .await?
+                .1["items"],
             json!([])
         );
         let action = format!(
@@ -147,7 +158,7 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
             StatusCode::OK
         );
         let (status, inbox) = w
-            .call(&w.scout, Method::GET, "/api/notifications", None)
+            .call(&w.scout, Method::GET, "/api/v1/notifications", None)
             .await?;
         assert_eq!(status, StatusCode::OK, "{inbox}");
         assert_eq!(
@@ -177,7 +188,7 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
         // Neither a dismissed nor a withdrawn offer can be delivered by a later sender approval.
         for decision in ["dismiss", "withdraw", "expire", "trash"] {
             let item = w.folder(&w.bob, decision, None, None).await?;
-            let (code,pending)=w.call(&w.bob,Method::POST,&format!("/api/entries/{item}/invitations"),
+            let (code,pending)=w.call(&w.bob,Method::POST,&format!("/api/v1/entries/{item}/invitations"),
                 Some(json!({"principal":{"type":"silicon","id":w.scout.id},"expires_in_minutes":10}))).await?;
             assert_eq!(code, StatusCode::ACCEPTED, "{pending}");
             let id = pending["id"].as_str().context("offer id")?;
@@ -196,7 +207,7 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
                     w.call(
                         &w.bob,
                         Method::DELETE,
-                        &format!("/api/entries/{item}/invitations/{id}"),
+                        &format!("/api/v1/entries/{item}/invitations/{id}"),
                         None,
                     )
                     .await?
@@ -211,7 +222,7 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
                     w.call(
                         &w.bob,
                         Method::DELETE,
-                        &format!("/api/entries/{item}"),
+                        &format!("/api/v1/entries/{item}"),
                         None,
                     )
                     .await?
@@ -220,9 +231,14 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
             };
             assert!(status.is_success(), "{decision}: {status}");
             assert_eq!(
-                w.call(&w.scout, Method::GET, &format!("/api/entries/{item}"), None)
-                    .await?
-                    .0,
+                w.call(
+                    &w.scout,
+                    Method::GET,
+                    &format!("/api/v1/entries/{item}"),
+                    None
+                )
+                .await?
+                .0,
                 StatusCode::NOT_FOUND
             );
         }
@@ -256,7 +272,7 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
             w.call(
                 &w.scout,
                 Method::GET,
-                &format!("/api/entries/{another}"),
+                &format!("/api/v1/entries/{another}"),
                 None
             )
             .await?
@@ -309,7 +325,7 @@ async fn restricted_invitations_follow_the_recipients_live_contacts() -> anyhow:
             w.call(
                 &w.scout,
                 Method::GET,
-                &format!("/api/entries/{folder}"),
+                &format!("/api/v1/entries/{folder}"),
                 None
             )
             .await?
@@ -355,7 +371,7 @@ async fn each_recipient_controls_its_own_setting_and_accepts_its_custodian_circl
     };
     let restrict = Some(json!({"allow_from_anyone": false}));
     for owner in [&w.ada, &w.scout] {
-        let url = format!("/api/accounts/{}/incoming-shares", owner.uuid);
+        let url = format!("/api/v1/accounts/{}/incoming-shares", owner.uuid);
         let (status, value) = w.call(owner, Method::GET, &url, None).await?;
         assert_eq!(status, StatusCode::OK, "{value}");
         assert_eq!(value["allow_from_anyone"], true);
@@ -418,7 +434,7 @@ async fn each_recipient_controls_its_own_setting_and_accepts_its_custodian_circl
             .0,
         StatusCode::CREATED
     );
-    let url = format!("/api/accounts/{}/incoming-shares", w.scout.uuid);
+    let url = format!("/api/v1/accounts/{}/incoming-shares", w.scout.uuid);
     assert_eq!(
         w.call(
             &sibling,
@@ -446,7 +462,7 @@ async fn invitation_history_is_directional_private_and_retry_safe() -> anyhow::R
         let (status, value) =
             w.f.send(
                 Method::POST,
-                &format!("/api/entries/{folder}/invitations"),
+                &format!("/api/v1/entries/{folder}/invitations"),
                 Some(&format!("Bearer {}", w.ada.token)),
                 Some(body.clone()),
                 &[("idempotency-key", &key)],
@@ -468,14 +484,18 @@ async fn invitation_history_is_directional_private_and_retry_safe() -> anyhow::R
             .0,
         StatusCode::CREATED
     );
-    let (status, people) = w.call(&w.ada, Method::GET, "/api/recipients", None).await?;
+    let (status, people) = w
+        .call(&w.ada, Method::GET, "/api/v1/recipients", None)
+        .await?;
     assert_eq!(status, StatusCode::OK, "{people}");
     let peer = &people["items"][0];
     assert_eq!(peer["uuid"], w.bob.uuid);
     assert_eq!(peer["invited"], 1);
     assert_eq!(peer["received"], 1);
     assert_eq!(people["contacts_status"], "disconnected");
-    let (_, outsider) = w.call(&w.cat, Method::GET, "/api/recipients", None).await?;
+    let (_, outsider) = w
+        .call(&w.cat, Method::GET, "/api/v1/recipients", None)
+        .await?;
     assert_eq!(outsider["items"], json!([]));
     // Runtime-role SQL cannot see another account's history even if explicitly queried.
     let mut tx = w.f.state.database.begin().await?;
@@ -495,7 +515,7 @@ async fn invitation_history_is_directional_private_and_retry_safe() -> anyhow::R
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/entries/{folder}/invitations"),
+            &format!("/api/v1/entries/{folder}/invitations"),
             None,
         )
         .await?;
@@ -503,17 +523,21 @@ async fn invitation_history_is_directional_private_and_retry_safe() -> anyhow::R
     w.call(
         &w.ada,
         Method::DELETE,
-        &format!("/api/entries/{folder}/invitations/{grant}"),
+        &format!("/api/v1/entries/{folder}/invitations/{grant}"),
         None,
     )
     .await?;
-    let (_, people) = w.call(&w.ada, Method::GET, "/api/recipients", None).await?;
+    let (_, people) = w
+        .call(&w.ada, Method::GET, "/api/v1/recipients", None)
+        .await?;
     assert_eq!(people["items"][0]["invited"], 1);
-    let (status,created)=w.call(&w.ada,Method::POST,"/api/entries",Some(json!({
+    let (status,created)=w.call(&w.ada,Method::POST,"/api/v1/entries",Some(json!({
         "name":"invited-on-creation", "invitees":[{"principal":{"type":"carbon","id":w.bob.id},"access":["read"],"inherit":true}]
     }))).await?;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    let (_, people) = w.call(&w.ada, Method::GET, "/api/recipients", None).await?;
+    let (_, people) = w
+        .call(&w.ada, Method::GET, "/api/v1/recipients", None)
+        .await?;
     assert_eq!(people["items"][0]["invited"], 2);
     Ok(())
 }
@@ -525,7 +549,7 @@ async fn contacts_world() -> anyhow::Result<Option<(World, MockServer)>> {
     let server = MockServer::start().await;
     w.f.with_contacts(&server.uri())?;
     Mock::given(method("POST"))
-        .and(path("/proofs/user-verification"))
+        .and(path("/v1/proofs/user-verification"))
         .and(body_partial_json(
             json!({"subject_token":w.ada.token,"receiving_app":"silicon-contacts"}),
         ))
@@ -535,7 +559,7 @@ async fn contacts_world() -> anyhow::Result<Option<(World, MockServer)>> {
         .mount(&w.f.server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/me"))
+        .and(path("/v1/me"))
         .and(header("authorization", "Proof sap_contacts_fixture"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"account":{"uuid":w.ada.uuid}})),
@@ -555,7 +579,7 @@ async fn contacts_require_own_consent_and_save_preserves_other_fields() -> anyho
         .call(
             &w.ada,
             Method::POST,
-            "/api/contacts",
+            "/api/v1/contacts",
             Some(json!({"id":w.bob.uuid,"name":"Bob","trust":2})),
         )
         .await?;
@@ -571,35 +595,39 @@ async fn contacts_require_own_consent_and_save_preserves_other_fields() -> anyho
         .call(
             &w.ada,
             Method::PUT,
-            "/api/contacts/connection",
+            "/api/v1/contacts/connection",
             Some(json!({"enabled":true})),
         )
         .await?;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let (_, other) = w.call(&w.bob, Method::GET, "/api/contacts", None).await?;
+    let (_, other) = w
+        .call(&w.bob, Method::GET, "/api/v1/contacts", None)
+        .await?;
     assert_eq!(other["connected"], false);
     let contact = json!({"uuid":w.bob.uuid,"account":{"uuid":w.bob.uuid,"id":w.bob.id,"kind":"carbon","display_name":"Bob","pfp_url":"https://accounts.example/bob.png"},"name":"My colleague","trust":2,"note":"Keep this","phone":"local-fixture","email":"fixture@example.test","photo_id":"00000000-0000-4000-8000-000000000099","birthday_month":4,"birthday_day":7,"birthday_year":null});
     Mock::given(method("GET"))
-        .and(path("/contacts"))
+        .and(path("/v1/contacts"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"items":[contact],"total":1})),
         )
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/lookup"))
+        .and(path("/v1/lookup"))
         .respond_with(ResponseTemplate::new(200).set_body_json(contact["account"].clone()))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path(format!("/contacts/{}", w.bob.uuid)))
+        .and(path(format!("/v1/contacts/{}", w.bob.uuid)))
         .respond_with(ResponseTemplate::new(200).set_body_json(contact.clone()))
         .mount(&server)
         .await;
-    Mock::given(method("POST")).and(path("/contacts"))
+    Mock::given(method("POST")).and(path("/v1/contacts"))
         .and(body_partial_json(json!({"id":w.bob.uuid,"name":"Bobby","trust":255,"note":"Keep this","phone":"local-fixture","photo_id":contact["photo_id"],"birthday_month":4})))
         .respond_with(ResponseTemplate::new(200).set_body_json(contact.clone())).expect(1).mount(&server).await;
-    let (_, people) = w.call(&w.ada, Method::GET, "/api/recipients", None).await?;
+    let (_, people) = w
+        .call(&w.ada, Method::GET, "/api/v1/recipients", None)
+        .await?;
     assert_eq!(people["items"][0]["display_name"], "My colleague");
     assert_eq!(
         people["items"][0]["fallback_pfp_url"],
@@ -607,13 +635,13 @@ async fn contacts_require_own_consent_and_save_preserves_other_fields() -> anyho
     );
     assert_eq!(
         people["items"][0]["pfp_url"],
-        "/api/contacts/photos/00000000-0000-4000-8000-000000000099"
+        "/api/v1/contacts/photos/00000000-0000-4000-8000-000000000099"
     );
     let (status, body) = w
         .call(
             &w.ada,
             Method::POST,
-            "/api/contacts",
+            "/api/v1/contacts",
             Some(json!({"id":w.bob.uuid,"name":"Bobby","trust":255})),
         )
         .await?;
@@ -623,7 +651,7 @@ async fn contacts_require_own_consent_and_save_preserves_other_fields() -> anyho
             !w.call(
                 &w.ada,
                 Method::POST,
-                "/api/contacts",
+                "/api/v1/contacts",
                 Some(json!({"id":w.bob.uuid,"name":"Bobby","trust":trust}))
             )
             .await?
@@ -634,7 +662,7 @@ async fn contacts_require_own_consent_and_save_preserves_other_fields() -> anyho
     let requests = w.f.server.received_requests().await.unwrap_or_default();
     let proofs: Vec<Value> = requests
         .iter()
-        .filter(|r| r.url.path() == "/proofs/user-verification")
+        .filter(|r| r.url.path() == "/v1/proofs/user-verification")
         .filter_map(|r| serde_json::from_slice(&r.body).ok())
         .collect();
     assert!(proofs.iter().all(
@@ -643,11 +671,13 @@ async fn contacts_require_own_consent_and_save_preserves_other_fields() -> anyho
     w.call(
         &w.ada,
         Method::PUT,
-        "/api/contacts/connection",
+        "/api/v1/contacts/connection",
         Some(json!({"enabled":false})),
     )
     .await?;
-    let (_, people) = w.call(&w.ada, Method::GET, "/api/recipients", None).await?;
+    let (_, people) = w
+        .call(&w.ada, Method::GET, "/api/v1/recipients", None)
+        .await?;
     assert_eq!(people["items"], json!([]));
     Ok(())
 }
@@ -660,12 +690,12 @@ async fn shared_filters_use_sharers_and_filter_before_pagination() -> anyhow::Re
     w.call(
         &w.ada,
         Method::PUT,
-        "/api/contacts/connection",
+        "/api/v1/contacts/connection",
         Some(json!({"enabled":true})),
     )
     .await?;
     Mock::given(method("GET"))
-        .and(path("/contacts"))
+        .and(path("/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(
             json!({"items":[{"uuid":w.bob.uuid,"name":"Trusted Bob","trust":5}],"total":1}),
         ))
@@ -681,7 +711,7 @@ async fn shared_filters_use_sharers_and_filter_before_pagination() -> anyhow::Re
         .call(
             &w.ada,
             Method::GET,
-            "/api/shared?contacts=saved&min_trust=5&limit=1",
+            "/api/v1/shared?contacts=saved&min_trust=5&limit=1",
             None,
         )
         .await?;
@@ -690,18 +720,18 @@ async fn shared_filters_use_sharers_and_filter_before_pagination() -> anyhow::Re
     assert_eq!(page["next_cursor"], Value::Null);
     assert_eq!(page["items"][0]["shared_by"][0]["uuid"], w.bob.uuid);
     let (_, page) = w
-        .call(&w.ada, Method::GET, "/api/shared?contacts=unsaved", None)
+        .call(&w.ada, Method::GET, "/api/v1/shared?contacts=unsaved", None)
         .await?;
     assert_eq!(page["items"][0]["entry"]["id"], newer);
     let (_, page) = w
-        .call(&w.ada, Method::GET, "/api/shared?min_trust=6", None)
+        .call(&w.ada, Method::GET, "/api/v1/shared?min_trust=6", None)
         .await?;
     assert_eq!(page["items"], json!([]));
     let (_, page) = w
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/shared?from={}&q=older", w.bob.uuid),
+            &format!("/api/v1/shared?from={}&q=older", w.bob.uuid),
             None,
         )
         .await?;
@@ -710,13 +740,13 @@ async fn shared_filters_use_sharers_and_filter_before_pagination() -> anyhow::Re
         .call(
             &w.ada,
             Method::GET,
-            &format!("/api/shared?from={}&q=newer", w.bob.uuid),
+            &format!("/api/v1/shared?from={}&q=newer", w.bob.uuid),
             None,
         )
         .await?;
     assert_eq!(page["items"], json!([]));
     let (status, _) = w
-        .call(&w.bob, Method::GET, "/api/shared?contacts=saved", None)
+        .call(&w.bob, Method::GET, "/api/v1/shared?contacts=saved", None)
         .await?;
     assert_eq!(status, StatusCode::FORBIDDEN);
     Ok(())

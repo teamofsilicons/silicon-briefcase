@@ -3,7 +3,7 @@
 //!
 //! An app that a Carbon or Silicon asked to work with its files (Waveform
 //! storing speech, Extend storing session recordings…) obtains a proof from
-//! Silicon Accounts (`POST /proofs/user-verification`, receiving app
+//! Silicon Accounts (`POST /v1/proofs/user-verification`, receiving app
 //! `briefcase`, the scopes below) and sends it as `Authorization: Proof sap_…`.
 //! Briefcase verifies it with Silicon Accounts on every call, checks that the
 //! issuing app is allowed the route's scope, and acts as the account the proof
@@ -36,12 +36,12 @@ pub const SCOPES: [(&str, &str); 10] = [
     ("briefcase.entries.list", LIST_ENTRIES_PATH),
     ("briefcase.files.read", READ_FILE_PATH),
     ("briefcase.entries.trash", TRASH_ENTRY_PATH),
-    ("briefcase.uploads.reserve", "/api/obo/uploads/reserve"),
-    ("briefcase.uploads.commit", "/api/obo/uploads/commit"),
-    ("briefcase.uploads.status", "/api/obo/uploads/status"),
-    ("briefcase.uploads.cancel", "/api/obo/uploads/cancel"),
-    ("briefcase.invitations.create", "/api/obo/invitations"),
-    ("briefcase.link_access.update", "/api/obo/link-access"),
+    ("briefcase.uploads.reserve", "/api/v1/obo/uploads/reserve"),
+    ("briefcase.uploads.commit", "/api/v1/obo/uploads/commit"),
+    ("briefcase.uploads.status", "/api/v1/obo/uploads/status"),
+    ("briefcase.uploads.cancel", "/api/v1/obo/uploads/cancel"),
+    ("briefcase.invitations.create", "/api/v1/obo/invitations"),
+    ("briefcase.link_access.update", "/api/v1/obo/link-access"),
 ];
 
 use crate::{
@@ -54,19 +54,19 @@ pub const METHOD: &str = "POST";
 /// Proof scope for folder creation.
 pub const CREATE_FOLDER_SCOPE: &str = "briefcase.folders.create";
 /// Path of folder creation.
-pub const CREATE_FOLDER_PATH: &str = "/api/obo/folders/create";
+pub const CREATE_FOLDER_PATH: &str = "/api/v1/obo/folders/create";
 /// Proof scope for entry listing.
 pub const LIST_ENTRIES_SCOPE: &str = "briefcase.entries.list";
 /// Path of entry listing.
-pub const LIST_ENTRIES_PATH: &str = "/api/obo/entries/list";
+pub const LIST_ENTRIES_PATH: &str = "/api/v1/obo/entries/list";
 /// Proof scope for reading a file.
 pub const READ_FILE_SCOPE: &str = "briefcase.files.read";
 /// Path of reading a file.
-pub const READ_FILE_PATH: &str = "/api/obo/files/read";
+pub const READ_FILE_PATH: &str = "/api/v1/obo/files/read";
 /// Proof scope for moving an app-created entry to the bin.
 pub const TRASH_ENTRY_SCOPE: &str = "briefcase.entries.trash";
 /// Path of moving an app-created entry to the bin.
-pub const TRASH_ENTRY_PATH: &str = "/api/obo/entries/trash";
+pub const TRASH_ENTRY_PATH: &str = "/api/v1/obo/entries/trash";
 
 /// A Silicon Accounts User verification proof (`sap_…`) whose receiving app is
 /// `briefcase`, sent as `Authorization: Proof sap_…`.
@@ -477,7 +477,7 @@ impl sealed::Operation for DelegatedInvite {
 }
 impl DelegatedOperation for DelegatedInvite {
     const SCOPE: &'static str = "briefcase.invitations.create";
-    const PATH: &'static str = "/api/obo/invitations";
+    const PATH: &'static str = "/api/v1/obo/invitations";
 }
 /// Turns anyone-with-the-link access on or off (scope
 /// `briefcase.link_access.update`). The issuing app obtains the account's
@@ -504,7 +504,7 @@ impl sealed::Operation for DelegatedLinkAccess {
 }
 impl DelegatedOperation for DelegatedLinkAccess {
     const SCOPE: &'static str = "briefcase.link_access.update";
-    const PATH: &'static str = "/api/obo/link-access";
+    const PATH: &'static str = "/api/v1/obo/link-access";
 }
 impl Client {
     /// Shares an entry for the account the proof speaks for.

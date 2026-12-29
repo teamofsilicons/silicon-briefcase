@@ -74,7 +74,7 @@ export function EntryDetail({ entry: initial, onClose, onChanged }: { entry: Ent
   const invitations = useInfiniteQuery({ initialPageParam: null as string | null, getNextPageParam: (last: { next_cursor: string | null }) => last.next_cursor ?? undefined, queryKey: ["grants", entry.id], queryFn: ({ pageParam }) => api.get<{ items: Grant[]; next_cursor: string | null }>(`${endpoint}/invitations`, { query: { cursor: pageParam } }), enabled: tab === "sharing" && !!link.data?.can_manage && !entry.deleted_at });
   const versions = useInfiniteQuery({ initialPageParam: null as string | null, getNextPageParam: (last: { next_cursor: string | null }) => last.next_cursor ?? undefined, queryKey: ["versions", entry.id], queryFn: ({ pageParam }) => api.get<{ items: Version[]; next_cursor: string | null }>(`${endpoint}/versions`, { query: { cursor: pageParam } }), enabled: tab === "versions" && entry.type === "file" && !entry.deleted_at });
   const activity = useQuery({ queryKey: ["activity", entry.id], queryFn: () => api.get<{ items: Activity[] }>(`${endpoint}/activity`), enabled: tab === "activity" && !entry.deleted_at });
-  const folderQuery = useInfiniteQuery({ initialPageParam: null as string | null, getNextPageParam: (last: EntryPage) => last.next_cursor ?? undefined, queryKey: ["move-folders", entry.org_id, selectedFolder], queryFn: ({ pageParam }) => api.get<EntryPage>("/entries", { query: { drive: entry.org_id, path: selectedFolder, cursor: pageParam } }), enabled: moving });
+  const folderQuery = useInfiniteQuery({ initialPageParam: null as string | null, getNextPageParam: (last: EntryPage) => last.next_cursor ?? undefined, queryKey: ["move-folders", entry.org_id, selectedFolder], queryFn: ({ pageParam }) => api.get<EntryPage>("/v1/entries", { query: { drive: entry.org_id, path: selectedFolder, cursor: pageParam } }), enabled: moving });
   const act: Act = async (work, success, close = false) => {
     setBusy(true); setFailure("");
     try { const result = await work(); notify.success(result && typeof result === "object" && "pending_review" in result && result.pending_review ? "Sent for review" : success); await cache.invalidateQueries({ queryKey: ["entry", entry.id] }); await cache.invalidateQueries({ queryKey: ["grants", entry.id] }); await cache.invalidateQueries({ queryKey: ["link", entry.id] }); await cache.invalidateQueries({ queryKey: ["versions", entry.id] }); onChanged(); if (close) onClose(); }
@@ -83,7 +83,7 @@ export function EntryDetail({ entry: initial, onClose, onChanged }: { entry: Ent
   const canUpdate = entry.effective_access.includes("update");
   const canDelete = entry.effective_access.includes("delete");
   async function move() {
-    const parent = destination ?? (await api.get<Entry>(`/paths/${encodeURIComponent(entry.org_id)}${selectedFolder ? `/${selectedFolder.split("/").map(encodeURIComponent).join("/")}` : ""}`)).id;
+    const parent = destination ?? (await api.get<Entry>(`/v1/paths/${encodeURIComponent(entry.org_id)}${selectedFolder ? `/${selectedFolder.split("/").map(encodeURIComponent).join("/")}` : ""}`)).id;
     await api.patch(endpoint, { parent_id: parent }, { idempotencyKey: true }); setMoving(false);
   }
   const grants = invitations.data?.pages.flatMap(page => page.items) ?? [];
@@ -99,7 +99,7 @@ export function EntryDetail({ entry: initial, onClose, onChanged }: { entry: Ent
           <p className={styles.text}>This entry was moved to the bin on {date(entry.deleted_at)}. Restore it before its 45-day retention ends.</p>
           <div className={styles.actions}>
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button loading={busy} onClick={() => void act(() => api.post(`/bin/${entry.id}/restore`, {}), "Entry restored", true)}><RotateCcw size={16} strokeWidth={2} aria-hidden="true" />Restore from Bin</Button>
+            <Button loading={busy} onClick={() => void act(() => api.post(`/v1/bin/${entry.id}/restore`, {}), "Entry restored", true)}><RotateCcw size={16} strokeWidth={2} aria-hidden="true" />Restore from Bin</Button>
           </div>
         </div>
       ) : (

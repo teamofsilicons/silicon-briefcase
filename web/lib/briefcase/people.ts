@@ -14,7 +14,7 @@ export type Contact = {
 export type Contacts = { connected: boolean; items: Contact[] };
 export function contactPerson(contact: Contact): Person {
   return { ...contact.account, uuid: contact.uuid, id: contact.account.id || contact.uuid, display_name: contact.name,
-    pfp_url: contact.photo_id ? `/api/contacts/photos/${encodeURIComponent(contact.photo_id)}` : contact.account.pfp_url,
+    pfp_url: contact.photo_id ? `/api/v1/contacts/photos/${encodeURIComponent(contact.photo_id)}` : contact.account.pfp_url,
     fallback_pfp_url: contact.account.pfp_url,
     contact: { name: contact.name, trust: contact.trust, photo_id: contact.photo_id } };
 }

@@ -45,19 +45,19 @@ use super::{
 };
 
 /// Registered fixed path for delegated folder creation.
-pub(crate) const CREATE_FOLDER_PATH: &str = "/api/obo/folders/create";
+pub(crate) const CREATE_FOLDER_PATH: &str = "/api/v1/obo/folders/create";
 /// Proof scope for delegated folder creation.
 pub(crate) const CREATE_FOLDER_ENDPOINT_ID: &str = crate::domain::delegation::FOLDERS_CREATE;
 /// Registered fixed path for delegated entry listing.
-pub(crate) const LIST_ENTRIES_PATH: &str = "/api/obo/entries/list";
+pub(crate) const LIST_ENTRIES_PATH: &str = "/api/v1/obo/entries/list";
 /// Proof scope for delegated entry listing.
 pub(crate) const LIST_ENTRIES_ENDPOINT_ID: &str = crate::domain::delegation::ENTRIES_LIST;
 /// Registered fixed path for delegated file delivery.
-pub(crate) const READ_FILE_PATH: &str = "/api/obo/files/read";
+pub(crate) const READ_FILE_PATH: &str = "/api/v1/obo/files/read";
 /// Proof scope for delegated file delivery.
 pub(crate) const READ_FILE_ENDPOINT_ID: &str = crate::domain::delegation::FILES_READ;
 /// Registered fixed path for delegated recoverable deletion.
-pub(crate) const TRASH_ENTRY_PATH: &str = "/api/obo/entries/trash";
+pub(crate) const TRASH_ENTRY_PATH: &str = "/api/v1/obo/entries/trash";
 /// Proof scope for delegated recoverable deletion.
 pub(crate) const TRASH_ENTRY_ENDPOINT_ID: &str = crate::domain::delegation::ENTRIES_TRASH;
 

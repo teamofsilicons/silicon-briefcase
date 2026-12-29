@@ -16,7 +16,7 @@ use crate::{
 
 impl Client {
     /// Reads how this deployment signs accounts in: its app id at Silicon
-    /// Accounts and the Silicon Accounts URL (`GET /api/accounts`). Needs no
+    /// Accounts and the Silicon Accounts URL (`GET /api/v1/accounts`). Needs no
     /// credential; check it before spending a single-use sign-in token.
     ///
     /// # Errors
@@ -29,7 +29,7 @@ impl Client {
         self.receive_json(request).await
     }
 
-    /// Reads the signed-in account as Briefcase verified it (`GET /api/me`):
+    /// Reads the signed-in account as Briefcase verified it (`GET /api/v1/me`):
     /// uuid, id, kind, display name, photo, and a Silicon's custodian.
     ///
     /// # Errors

@@ -10,5 +10,5 @@ import type { Organizations } from "@/lib/briefcase/organizations";
  */
 export function useOrganizations(enabled = true) {
   const session = useSessionView();
-  return useQuery({ queryKey: ["organizations", session.account?.uuid], queryFn: () => api.get<Organizations>("/organizations"), enabled: session.signedIn && enabled, refetchInterval: enabled ? 30_000 : false });
+  return useQuery({ queryKey: ["organizations", session.account?.uuid], queryFn: () => api.get<Organizations>("/v1/organizations"), enabled: session.signedIn && enabled, refetchInterval: enabled ? 30_000 : false });
 }

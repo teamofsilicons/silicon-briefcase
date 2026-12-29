@@ -24,7 +24,7 @@ const ID: Uuid = Uuid::from_u128(0x01a0_67ce_7f19_7790_820a_0be6_b3d4_f828);
 const MIB: usize = 1024 * 1024;
 
 fn client(api: &MockServer) -> Client {
-    let config = Config::new(&format!("{}/api/", api.uri())).unwrap();
+    let config = Config::new(&format!("{}/api/v1/", api.uri())).unwrap();
     Client::new_unchecked(config.with_token("test-token")).unwrap()
 }
 
@@ -102,7 +102,7 @@ async fn assert_no_credential_reached(storage: &MockServer) {
 async fn a_download_follows_one_link_to_storage_and_leaves_the_credential_behind() {
     let (api, storage) = (MockServer::start().await, MockServer::start().await);
     Mock::given(method("GET"))
-        .and(path("/api/paths/c:ada/notes/plan.md"))
+        .and(path("/api/v1/paths/c:ada/notes/plan.md"))
         .and(query_param("disposition", "attachment"))
         .and(query_param("direct", "true"))
         .and(header("authorization", "Bearer test-token"))
@@ -118,7 +118,7 @@ async fn a_download_follows_one_link_to_storage_and_leaves_the_credential_behind
     let whole = client.download_at("c:ada", "notes/plan.md").await.unwrap();
     assert_eq!(whole.bytes().await.unwrap(), b"0123456789");
 
-    Mock::given(path(format!("/api/entries/{ID}/content")))
+    Mock::given(path(format!("/api/v1/entries/{ID}/content")))
         .and(query_param("direct", "true"))
         .respond_with(link(&storage, "plan"))
         .mount(&api)
@@ -133,7 +133,7 @@ async fn a_download_follows_one_link_to_storage_and_leaves_the_credential_behind
 #[tokio::test]
 async fn a_link_is_followed_once_only_over_https_and_never_shown() {
     let (api, storage) = (MockServer::start().await, MockServer::start().await);
-    let download = format!("/api/entries/{ID}/download");
+    let download = format!("/api/v1/entries/{ID}/download");
     Mock::given(path(download.clone()))
         .respond_with(
             ResponseTemplate::new(307)
@@ -182,16 +182,16 @@ async fn answers_are_unpacked_but_stored_bytes_are_never() {
             .insert_header("content-encoding", "gzip")
             .set_body_bytes(packed)
     };
-    Mock::given(path("/api/contacts/connection"))
+    Mock::given(path("/api/v1/contacts/connection"))
         .and(header("accept-encoding", "gzip"))
         .respond_with(gzipped())
         .mount(&api)
         .await;
-    Mock::given(path(format!("/api/entries/{ID}/content")))
+    Mock::given(path(format!("/api/v1/entries/{ID}/content")))
         .respond_with(gzipped())
         .mount(&api)
         .await;
-    Mock::given(path(format!("/api/entries/{ID}/download")))
+    Mock::given(path(format!("/api/v1/entries/{ID}/download")))
         .respond_with(link(&storage, "logs.gz"))
         .mount(&api)
         .await;
@@ -229,13 +229,13 @@ async fn a_large_download_arrives_in_ranges_and_never_mixes_two_versions() {
         let bytes = Arc::clone(&bytes);
         move |request: &Request| object(request, &bytes, "\"one\"")
     };
-    let download = path(format!("/api/entries/{ID}/download"));
+    let download = path(format!("/api/v1/entries/{ID}/download"));
     Mock::given(download)
         .respond_with(link(&storage, "expired"))
         .up_to_n_times(1)
         .mount(&api)
         .await;
-    Mock::given(path(format!("/api/entries/{ID}/download")))
+    Mock::given(path(format!("/api/v1/entries/{ID}/download")))
         .and(header("authorization", "Bearer test-token"))
         .respond_with(link(&storage, "good"))
         .mount(&api)
@@ -352,7 +352,7 @@ async fn a_large_upload_repeats_one_call_and_sends_only_the_parts_still_missing(
     let file = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(file.path(), &bytes).unwrap();
     // The first answer is lost, and storage refuses one part once.
-    Mock::given(path("/api/uploads/direct"))
+    Mock::given(path("/api/v1/uploads/direct"))
         .respond_with(ResponseTemplate::new(504))
         .up_to_n_times(1)
         .mount(&api)
@@ -364,7 +364,7 @@ async fn a_large_upload_repeats_one_call_and_sends_only_the_parts_still_missing(
         .await;
     let parts = Parts::default();
     parts
-        .mount(&api, &storage, "/api/uploads/direct", entry())
+        .mount(&api, &storage, "/api/v1/uploads/direct", entry())
         .await;
     let mut upload = Upload::file(Destination::Id(ID), file.path()).unwrap();
     upload.idempotency_key = Some(IdempotencyKey::new("one-upload").unwrap());
@@ -396,7 +396,7 @@ async fn an_upload_that_storage_keeps_refusing_ends_without_showing_a_link() {
         .mount(&storage)
         .await;
     Parts::default()
-        .mount(&api, &storage, "/api/uploads/direct", entry())
+        .mount(&api, &storage, "/api/v1/uploads/direct", entry())
         .await;
     let upload = Upload::bytes(Destination::Id(ID), "big.bin", content(9 * MIB));
     let error = client(&api).upload(&upload).await.unwrap_err();
@@ -407,12 +407,12 @@ async fn an_upload_that_storage_keeps_refusing_ends_without_showing_a_link() {
 #[tokio::test]
 async fn a_drive_without_direct_uploads_gets_the_same_upload_through_briefcase() {
     let api = MockServer::start().await;
-    Mock::given(path("/api/uploads/direct"))
+    Mock::given(path("/api/v1/uploads/direct"))
         .respond_with(refusal(409, "direct_upload_unavailable"))
         .expect(1)
         .mount(&api)
         .await;
-    Mock::given(path("/api/uploads"))
+    Mock::given(path("/api/v1/uploads"))
         .and(header("idempotency-key", "one-upload"))
         .respond_with(ResponseTemplate::new(201).set_body_json(entry()))
         .expect(2)
@@ -430,12 +430,12 @@ async fn a_drive_without_direct_uploads_gets_the_same_upload_through_briefcase()
 #[tokio::test]
 async fn an_attempt_that_expired_is_sent_again_under_another_key() {
     let api = MockServer::start().await;
-    Mock::given(path("/api/uploads/direct"))
+    Mock::given(path("/api/v1/uploads/direct"))
         .respond_with(refusal(409, "multipart_expired"))
         .expect(1)
         .mount(&api)
         .await;
-    Mock::given(path("/api/uploads"))
+    Mock::given(path("/api/v1/uploads"))
         .and(header("idempotency-key", "one-upload-again"))
         .respond_with(ResponseTemplate::new(201).set_body_json(entry()))
         .expect(1)
@@ -462,7 +462,7 @@ async fn a_download_that_breaks_leaves_the_local_file_alone() {
     let folder = tempfile::tempdir().unwrap();
     let local = folder.path().join("notes.txt");
     std::fs::write(&local, "old").unwrap();
-    let config = Config::new(&format!("http://{address}/api/")).unwrap();
+    let config = Config::new(&format!("http://{address}/api/v1/")).unwrap();
     let client = Client::new_unchecked(config.with_token("test-token")).unwrap();
     let stream = client.download(ID).await.unwrap();
     stream.write_to_file(&local).await.unwrap_err();
@@ -479,7 +479,7 @@ async fn a_reservations_bytes_go_to_storage_with_only_the_capability_to_ask() {
         "operation_id": ID, "upload_id": ID, "state": "staged",
         "expires_at": "2099-01-01T00:00:00Z", "published_entry_id": null
     });
-    let asked = format!("/api/obo/uploads/{ID}/parts");
+    let asked = format!("/api/v1/obo/uploads/{ID}/parts");
     parts.mount(&api, &storage, &asked, staged).await;
     let status = client(&api)
         .transfer_delegated_upload_directly(

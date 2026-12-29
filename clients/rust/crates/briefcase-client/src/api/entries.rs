@@ -151,7 +151,7 @@ impl Client {
     }
 
     /// Reads one entry by its address: the drive owner's `c:`/`si:` id or uuid
-    /// and the path inside that drive (`GET /api/paths/{owner}/{path}`). An
+    /// and the path inside that drive (`GET /api/v1/paths/{owner}/{path}`). An
     /// empty path is the top of the drive.
     ///
     /// When the owner gave that id up, Briefcase answers `308` with the
@@ -214,7 +214,7 @@ impl Client {
         }
     }
 
-    /// Builds `/api/paths/{owner}/{path}`, escaping each segment on its own.
+    /// Builds `/api/v1/paths/{owner}/{path}`, escaping each segment on its own.
     pub(crate) fn path_url(&self, owner: &str, path: &str) -> Result<url::Url> {
         let mut segments = vec!["paths", owner];
         segments.extend(path.split('/').filter(|segment| !segment.is_empty()));

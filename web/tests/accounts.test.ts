@@ -84,7 +84,7 @@ test("the menu lists the other accounts without a token", async () => {
 test("switching makes the other account current and keeps the last one, with its organization", async () => {
   const { ada, grace, cookie } = await signedIn();
   const calls = mockFetch(url => {
-    assert.equal(url, "http://127.0.0.1:4261/api/organizations", "only the service is asked, for the organization");
+    assert.equal(url, "http://127.0.0.1:4261/api/v1/organizations", "only the service is asked, for the organization");
     return json(200, { organizations: [{ name: "Example Studio", logo_url: null }] });
   });
   restore = calls.restore;

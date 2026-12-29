@@ -166,7 +166,7 @@ async fn uploads_land_in_and_are_charged_to_the_drive_that_holds_the_folder() ->
         (0, 0),
         "nothing is charged to the uploader's own drive"
     );
-    let (status, ada_usage) = w.call(&w.ada, Method::GET, "/api/usage", None).await?;
+    let (status, ada_usage) = w.call(&w.ada, Method::GET, "/api/v1/usage", None).await?;
     assert_eq!(status, StatusCode::OK, "{ada_usage}");
     assert_eq!(ada_usage["storage"]["used_bytes"], json!(size));
 
@@ -186,7 +186,12 @@ async fn uploads_land_in_and_are_charged_to_the_drive_that_holds_the_folder() ->
     // The file is Bob's (creator) in Ada's drive; outsiders get 404 for its
     // metadata, versions and bytes alike.
     let (status, entry) = w
-        .call(&w.bob, Method::GET, &format!("/api/entries/{file}"), None)
+        .call(
+            &w.bob,
+            Method::GET,
+            &format!("/api/v1/entries/{file}"),
+            None,
+        )
         .await?;
     assert_eq!(status, StatusCode::OK, "{entry}");
     assert_eq!(entry["org_id"], w.ada.uuid.as_str());
@@ -195,17 +200,17 @@ async fn uploads_land_in_and_are_charged_to_the_drive_that_holds_the_folder() ->
         .call(
             &w.bob,
             Method::GET,
-            &format!("/api/entries/{file}/versions"),
+            &format!("/api/v1/entries/{file}/versions"),
             None,
         )
         .await?;
     assert_eq!(status, StatusCode::OK, "{versions}");
     assert_eq!(versions["items"].as_array().map(Vec::len), Some(1));
     for uri in [
-        format!("/api/entries/{file}"),
-        format!("/api/entries/{file}/versions"),
-        format!("/api/entries/{file}/content"),
-        format!("/api/entries/{file}/download"),
+        format!("/api/v1/entries/{file}"),
+        format!("/api/v1/entries/{file}/versions"),
+        format!("/api/v1/entries/{file}/content"),
+        format!("/api/v1/entries/{file}/download"),
     ] {
         for who in [&w.cat, &w.scout, &w.rover] {
             let (status, body) = w.call(who, Method::GET, &uri, None).await?;
@@ -217,7 +222,7 @@ async fn uploads_land_in_and_are_charged_to_the_drive_that_holds_the_folder() ->
         .call(
             &w.ada,
             Method::DELETE,
-            &format!("/api/entries/{file}"),
+            &format!("/api/v1/entries/{file}"),
             None,
         )
         .await?;
@@ -247,7 +252,7 @@ async fn a_self_destruct_is_kept_by_the_creator_the_drive_owner_or_a_custodian()
                 .map_err(|error| anyhow::anyhow!("{error:?}"))?,
         );
     }
-    let keep = |entry: &str| format!("/api/entries/{entry}/self-destruct");
+    let keep = |entry: &str| format!("/api/v1/entries/{entry}/self-destruct");
     for who in [&w.cat, &w.scout] {
         let (status, body) = w.call(who, Method::DELETE, &keep(&timers[0]), None).await?;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
@@ -273,7 +278,10 @@ async fn a_self_destruct_is_kept_by_the_creator_the_drive_owner_or_a_custodian()
     // with it; Ada, its custodian, keeps what Scout set to self-destruct
     // there, though Bob's drive is otherwise closed to her.
     let bobs = w.folder(&w.bob, "bob-timers", None, None).await?;
-    let allowance = format!("/api/silicons/{}/allowed-accounts/{}", w.scout.id, w.bob.id);
+    let allowance = format!(
+        "/api/v1/silicons/{}/allowed-accounts/{}",
+        w.scout.id, w.bob.id
+    );
     let (status, _) = w.call(&w.ada, Method::PUT, &allowance, None).await?;
     assert_eq!(status, StatusCode::CREATED);
     let (status, _) = w
@@ -315,7 +323,7 @@ async fn storage_settings_belong_to_the_drive_and_its_owner_or_custodian() -> an
     let Some(w) = World::new().await? else {
         return Ok(());
     };
-    let uri = "/api/storage/configuration";
+    let uri = "/api/v1/storage/configuration";
     for (who, drive) in [
         (&w.bob, &w.scout.id),
         (&w.cat, &w.ada.id),
@@ -383,7 +391,7 @@ async fn search_reaches_what_was_shared_and_nothing_else() -> anyhow::Result<()>
             .await?
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     }
-    let search = "/api/search?q=q4";
+    let search = "/api/v1/search?q=q4";
     let (status, bob) = w.call(&w.bob, Method::GET, search, None).await?;
     assert_eq!(status, StatusCode::OK, "{bob}");
     assert_eq!(result_names(&bob), vec!["q4-roadmap.md"], "{bob}");
@@ -420,7 +428,7 @@ async fn permanent_and_public_urls_resolve_inside_the_drive() -> anyhow::Result<
         .share(&w.ada, &handbook, "carbon", &w.bob.id, &["read"])
         .await?;
     assert_eq!(status, StatusCode::CREATED);
-    let permanent = |path: &str| format!("/api/paths/{}/{path}", w.ada.id);
+    let permanent = |path: &str| format!("/api/v1/paths/{}/{path}", w.ada.id);
     let (status, body) = w
         .call(&w.bob, Method::GET, &permanent("handbook"), None)
         .await?;
@@ -435,12 +443,12 @@ async fn permanent_and_public_urls_resolve_inside_the_drive() -> anyhow::Result<
         .call(
             &w.ada,
             Method::PUT,
-            &format!("/api/entries/{handbook}/link-access"),
+            &format!("/api/v1/entries/{handbook}/link-access"),
             Some(json!({ "enabled": true })),
         )
         .await?;
     assert_eq!(status, StatusCode::OK, "{link}");
-    let public = |path: &str| format!("/api/public/{}/{path}", w.ada.id);
+    let public = |path: &str| format!("/api/v1/public/{}/{path}", w.ada.id);
     let (status, body) =
         w.f.send(Method::GET, &public("handbook"), None, None, &[])
             .await?;
@@ -470,7 +478,7 @@ async fn apps_act_only_in_the_drive_of_the_account_they_act_for() -> anyhow::Res
         .await?
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     Mock::given(method("POST"))
-        .and(path("/proofs/verify"))
+        .and(path("/v1/proofs/verify"))
         .and(body_string_contains("sap_interface_for_bob"))
         .respond_with(ResponseTemplate::new(200).set_body_json(valid_proof(
             "interface",
@@ -483,12 +491,17 @@ async fn apps_act_only_in_the_drive_of_the_account_they_act_for() -> anyhow::Res
     let proof = Some("Proof sap_interface_for_bob");
     // Bob himself reads Ada's shared folder; an app acting for Bob does not.
     let (status, _) = w
-        .call(&w.bob, Method::GET, &format!("/api/entries/{file}"), None)
+        .call(
+            &w.bob,
+            Method::GET,
+            &format!("/api/v1/entries/{file}"),
+            None,
+        )
         .await?;
     assert_eq!(status, StatusCode::OK);
     for (uri, body) in [
-        ("/api/obo/entries/list", json!({ "parent_id": plans })),
-        ("/api/obo/files/read", json!({ "entry_id": file })),
+        ("/api/v1/obo/entries/list", json!({ "parent_id": plans })),
+        ("/api/v1/obo/files/read", json!({ "entry_id": file })),
     ] {
         let (status, response) = w.f.send(Method::POST, uri, proof, Some(body), &[]).await?;
         assert_eq!(status, StatusCode::NOT_FOUND, "{uri}: {response}");
@@ -496,7 +509,7 @@ async fn apps_act_only_in_the_drive_of_the_account_they_act_for() -> anyhow::Res
     let (status, listing) =
         w.f.send(
             Method::POST,
-            "/api/obo/entries/list",
+            "/api/v1/obo/entries/list",
             proof,
             Some(json!({})),
             &[],
@@ -524,7 +537,7 @@ async fn filters_name_accounts_by_their_current_id() -> anyhow::Result<()> {
     w.folder(&w.ada, "ada-notes", Some(&team), None).await?;
     let filtered = |filter: &str| {
         format!(
-            "/api/entries?filter={}",
+            "/api/v1/entries?filter={}",
             percent_encoding::utf8_percent_encode(filter, percent_encoding::NON_ALPHANUMERIC)
         )
     };
@@ -563,7 +576,7 @@ async fn entries_move_only_within_the_drive_that_holds_them() -> anyhow::Result<
         .share(&w.bob, &open, "carbon", &w.ada.id, &["read", "write"])
         .await?;
     assert_eq!(status, StatusCode::CREATED);
-    let patch = format!("/api/entries/{mine}");
+    let patch = format!("/api/v1/entries/{mine}");
     let (status, body) = w
         .call(
             &w.ada,
@@ -593,7 +606,7 @@ async fn entries_move_only_within_the_drive_that_holds_them() -> anyhow::Result<
         .call(
             &w.ada,
             Method::PATCH,
-            &format!("/api/entries/{inner}"),
+            &format!("/api/v1/entries/{inner}"),
             Some(json!({ "parent_id": mine })),
         )
         .await?;

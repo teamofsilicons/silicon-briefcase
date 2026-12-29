@@ -47,9 +47,9 @@ fanout is not sent.
 
 All routes use the signed-in Briefcase Accounts bearer session:
 
-- `GET /api/organizations`: visible organizations, verified groups, selectable recipients.
-- `GET /api/organizations/{org}`: permitted people, teams, invitations and capabilities.
-- `POST /api/organizations/{org}/actions`: domain action with `Idempotency-Key`.
+- `GET /api/v1/organizations`: visible organizations, verified groups, selectable recipients.
+- `GET /api/v1/organizations/{org}`: permitted people, teams, invitations and capabilities.
+- `POST /api/v1/organizations/{org}/actions`: domain action with `Idempotency-Key`.
 - Existing invitation routes accept `principal.type` of `organization` or `team`.
   Use IDs returned by the organizations endpoint.
 
@@ -76,7 +76,7 @@ capabilities and do not confer organization membership.
 ## Authority and deployment
 
 Briefcase obtains a fresh snapshot from Organizations for each bearer request.
-The integration verifies the token with live Accounts `/userinfo`, requires
+The integration verifies the token with live Accounts `/v1/userinfo`, requires
 `membership_id = briefcase:<sub>`, and binds the result to the exact UUID that
 Briefcase authenticated. It never uses memberships of linked accounts. Requests
 fail closed with 503 when organization authority cannot be fetched; cached
@@ -89,7 +89,7 @@ one drive. Group IDs are never treated as Accounts UUIDs during UUID backfill.
 
 `SILICON_ORGANIZATIONS_BACKEND_URL` changes the address of the Organizations backend (HTTPS, or loopback
 HTTP for development). The shared Organizations app-session API is deployed and
-supports the existing `/integrations/briefcase/*` routes. Briefcase uses its
+supports the existing `/v1/integrations/briefcase/*` routes. Briefcase uses its
 own Accounts bearer session; it does not need a second Organizations login or
 a Briefcase-specific Organizations deployment. See the
 [integration guide](https://organizations.teamofsilicons.com/docs/app-integrations)

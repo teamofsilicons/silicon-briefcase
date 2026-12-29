@@ -51,7 +51,7 @@ async fn slow_connection_to(server: std::net::SocketAddr) -> anyhow::Result<std:
 }
 
 fn client(address: std::net::SocketAddr, token: &str) -> anyhow::Result<Client> {
-    let config = Config::new(&format!("http://{address}/api/"))?;
+    let config = Config::new(&format!("http://{address}/api/v1/"))?;
     Ok(Client::new_unchecked(config.with_token(token))?)
 }
 
@@ -132,7 +132,7 @@ async fn an_upload_cut_off_by_an_update_says_so_and_can_be_sent_again() -> anyho
     // Nothing of it is there, neither as a file nor on this disk nor in storage.
     assert_eq!(std::fs::read_dir(scratch.path())?.count(), 0);
     assert!(store.held().is_empty());
-    let (status, list) = w.call(&w.ada, Method::GET, "/api/entries", None).await?;
+    let (status, list) = w.call(&w.ada, Method::GET, "/api/v1/entries", None).await?;
     assert_eq!(status, StatusCode::OK);
     assert!(!list.to_string().contains("report.bin"), "{list}");
 
@@ -144,7 +144,7 @@ async fn an_upload_cut_off_by_an_update_says_so_and_can_be_sent_again() -> anyho
     let sent = next.upload(&upload).await?;
     let again = next.upload(&upload).await?;
     assert_eq!(sent.id, again.id);
-    let versions = format!("/api/entries/{}/versions", sent.id);
+    let versions = format!("/api/v1/entries/{}/versions", sent.id);
     let (_, versions) = w.call(&w.ada, Method::GET, &versions, None).await?;
     assert_eq!(
         versions["items"].as_array().map(Vec::len),
