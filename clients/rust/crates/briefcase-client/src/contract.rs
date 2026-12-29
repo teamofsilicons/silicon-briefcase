@@ -49,7 +49,25 @@ const fn operation(
 ///
 /// Mirrors the service catalogue (contract 5.5.0).
 /// Briefcase records no telemetry.
-pub const OPERATIONS: [OperationRevision; 75] = [
+pub const OPERATIONS: [OperationRevision; 78] = [
+    operation(
+        "listAccountNotifications",
+        "1.0.0",
+        "GET",
+        "/accounts/{account}/notifications",
+    ),
+    operation(
+        "listSharedWithAccount",
+        "1.0.0",
+        "GET",
+        "/accounts/{account}/shared",
+    ),
+    operation(
+        "listAccountRecipients",
+        "1.0.0",
+        "GET",
+        "/accounts/{account}/recipients",
+    ),
     operation(
         "listShareReview",
         "1.0.0",

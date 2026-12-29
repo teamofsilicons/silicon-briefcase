@@ -7,7 +7,7 @@ use crate::{
     domain::{
         actor::{ActorRef, ApplicationId, OrganizationId, RequestAuthContext},
         entry::{EntryBoundary, EntryKind, EntryName, EntryPath, RootType, SystemEntryKind},
-        filter::FilterQuery,
+        filter::{FilterExpression, FilterQuery, SortOrder},
         ids::{EntryId, GrantId, VersionId},
         permission::{
             EffectiveAccess, EffectiveAuthorization, EffectiveAuthorizationInput, EntryVisibility,
@@ -509,8 +509,11 @@ pub struct ListPermissionsQuery {
 /// Validated permission-filtered search query.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SearchQuery {
-    /// Non-empty user query.
+    /// Words to look for. Empty lists what changed last instead.
     pub query: String,
+    /// Conditions every result must meet. Never a permission condition,
+    /// which only policy can answer.
+    pub filter: Option<FilterExpression>,
     /// Maximum result count from 1 through 20.
     pub limit: u8,
 }
@@ -530,7 +533,46 @@ impl SearchQuery {
         if !(1..=MAX_SEARCH_RESULTS).contains(&limit) {
             return Err(ValidationError::new("limit", "must be between 1 and 20"));
         }
-        Ok(Self { query, limit })
+        Ok(Self {
+            query,
+            filter: None,
+            limit,
+        })
+    }
+
+    /// Searches among the entries that meet `filter`. Without words it lists
+    /// them, last changed first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValidationError`] for a limit outside `1..=20`, or a filter
+    /// that caps, reorders or asks about the caller's rights.
+    pub fn filtered(
+        query: &str,
+        filter: Option<FilterQuery>,
+        limit: u8,
+    ) -> Result<Self, ValidationError> {
+        if !(1..=MAX_SEARCH_RESULTS).contains(&limit) {
+            return Err(ValidationError::new("limit", "must be between 1 and 20"));
+        }
+        let filter = filter.unwrap_or_default();
+        if filter.take.is_some()
+            || filter.sort != SortOrder::Newest
+            || filter
+                .expression
+                .as_ref()
+                .is_some_and(FilterExpression::requires_policy_evaluation)
+        {
+            return Err(ValidationError::new(
+                "filter",
+                "must not use last:, first:, sort: or permission:",
+            ));
+        }
+        Ok(Self {
+            query: query.trim().to_owned(),
+            filter: filter.expression,
+            limit,
+        })
     }
 }
 
@@ -635,7 +677,7 @@ pub struct RestoreBinEntryCommand {
 mod tests {
     use std::error::Error;
 
-    use crate::domain::{entry::EntryName, ids::EntryId};
+    use crate::domain::{entry::EntryName, filter::FilterQuery, ids::EntryId};
 
     use super::{CreateFolderCommand, PageRequest, SearchQuery};
 
@@ -661,6 +703,13 @@ mod tests {
         assert_eq!(query.query, "quarterly report");
         assert!(SearchQuery::new(" ", 1).is_err());
         assert!(SearchQuery::new("valid", 21).is_err());
+        let filtered =
+            |filter: &str| SearchQuery::filtered(" ", FilterQuery::parse(filter).ok(), 20);
+        assert!(filtered("is:image after:01-12-2026").is_ok_and(|query| query.filter.is_some()));
+        for refused in ["last:5", "is:image sort:oldest", "permission:update"] {
+            assert!(FilterQuery::parse(refused).is_ok(), "{refused}");
+            assert!(filtered(refused).is_err(), "{refused}");
+        }
         Ok(())
     }
 }

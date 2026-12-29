@@ -142,6 +142,7 @@ every request. UUIDs are illustrative; use IDs returned by earlier calls.
 | Inspect archive | `GET /entries/FILE_UUID/archive` | Read; bounded listing |
 | Rename / move | `PATCH /entries/ENTRY_UUID` | Applicable entry and destination rights |
 | Search | `GET /search?q=roadmap&limit=20` | Results are filtered to current access; configured Briefcase deployments also rank natural-language matches with Gemini embeddings and fall back to lexical search |
+| Search with conditions | `GET /search?q=roadmap&filter=is:image&drive=c:ada` | Any of the three; without `q`, last changed first |
 
 Create a folder using a fresh `Idempotency-Key` of 8–255 printable ASCII
 characters (UUIDs are convenient):

@@ -553,8 +553,12 @@ pub struct DailyUsageMeasureDto {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SearchQueryDto {
-    /// Non-empty user query.
-    pub q: String,
+    /// Words to look for. May be left out when `filter` or `drive` is given.
+    pub q: Option<String>,
+    /// Conditions every result must meet, in the entry filter language.
+    pub filter: Option<String>,
+    /// The one drive to search, by its owner's id or uuid.
+    pub drive: Option<String>,
     /// Maximum result count from 1 through 20.
     pub limit: Option<u8>,
 }

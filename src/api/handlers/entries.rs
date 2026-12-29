@@ -390,10 +390,28 @@ pub(crate) async fn search(
     let query = extract::query(query)?;
     extract::validation(validation::search(&query))?;
     let context = extract::authenticate(&state, &headers, Action::Search, "search").await?;
-    let query = SearchQuery::new(query.q, query.limit.unwrap_or(20))
-        .map_err(|_| AppError::validation("invalid_search"))?;
-    let contexts = search_scope(&state, context.clone()).await?;
-    let embedding = if let Some(gemini) = &state.gemini {
+    let filter = query
+        .filter
+        .as_deref()
+        .filter(|value| !value.trim().is_empty());
+    let drive = query
+        .drive
+        .as_deref()
+        .filter(|value| !value.trim().is_empty());
+    let filter = filter_query(&state, filter).await?;
+    let query = SearchQuery::filtered(
+        query.q.as_deref().unwrap_or_default(),
+        filter,
+        query.limit.unwrap_or(20),
+    )
+    .map_err(|_| AppError::validation("invalid_filter"))?;
+    let contexts = if drive.is_some() {
+        vec![drives::named(&state, context.clone(), drive).await?]
+    } else {
+        search_scope(&state, context.clone()).await?
+    };
+    let embedding = if let Some(gemini) = state.gemini.as_ref().filter(|_| !query.query.is_empty())
+    {
         match gemini.embed_query(&query.query).await {
             Ok(vector) => Some(vector),
             Err(error) => {

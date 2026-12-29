@@ -263,9 +263,10 @@ pub fn inspect_permissions(request: &PermissionInspectionDto) -> Result<(), Vali
 /// Returns all invalid search fields.
 pub fn search(query: &SearchQueryDto) -> Result<(), ValidationErrors> {
     let mut errors = ValidationErrors::default();
-    let normalized = query.q.trim();
-    if normalized.is_empty() {
-        errors.push("q", "must not be blank");
+    let given = |value: &Option<String>| value.as_deref().is_some_and(|v| !v.trim().is_empty());
+    let normalized = query.q.as_deref().unwrap_or_default().trim();
+    if normalized.is_empty() && !given(&query.filter) && !given(&query.drive) {
+        errors.push("q", "must not be blank without a filter or a drive");
     } else if normalized.chars().count() > MAXIMUM_SEARCH_LENGTH {
         errors.push("q", "must contain at most 512 characters");
     }

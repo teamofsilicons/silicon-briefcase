@@ -397,6 +397,18 @@ fn drive_routes() -> Router<AppState> {
             get(drive_handlers::incoming_shares).put(drive_handlers::set_incoming_shares),
         )
         .route(
+            "/api/v1/accounts/{account}/notifications",
+            get(handlers::account_view::notifications),
+        )
+        .route(
+            "/api/v1/accounts/{account}/shared",
+            get(handlers::account_view::shared),
+        )
+        .route(
+            "/api/v1/accounts/{account}/recipients",
+            get(handlers::account_view::recipients),
+        )
+        .route(
             "/api/v1/accounts/{account}/share-review",
             get(handlers::share_review::list),
         )

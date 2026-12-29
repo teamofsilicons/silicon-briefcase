@@ -26,6 +26,9 @@ Permanent addresses read `https://briefcase.teamofsilicons.com/{owner id}/{path}
 | `readOrganization` | `GET /organizations/{org}` | 1.0.0 | bearer |
 | `manageOrganization` | `POST /organizations/{org}/actions` | 1.0.0 | bearer |
 | `readAccount` | `GET /me` | 1.0.0 | bearer |
+| `listAccountNotifications` | `GET /accounts/{account}/notifications` | 1.0.0 | bearer |
+| `listSharedWithAccount` | `GET /accounts/{account}/shared` | 1.0.0 | bearer |
+| `listAccountRecipients` | `GET /accounts/{account}/recipients` | 1.0.0 | bearer |
 | `listShareReview` | `GET /accounts/{account}/share-review` | 1.0.0 | bearer |
 | `decideShareReview` | `POST /accounts/{account}/share-review/{id}` | 1.0.0 | bearer |
 | `allowReviewSender` | `PUT /accounts/{account}/share-review/senders/{sender}` | 1.0.0 | bearer |
