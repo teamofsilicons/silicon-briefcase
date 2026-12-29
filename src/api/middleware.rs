@@ -4,7 +4,7 @@ use std::{
     any::Any,
     pin::Pin,
     task::{Context, Poll},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -104,11 +104,7 @@ pub async fn request_scope(mut request: Request, next: Next) -> Response {
 }
 
 /// Enforces one route group's complete processing deadline.
-pub async fn enforce_timeout(
-    timeout: std::time::Duration,
-    request: Request,
-    next: Next,
-) -> Response {
+pub async fn enforce_timeout(timeout: Duration, request: Request, next: Next) -> Response {
     match tokio::time::timeout(timeout, next.run(request)).await {
         Ok(response) => response,
         Err(_) => AppError::Timeout.into_response(),
@@ -189,8 +185,13 @@ pub(crate) async fn give_back_connection(
     response
 }
 
-/// Lets a sender finish sending what a stopping copy no longer takes. Closing the
-/// connection in the middle of it could lose the answer that says why.
+/// How much of a refused file is still read, and for how long.
+const REFUSED_BYTES: usize = 16 << 20;
+const REFUSED_TIME: Duration = Duration::from_secs(5);
+
+/// Lets a sender finish sending what was refused, for example without a sign-in. Closing the
+/// connection in the middle of it could lose the answer that says why. A stopping copy reads
+/// everything, since its senders come back with the same file.
 pub(crate) async fn read_on_after_a_refusal(
     State(stopping): State<Stopping>,
     request: Request,
@@ -227,10 +228,21 @@ impl Stream for ReadToTheEnd {
 
 impl Drop for ReadToTheEnd {
     fn drop(&mut self) {
-        if let Some(mut rest) = self.body.take()
-            && self.stopping.uploads_are_over()
-        {
+        let Some(mut rest) = self.body.take() else {
+            return;
+        };
+        if self.stopping.uploads_are_over() {
             tokio::spawn(async move { while let Some(Ok(_)) = rest.next().await {} });
+        } else {
+            tokio::spawn(tokio::time::timeout(REFUSED_TIME, async move {
+                let mut read = 0;
+                while let Some(Ok(bytes)) = rest.next().await {
+                    read += bytes.len();
+                    if read > REFUSED_BYTES {
+                        break;
+                    }
+                }
+            }));
         }
     }
 }
