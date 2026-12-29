@@ -18,6 +18,9 @@ Contract 4.1.0 removes telemetry: Briefcase records none. `submitTelemetry` (`PO
 
 ## Negotiation
 
+Use `/v1` for new integrations. The same handlers serve `/api/v1`, including permanent
+`/api/v1/public/` links. The operation list and its relative paths do not depend on the prefix.
+
 Before sending credentials, the official client requests `GET /api/version` with `Briefcase-Supported-API-Versions: v1`. It verifies the service identity, selected major and every known operation's exact ID, revision, method and path. A missing or changed required operation fails startup. Extra operation IDs are allowed; duplicate IDs are invalid.
 
 Every versioned request also negotiates that header. Omission selects the latest served major. A request with no supported major returns 406. Responses identify `Briefcase-API-Version: v1` and vary by the negotiation header. An application must not silently ignore a failed contract check; install matching service and consumer releases.

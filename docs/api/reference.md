@@ -1,6 +1,6 @@
 # HTTP operation reference
 
-Generated from the current [OpenAPI contract](../../openapi.yaml). API namespace `/api/v1`, contract 5.5.0. [Authentication and conventions](README.md) apply. Schemas in OpenAPI are authoritative. For workflows and request examples, see [Build an interface](../interfaces.md).
+Generated from the current [OpenAPI contract](../../openapi.yaml). API namespace `/v1` (also `/api/v1`), contract 5.5.0. [Authentication and conventions](README.md) apply. Schemas in OpenAPI are authoritative. For workflows and request examples, see [Build an interface](../interfaces.md).
 
 ## List this account’s organizations and available sharing targets
 
@@ -643,7 +643,7 @@ Returns HTTP 410 without reading upload bytes. Use the delegated reserve, capabi
 
 `POST /obo/uploads/reserve` · `reserveDelegatedUpload`
 
-Reserve private storage for the account a User verification proof speaks for (scope briefcase.uploads.reserve). The exact destination, logical operation UUID, size and SHA-256 remain immutable. An unchanged retry returns current state and may rotate an idle capability. A capability cannot publish.
+Reserve private storage for the account a User verification proof speaks for (scope briefcase.uploads.reserve). The exact destination, logical operation UUID, size, SHA-256 and optional `self_destruct_minutes` (1–43,200 for a new file, from commit) remain immutable. An unchanged retry returns current state and may rotate an idle capability. A capability cannot publish.
 
 | Response | Meaning |
 | --- | --- |

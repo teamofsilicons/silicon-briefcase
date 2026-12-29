@@ -5,12 +5,12 @@ create, preview, download, organize, share and recover files, and manage the
 signed-in account's organizations. No Briefcase website session or CLI is
 required. Briefcase remains responsible for storage and authorization.
 
-Versions up to 5.5.0 use `https://api.briefcase.teamofsilicons.com`; the addresses here
-belong to the next version.
+Update clients through 5.5.0 to 5.6.0 for the current backend address.
+Existing `/api/v1` requests and public links continue to work there.
 
 | Resource | Address |
 | --- | --- |
-| API base | `https://backend.briefcase.teamofsilicons.com/api/v1` |
+| API base | `https://backend.briefcase.teamofsilicons.com/v1` |
 | Contract and operation revisions | `GET https://backend.briefcase.teamofsilicons.com/api/version` |
 | Machine-readable API | [OpenAPI](../openapi.yaml) |
 | All supported operations | [Operation inventory](api/operations.md) and [reference](api/reference.md) |
@@ -28,7 +28,7 @@ Use the **access token issued for the `briefcase` app** by Silicon Accounts,
 including when Accounts issues it through an Interface or Cell:
 
 ```http
-GET /api/v1/me HTTP/1.1
+GET /v1/me HTTP/1.1
 Host: backend.briefcase.teamofsilicons.com
 Authorization: Bearer <briefcase-access-token>
 Briefcase-Supported-API-Versions: v1

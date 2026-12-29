@@ -28,8 +28,8 @@ pub(crate) struct VersionBody {
     operations: &'static [versioning::OperationVersion],
 }
 
-pub(crate) async fn health() -> Json<StatusBody> {
-    Json(StatusBody { status: "ok" })
+pub(crate) async fn health() -> &'static str {
+    "ok"
 }
 
 pub(crate) async fn ready(State(state): State<AppState>) -> Result<Json<StatusBody>, AppError> {

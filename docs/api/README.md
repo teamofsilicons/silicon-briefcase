@@ -1,8 +1,10 @@
 # Briefcase HTTP API
 
-Contract **5.5.0**, served under `/api/v1`. See the [operation inventory](operations.md), [generated reference](reference.md), and [OpenAPI](../../openapi.yaml).
+Contract **5.5.0**, served under `/v1` and `/api/v1`. See the [operation inventory](operations.md), [generated reference](reference.md), and [OpenAPI](../../openapi.yaml).
 
 Build a complete frontend with the [interface API guide](../interfaces.md), including work-account discovery, organization administration and team sharing.
+
+`GET /health` and `GET /healthz` at the host root return plain `ok`. Use `/readyz` for readiness. Public links under `/api/v1/public/` stay valid.
 
 ## Authentication
 
@@ -18,7 +20,7 @@ Before credentials, request host-root `/api/version` with `Briefcase-Supported-A
 
 Retain `Idempotency-Key` with the exact body and destination for mutation retries. Creation, uploads, invitation changes and link changes require it; other mutation routes may accept it. Authorization is rechecked on replay. Delegated JSON mutations carry a stable `operation_id`; obtain a fresh proof for each call. Do not change the body after an uncertain result without reconciling status.
 
-Errors carry a stable code, message and request id. 401 means invalid or ended authentication; 403 insufficient authority; 404 absent or hidden data; 409 conflicting state or reused key; 416 an invalid byte range; 429 a rate limit; 503 an unavailable dependency; 507 storage exhausted.
+Errors carry a stable `code`, a `message`, a `hint` for the next step and a `request_id`. 401 means invalid or ended authentication; 403 insufficient authority; 404 absent or hidden data; 409 conflicting state or reused key; 416 an invalid byte range; 429 a rate limit; 503 an unavailable dependency; 507 storage exhausted.
 
 ## Content
 

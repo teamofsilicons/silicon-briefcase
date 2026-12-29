@@ -10,6 +10,8 @@ externalDocs:
   description: Build a complete Briefcase interface
   url: https://docs.briefcase.teamofsilicons.com/interfaces/
 servers:
+- url: https://backend.briefcase.teamofsilicons.com/v1
+  description: Preferred API base. Liveness is available at the host root under /health and /healthz (plain ok). Readiness is at /readyz.
 - url: https://backend.briefcase.teamofsilicons.com/api/v1
   description: The API is served by the backend host. Permanent entry URLs are minted on the application host instead
     as https://briefcase.teamofsilicons.com/{owner}/{path}, where the owner is the drive owner's current `c:`/`si:` id
@@ -4449,10 +4451,14 @@ components:
           required:
           - code
           - message
+          - hint
+          - request_id
           properties:
             code:
               type: string
             message:
+              type: string
+            hint:
               type: string
             request_id:
               type: string

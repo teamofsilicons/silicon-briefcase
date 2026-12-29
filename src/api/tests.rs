@@ -296,49 +296,51 @@ async fn every_contracted_method_is_registered_by_the_runtime_router() -> anyhow
     let application = test_router()?;
     let identifier = Uuid::now_v7().to_string();
 
-    for (path, method, _) in CONTRACT {
-        let path = path
-            .replace("{entry_id}", &identifier)
-            .replace("{grant_id}", &identifier)
-            .replace("{org_id}", "tos")
-            .replace("{owner}", "zQo")
-            .replace("{path}", "notes/plan.md")
-            .replace("{upload_id}", &identifier)
-            .replace("{version_id}", &identifier);
-        let path = match path.as_str() {
-            "/search" => format!("/api/v1{path}?q=registered"),
-            // Addresses from before personal drives are served outside the
-            // versioned API base.
-            legacy if legacy.starts_with("/org/") => legacy.to_owned(),
-            _ => format!("/api/v1{path}"),
-        };
-        let method = Method::from_bytes(method.to_ascii_uppercase().as_bytes())?;
-        let request = Request::builder()
-            .method(method.clone())
-            .uri(&path)
-            .header("x-request-id", "route-contract-test");
-        let response = application
-            .clone()
-            .oneshot(request.body(Body::empty())?)
-            .await?;
+    for base in ["/api/v1", "/v1"] {
+        for (path, method, _) in CONTRACT {
+            let path = path
+                .replace("{entry_id}", &identifier)
+                .replace("{grant_id}", &identifier)
+                .replace("{org_id}", "tos")
+                .replace("{owner}", "zQo")
+                .replace("{path}", "notes/plan.md")
+                .replace("{upload_id}", &identifier)
+                .replace("{version_id}", &identifier);
+            let path = match path.as_str() {
+                "/search" => format!("{base}{path}?q=registered"),
+                // Addresses from before personal drives are served outside the
+                // versioned API base.
+                legacy if legacy.starts_with("/org/") => legacy.to_owned(),
+                _ => format!("{base}{path}"),
+            };
+            let method = Method::from_bytes(method.to_ascii_uppercase().as_bytes())?;
+            let request = Request::builder()
+                .method(method.clone())
+                .uri(&path)
+                .header("x-request-id", "route-contract-test");
+            let response = application
+                .clone()
+                .oneshot(request.body(Body::empty())?)
+                .await?;
 
-        assert_ne!(
-            response.status(),
-            StatusCode::NOT_FOUND,
-            "runtime did not register {method} {path}"
-        );
-        assert_ne!(
-            response.status(),
-            StatusCode::METHOD_NOT_ALLOWED,
-            "runtime did not bind {method} to {path}"
-        );
-        assert_eq!(
-            response
-                .headers()
-                .get("x-request-id")
-                .and_then(|value| value.to_str().ok()),
-            Some("route-contract-test")
-        );
+            assert_ne!(
+                response.status(),
+                StatusCode::NOT_FOUND,
+                "runtime did not register {method} {path}"
+            );
+            assert_ne!(
+                response.status(),
+                StatusCode::METHOD_NOT_ALLOWED,
+                "runtime did not bind {method} to {path}"
+            );
+            assert_eq!(
+                response
+                    .headers()
+                    .get("x-request-id")
+                    .and_then(|value| value.to_str().ok()),
+                Some("route-contract-test")
+            );
+        }
     }
     Ok(())
 }
@@ -346,13 +348,27 @@ async fn every_contracted_method_is_registered_by_the_runtime_router() -> anyhow
 #[tokio::test]
 async fn system_and_fallback_routes_are_exposed_through_middleware() -> anyhow::Result<()> {
     let application = test_router()?;
-    for path in ["/healthz", "/api/v1/version"] {
+    for path in [
+        "/health",
+        "/healthz",
+        "/api/version",
+        "/v1/version",
+        "/api/v1/version",
+    ] {
         let response = application
             .clone()
             .oneshot(Request::get(path).body(Body::empty())?)
             .await?;
         assert_eq!(response.status(), StatusCode::OK, "GET {path}");
         assert!(response.headers().contains_key("x-request-id"));
+        if path.starts_with("/health") {
+            assert_eq!(
+                axum::body::to_bytes(response.into_body(), 100)
+                    .await?
+                    .as_ref(),
+                b"ok"
+            );
+        }
     }
 
     let response = application
@@ -448,6 +464,11 @@ async fn telemetry_is_not_a_route() -> anyhow::Result<()> {
     let bytes = axum::body::to_bytes(response.into_body(), 8192).await?;
     let body: serde_json::Value = serde_json::from_slice(&bytes)?;
     assert_eq!(body["error"]["code"], "not_found");
+    assert!(
+        body["error"]["hint"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
     Ok(())
 }
 

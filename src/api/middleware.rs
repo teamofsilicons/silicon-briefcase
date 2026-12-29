@@ -21,6 +21,23 @@ use uuid::Uuid;
 
 use crate::{error::AppError, request_context, shutdown::Stopping};
 
+/// Keep the original bytes of paths and queries, including escaped file names.
+pub(crate) async fn version_prefix(mut request: Request, next: Next) -> Result<Response, AppError> {
+    if request.uri().path().starts_with("/v1/") {
+        let mut parts = request.uri().clone().into_parts();
+        if let Some(path) = parts.path_and_query {
+            parts.path_and_query = Some(
+                format!("/api{path}")
+                    .parse()
+                    .map_err(|_| AppError::bad_request("invalid_path"))?,
+            );
+            *request.uri_mut() =
+                http::Uri::from_parts(parts).map_err(|_| AppError::bad_request("invalid_path"))?;
+        }
+    }
+    Ok(next.run(request).await)
+}
+
 /// Negotiates and enforces the contract on every versioned request.
 pub(crate) async fn contract(request: Request, next: Next) -> Response {
     use super::versioning::{self, SELECTED_VERSION_HEADER, SUPPORTED_VERSIONS_HEADER};
@@ -77,7 +94,9 @@ pub async fn request_scope(mut request: Request, next: Next) -> Response {
     span.record("status", response.status().as_u16());
     let latency_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
     span.record("latency_ms", latency_ms);
-    info!(parent: &span, "HTTP request completed");
+    if !matches!(route.as_str(), "/health" | "/healthz" | "/readyz") {
+        info!(parent: &span, "HTTP request completed");
+    }
     if let Ok(value) = request_id.parse() {
         response.headers_mut().insert(request_id_header(), value);
     }
