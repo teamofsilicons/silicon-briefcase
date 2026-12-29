@@ -26,6 +26,8 @@ A request passes these places:
 
 **The worker** takes jobs from tables in the database, so nothing is lost when it stops. It never opens untrusted documents itself. A separate function without secrets does that: [`deploy/render`](../deploy/render/README.md).
 
+Apps can set `self_destruct_minutes` when [reserving a new upload](../docs/obo.md). The timer starts at commit.
+
 Accounts tells Briefcase about changed names, photos and ended accounts at `POST /webhook/` (`api/handlers/accounts.rs`).
 
 Every route is in [openapi.yaml](../openapi.yaml), and in words in [docs/api](../docs/api/README.md).

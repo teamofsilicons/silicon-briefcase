@@ -245,6 +245,64 @@ async fn first_party_apps_reach_what_the_account_can_and_others_only_their_folde
 }
 
 #[tokio::test]
+async fn an_app_can_set_a_lifetime_only_for_a_new_upload() -> anyhow::Result<()> {
+    let scopes = ["briefcase.uploads.reserve", "briefcase.uploads.commit"];
+    let issuers = scopes.map(|scope| format!("{scope}=extend")).join(" ");
+    let store = super::memory_store::MemoryStore::default();
+    let Some(w) = World::build(&issuers, "", Some(std::sync::Arc::new(store))).await? else {
+        return Ok(());
+    };
+    let token = "sap_extend_temporary_upload";
+    proof(&w, token, "extend", &w.bob, "carbon", &scopes).await;
+    let bytes = b"temporary";
+    let operation = Uuid::now_v7();
+    let reserve = "/api/v1/obo/uploads/reserve";
+    let mut intent = json!({
+        "operation_id": operation, "parent_path": "", "name": "temporary.txt",
+        "content_type": "text/plain", "size": bytes.len(),
+        "sha256": hex::encode(<sha2::Sha256 as sha2::Digest>::digest(bytes)),
+        "self_destruct_minutes": 30,
+    });
+    let (status, receipt) = delegated(&w, token, reserve, intent.clone()).await?;
+    assert_eq!(status, StatusCode::OK, "{receipt}");
+    intent["self_destruct_minutes"] = json!(1);
+    let (status, _) = delegated(&w, token, reserve, intent.clone()).await?;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let id = receipt["upload_id"].as_str().unwrap_or_default();
+    let transfer = Request::builder()
+        .method(Method::PUT)
+        .uri(format!("/api/v1/obo/uploads/{id}/content"))
+        .header(
+            "x-briefcase-upload-capability",
+            receipt["capability"].as_str().unwrap_or_default(),
+        )
+        .header(header::CONTENT_LENGTH, bytes.len())
+        .body(Body::from(bytes.to_vec()))?;
+    assert!(
+        w.f.router
+            .clone()
+            .oneshot(transfer)
+            .await?
+            .status()
+            .is_success()
+    );
+    let commit = json!({"operation_id": operation, "upload_id": id});
+    let (status, body) = delegated(&w, token, "/api/v1/obo/uploads/commit", commit).await?;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let timed: bool = sqlx::query_scalar(
+        "SELECT e.self_destruct_at BETWEEN now() + interval '29 minutes' AND now() + interval '30 minutes'
+         FROM briefcase.entries e JOIN briefcase.delegated_uploads u
+         ON (e.org_id,e.entry_id)=(u.org_id,u.published_entry_id) WHERE u.upload_id=$1",
+    ).bind(Uuid::parse_str(id)?).fetch_one(&w.f.admin).await?;
+    assert!(timed);
+    intent["operation_id"] = json!(Uuid::now_v7());
+    let (status, body) = delegated(&w, token, reserve, intent).await?;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "self_destruct_requires_new_file");
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_byte_transfer_finds_its_drive_from_the_reservation() -> anyhow::Result<()> {
     let Some(w) = World::with_issuers(ISSUERS).await? else {
         return Ok(());
