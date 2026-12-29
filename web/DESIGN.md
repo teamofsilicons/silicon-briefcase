@@ -1,5 +1,8 @@
 # The Silicon design system
 
+Keep playground routes under `app/(workspace)/playground` and name each page
+`page.dev.tsx`. Only the development server registers that extension.
+
 ## Current interface · Silicon UI 0.9.0
 
 Briefcase and Silicon Accounts use the same Silicon UI release. Its stylesheet owns the palette, spacing,
