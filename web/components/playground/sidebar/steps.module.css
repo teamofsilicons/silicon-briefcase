@@ -1,0 +1,39 @@
+.steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: var(--space-page) var(--space-block); margin-bottom: var(--space-page); }
+.steps > section { display: grid; grid-row: span 3; grid-template-rows: subgrid; justify-items: start; gap: var(--space-related); }
+.steps h2, .steps p { margin: 0; font: var(--label); letter-spacing: var(--label-tracking); }
+.steps p { color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); text-wrap: pretty; }
+
+.sidebar { display: flex; width: 100%; max-width: 264px; min-height: 600px; box-sizing: border-box; flex-direction: column; padding: 0 var(--space-related) var(--space-group); border-radius: var(--radius-container); corner-shape: var(--corner-shape); background: var(--canvas); }
+.sidebar ul { display: grid; gap: var(--space-hair); margin: 0; padding: 0; list-style: none; }
+.sidebar ul + ul { margin-top: var(--space-group); }
+.row { display: flex; width: 100%; min-width: 0; height: var(--control-height-sm); align-items: center; gap: var(--space-related); padding: 0 var(--space-related); border: 0; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: none; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-align: start; cursor: pointer; }
+.row > svg { flex: none; }
+.row[aria-current="page"] { background: var(--current-row); color: var(--foreground); font: var(--label); letter-spacing: var(--label-tracking); }
+.row:focus-visible { --focus-outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .row:hover:not([aria-current="page"]) { background: var(--surface-muted); } }
+
+/* Words as dark as the page's own, 12px from their icon, and groups 24px apart, so each reads as one thing. */
+.sidebar[data-calm] .row { gap: var(--space-group); padding-inline: var(--space-group); color: var(--foreground); }
+.sidebar[data-calm] ul + ul { margin-top: var(--space-block); }
+
+/* As wide as its word, its icon over the rows' icons. */
+.new.new { align-self: flex-start; gap: var(--space-group); margin-block: var(--space-related) var(--space-inset); padding-inline: var(--space-group) var(--space-inset); box-shadow: var(--shadow-thumb); }
+.menu { position-area: block-end span-inline-end; }
+
+.foot { display: grid; gap: var(--space-section); margin-top: auto; }
+.sidebar .account.account { gap: var(--space-tight); padding-inline: var(--space-tight) var(--space-related); color: var(--foreground); }
+.sidebar .account.account > :first-child { width: 24px; height: 24px; border-radius: var(--space-tight); }
+/* The photo is centred under the icons, and the name starts where the words do. */
+.sidebar[data-calm] .account.account { --beside: calc(var(--space-group) - 3px); gap: var(--beside); padding-inline-start: var(--beside); }
+.account > span:nth-child(2) { min-width: 0; flex: 1; font: var(--label); letter-spacing: var(--label-tracking); }
+.account > svg { color: var(--text-muted); }
+.sites { display: flex; gap: var(--space-tight); }
+
+/* The list alone (rows.tsx): its words' weight and ink, and its icons' ink. */
+.list { min-height: 0; padding-block: var(--space-related); }
+.list .row.row { color: var(--words); font-weight: var(--weight); }
+.list .row > svg { color: var(--marks); transition: color var(--duration-fast) var(--ease-standard); }
+.list .row.row[aria-current="page"] { color: var(--foreground); font-weight: var(--weight-medium); }
+.list .row[aria-current="page"] > svg { color: var(--foreground); }
+@media (hover: hover) and (pointer: fine) { .list .row:hover > svg { color: var(--foreground); } }
+@media (prefers-reduced-motion: reduce) { .list .row > svg { transition: none; } }

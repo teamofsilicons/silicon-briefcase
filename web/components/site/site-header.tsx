@@ -25,11 +25,11 @@ export function SiteHeader({ signedIn }: SiteHeaderProps) {
           <Wordmark />
         </a>
         <div className={styles.actions}>
-          <a href={appConfig.links.docs} className={styles.navLink} data-sq="surface" rel="noopener">
+          <Action href={appConfig.links.docs} variant="ghost" size="sm" rel="noopener">
             Docs
-            <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" className={styles.navExternal} />
-          </a>
-          <Action href={account.href} size="sm" variant="secondary" className={styles.account}>{account.label}</Action>
+            <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" />
+          </Action>
+          <Action href={account.href} size="sm" variant="secondary">{account.label}</Action>
         </div>
       </div>
     </header>

@@ -39,6 +39,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(there, { status: 307, headers: { "Cache-Control": "no-store" } });
   }
 
+  if (env.deviceSignIn) {
+    const target = new URL("/sign-in/device", env.publicUrl);
+    target.searchParams.set("return_to", safeReturnPath(params.get("return_to") ?? appConfig.home));
+    return NextResponse.redirect(target, { status: 303, headers: { "Cache-Control": "no-store" } });
+  }
+
   const back = safeReturnPath(params.get("return_to") ?? appConfig.home);
   let signInPage: string;
   try {

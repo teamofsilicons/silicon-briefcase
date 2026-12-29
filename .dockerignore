@@ -9,6 +9,7 @@ deploy/pod.yaml
 tests
 target
 **/target
+web/.dev
 **/node_modules
 docs-site/dist
 dist

@@ -10,11 +10,44 @@
 .suggestion[aria-selected="true"], .suggestion:hover { background: var(--surface-muted); }
 .selected { --sq-r: var(--radius-control); --sq-fill: var(--surface-muted); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-group); padding: var(--space-related) var(--space-group); background: var(--sq-fill); }
 .connection { display: grid; gap: var(--space-tight); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+/* On its own it is one sentence, with its link in the line. */
+p.connection { display: block; margin: 0; }
 .connection p { margin: 0; }
+
+.plainSelect { display: grid; min-width: 0; gap: var(--space-related); font-size: var(--text-sm); font-weight: var(--weight-medium); letter-spacing: var(--tracking-body); }
+.plainSelect > span { display: grid; align-items: center; }
+.plainSelect > span > * { grid-area: 1 / 1; }
+.plainSelect select { width: 100%; min-width: 0; min-height: var(--control-height-md); padding: 0 var(--space-block) 0 var(--space-group); border: 1px solid var(--border); border-radius: var(--radius-control); appearance: none; background: var(--surface); color: var(--foreground); font: inherit; font-size: var(--field-text-size, var(--text-sm)); font-weight: var(--weight-regular); cursor: pointer; }
+.plainSelect select:disabled { opacity: .5; cursor: not-allowed; }
+.plainSelect svg { margin-inline-end: var(--space-group); justify-self: end; color: var(--text-muted); pointer-events: none; }
 
 /* The share form inside a file's details. */
 .shareSection { display: grid; min-width: 0; gap: var(--space-related); }
 .share { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; min-width: 0; gap: var(--space-group); padding: var(--space-group); border: 1px solid var(--sq-stroke); background: var(--sq-fill); }
+.sharePlain { display: grid; min-width: 0; gap: var(--space-group); }
+/* The fields' words are the size of the words around them. A touch screen keeps 16px, or iOS zooms in on the field. */
+@media (pointer: fine) { .shareSection :is(input, select, button[role="combobox"]) { font-size: var(--text-sm); } }
+/* The options share the control's whole width. Silicon UI does this from the release after 0.9.0; remove it then. */
+.segments > div { flex: 1 1 auto; }
+.segments button { flex: 1 0 auto; }
+/* In the popover: smaller fields, links in the ink around them, and the field's name only said, because its hint shows what to type. */
+.shareSection[data-small] :is(input, select) { min-height: var(--control-height-sm); }
+.shareSection[data-small] input { padding-inline: var(--space-related); }
+.shareSection[data-small] .fields label { margin: 0; color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
+.shareSection[data-small] .fields > div { display: grid; align-content: start; gap: var(--space-tight); }
+.shareSection[data-small] .sharePlain, .field[data-brief] { gap: var(--space-related); }
+.shareNote, .field[data-brief] > .connection { margin: 0; color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
+.shareNote button { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; }
+.shareNote button, .field[data-brief] p a { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.field[data-brief]:not(:focus-within) > [data-contacts] { display: none; }
+.field[data-brief] label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); white-space: nowrap; }
+.field[data-brief] .suggestions { max-height: 200px; }
+.field[data-brief] .suggestion { min-height: calc(var(--control-height-xs) + var(--space-tight)); padding: 0 var(--space-tight); }
+.chosen { padding-inline: var(--space-tight); }
+.line { display: flex; min-width: 0; flex: 1; align-items: center; gap: var(--space-related); }
+.lineName { overflow: hidden; min-width: 0; flex: 1; font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.line > .note { overflow: hidden; max-width: 50%; text-overflow: ellipsis; white-space: nowrap; }
+.groupMark { display: grid; width: calc(var(--control-height-xs) - var(--space-tight)); height: calc(var(--control-height-xs) - var(--space-tight)); flex: none; place-items: center; border-radius: var(--radius-full); corner-shape: round; background: var(--surface-muted); color: var(--text-secondary); }
 .shareHead { display: grid; gap: var(--space-tight); }
 .shareTitle { margin: 0; color: var(--foreground); font: var(--h2); letter-spacing: var(--h2-tracking); }
 .shareText { margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
@@ -22,14 +55,28 @@
 .shareActions { display: flex; justify-content: flex-end; }
 
 /* Contacts. */
-.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-group); }
-.filters > * { min-width: 0; flex: 1 1 200px; }
-.empty { --sq-r: var(--radius-container); --sq-stroke: var(--border); padding: var(--space-block) var(--space-group); border: 1px dashed var(--sq-stroke); }
+.toolbar { display: flex; min-width: 0; align-items: center; gap: var(--space-group); }
+.toolbar > :first-child { min-width: 0; max-width: 20rem; flex: 1; }
+.toolbar + section { margin-top: var(--space-tight); }
+/* The search is as high as the filter beside it, 28px. */
+.toolbar > :first-child { --control-height-md: calc(var(--control-height-xs) + var(--space-tight)); --search-field-border: var(--border); }
+/* What waits is a short list over the files, so its buttons stay near its words. */
+.waiting { display: grid; max-width: var(--page-list); gap: var(--space-group); }
+.waiting p a { color: inherit; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+/* Always allowed: adding someone is the list's last line. Its button comes once there is someone to add. */
+.addSender { padding: var(--space-tight) var(--space-related); --control-height-md: var(--control-height-sm); }
+.addSender form { display: flex; align-items: flex-start; gap: var(--space-related); }
+.addSender form > :first-child { flex: 1; }
+@media (pointer: fine) { .addSender input { font-size: var(--text-sm); } }
+.quiet { margin: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+/* The column's name says it, except on a phone, where there are no names. */
+.trustWord { display: none; }
+@container (max-width: 40rem) { .trustWord { display: inline; } }
 .presets { display: flex; flex-wrap: wrap; gap: var(--space-tight); }
 .dialogActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-related); margin-top: var(--space-related); }
 
 @media (max-width: 600px) {
-  .fields { grid-template-columns: minmax(0, 1fr); }
+  .fields:not([data-small]) { grid-template-columns: minmax(0, 1fr); }
   .suggestion { align-items: flex-start; }
   .suggestion > .note { max-width: 88px; text-align: right; }
 }

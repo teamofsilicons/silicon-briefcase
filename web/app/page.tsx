@@ -1,11 +1,10 @@
 /**
  * /: the app's public landing page (components/landing). A signed-in browser never sees it: proxy.ts sends it on to the
- * workspace (appConfig.home). Server-rendered; its only script is the theme switch and the copy buttons.
+ * workspace (appConfig.home). Server-rendered; the command block uses Silicon UI’s copy button.
  */
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { LandingPage } from "@/components/landing/landing-page";
-import { Enhancer } from "@/components/site/enhancer";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 import { appConfig } from "@/lib/app.config";
@@ -46,7 +45,6 @@ export default async function Page() {
         <LandingPage signedIn={session !== null} />
       </main>
       <SiteFooter />
-      <Enhancer />
       <script type="application/ld+json" nonce={requestHeaders.get("x-nonce") ?? undefined} dangerouslySetInnerHTML={{ __html: JSON.stringify(graph).replace(/</g, "\\u003c") }} />
     </>
   );

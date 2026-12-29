@@ -1,53 +1,32 @@
-/* Organizations, on Silicon Accounts' rules: a line of context, h2 sections over one boxed list (28px leads, the name
-   over one detail line, the row's buttons at its end), cards on the boxes' rules, and dialogs that end with Cancel and
-   the action. */
+/* Organizations (organizations.tsx): a line of context, the shared sections and rows, settings on soft fills, and dialogs
+   that end with Cancel and the action. */
 .lead { max-width: 70ch; margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
 .lead strong { color: var(--foreground); font-weight: var(--weight-medium); }
-.muted { margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
+.muted { margin: 0; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+
+/* A row without a menu keeps its room, so the roles line up. */
+.noMenu { width: calc(var(--control-height-sm) + var(--space-related) + var(--space-hair)); }
 
 .section { display: grid; min-width: 0; gap: var(--space-group); }
-.section > section { margin-top: 0; }
-/* Find a member: the search field's label stays for screen readers; its placeholder says what it finds. */
-.find label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.sectionHeader { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-related) var(--space-group); }
-.sectionHeader h2 { margin: 0; color: var(--foreground); font: var(--h2); letter-spacing: var(--h2-tracking); }
-.sectionHeader p { max-width: 70ch; margin: var(--space-tight) 0 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
-.subTitle { margin: var(--space-related) 0 0; color: var(--foreground); font: var(--h3); letter-spacing: var(--h3-tracking); }
+.section > section:first-of-type { margin-top: 0; }
+.find { --control-height-md: calc(var(--control-height-xs) + var(--space-tight)); --search-field-border: var(--border); max-width: 20rem; }
+.subTitle { margin: var(--space-related) 0 0; color: var(--foreground); font: var(--label); letter-spacing: var(--label-tracking); }
 
 /* The three tabs' panels stay mounted (Silicon UI's Tabs pins a panel's height while it animates); the others hide. The
    tab strip hugs its labels, as Accounts' tabs do, instead of stretching across the column. */
 .tabs { display: grid; min-width: 0; gap: var(--space-section); }
-.tabs > :first-child { justify-self: start; max-width: 100%; }
+/* What each tab adds is at the end of the tabs' own row. */
+.tabBar { display: flex; min-width: 0; min-height: var(--control-height-md); flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-related) var(--space-group); }
+.tabBar > :first-child { max-width: 100%; }
 .panel { margin-top: 0; color: inherit; font: inherit; }
 .panel[data-state="inactive"] { display: none; }
 
-/* One boxed list, as Accounts' sections draw theirs. */
-.list { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--sq-stroke); background: var(--sq-fill); list-style: none; }
-.list > li { display: flex; min-width: 0; align-items: center; gap: var(--space-group); padding: var(--space-related) var(--space-group); }
-.list > li + li { border-top: 1px solid var(--border-subtle); }
-.person { display: grid; min-width: 0; flex: 1; gap: 0; }
-.person strong { overflow: hidden; color: var(--foreground); font: var(--body); letter-spacing: var(--body-tracking); text-overflow: ellipsis; white-space: nowrap; }
-.person small { overflow: hidden; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
-.actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-related); }
-
-/* A quiet note under a list. */
-.notice { --sq-r: var(--radius-container); --sq-fill: var(--surface-muted); margin: 0; padding: var(--space-related) var(--space-group); background: var(--sq-fill); color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
-
-/* Cards on the boxes' rules: a white face, a clear border, no resting shadow. */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--space-group); }
-.card { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; min-width: 0; align-content: start; gap: var(--space-related); padding: var(--space-group); border: 1px solid var(--sq-stroke); background: var(--sq-fill); color: var(--foreground); }
-.card h3 { margin: 0; font: var(--h3); letter-spacing: var(--h3-tracking); }
-.card p { margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
+/* A group of settings, on the same soft fill as a settings Section. */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--space-group); }
+.card { --sq-r: var(--radius-container); --sq-fill: var(--surface-muted); display: grid; min-width: 0; align-content: start; gap: var(--space-related); padding: var(--space-inset); background: var(--sq-fill); color: var(--foreground); }
+.card h3 { margin: 0; font: var(--label); letter-spacing: var(--label-tracking); }
+.card p { margin: 0; color: var(--text-secondary); font: var(--hint); letter-spacing: var(--hint-tracking); }
 .card > button, .card .formEnd { justify-self: start; }
-.cardTop { display: flex; align-items: center; justify-content: space-between; gap: var(--space-related); }
-.icon { --sq-r: var(--radius-control); --sq-fill: var(--surface-muted); display: grid; width: calc(var(--control-height-xs) + var(--space-tight)); height: calc(var(--control-height-xs) + var(--space-tight)); place-items: center; background: var(--sq-fill); color: var(--text-secondary); }
-.meta { display: flex; flex-wrap: wrap; gap: var(--space-group); color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); }
-
-/* Nothing here yet. */
-.empty { --sq-r: var(--radius-container); --sq-stroke: var(--border); display: grid; justify-items: center; gap: var(--space-related); padding: var(--space-block) var(--space-group); border: 1px dashed var(--sq-stroke); text-align: center; }
-.empty h2 { margin: 0; color: var(--foreground); font: var(--h3); letter-spacing: var(--h3-tracking); }
-.empty p { max-width: 52ch; margin: 0; color: var(--text-soft); font: var(--small); letter-spacing: var(--small-tracking); }
-.emptyIcon { --sq-r: var(--radius-control); --sq-fill: var(--surface-muted); display: grid; width: var(--control-height-lg); height: var(--control-height-lg); place-items: center; background: var(--sq-fill); color: var(--text-secondary); }
 
 /* Forms and dialogs. */
 .form { display: grid; min-width: 0; gap: var(--space-group); }
@@ -58,7 +37,5 @@
 
 @media (max-width: 700px) {
   .fields { grid-template-columns: minmax(0, 1fr); }
-  .list > li { flex-wrap: wrap; }
-  .list .actions { width: 100%; justify-content: flex-start; padding-left: calc(var(--control-height-xs) + var(--space-tight) + var(--space-group)); }
 }
 @media (max-width: 520px) { .dialogActions { display: grid; grid-template-columns: minmax(0, 1fr); } .dialogActions > * { width: 100%; } }

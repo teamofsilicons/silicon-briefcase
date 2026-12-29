@@ -1,0 +1,21 @@
+.options { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-block); }
+.options > :first-child { max-width: 100%; justify-self: start; overflow-x: auto; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: var(--space-group); }
+.card { --sq-r: var(--radius-container); --sq-fill: var(--surface); --sq-stroke: var(--border); display: grid; justify-items: start; padding: var(--space-inset); border: 1px solid var(--sq-stroke); background: var(--sq-fill); color: var(--foreground); text-decoration: none; }
+.card > :nth-child(4) { width: 100%; margin-block: var(--space-group) var(--space-related); }
+.name { max-width: 100%; margin-top: var(--space-group); overflow: hidden; font: var(--h3); letter-spacing: var(--h3-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.id { max-width: 100%; overflow: hidden; color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); text-overflow: ellipsis; white-space: nowrap; }
+.person { display: flex; min-width: 0; align-items: center; gap: var(--space-group); color: var(--foreground); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .card:hover { --sq-fill: var(--neutral-1); } }
+.total { display: grid; gap: var(--space-group); }
+.sum { margin: 0; color: var(--foreground); font: var(--h1); letter-spacing: var(--h1-tracking); font-variant-numeric: tabular-nums; }
+.sum span { color: var(--text-secondary); font: var(--small); letter-spacing: var(--small-tracking); }
+/* Who uses what: one part per Silicon, never thinner than its gap. */
+.bar { display: flex; height: var(--space-group); gap: var(--space-hair); overflow: hidden; border-radius: var(--radius-control); corner-shape: var(--corner-shape); background: var(--surface-muted); }
+.bar span { min-width: var(--space-tight); flex-basis: 0; background: var(--series); }
+.dot { width: 8px; height: 8px; flex: none; border-radius: 50%; corner-shape: round; background: var(--series); }
+/* As wide as its column, so the bars end where the page does. */
+.usage { display: grid; width: 100%; gap: var(--space-tight); }
+@container (max-width: 40rem) { .usage { width: 7rem; } }
+.storage { color: var(--foreground); font: var(--small); letter-spacing: var(--small-tracking); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.limit { color: var(--text-muted); font: var(--small); letter-spacing: var(--small-tracking); white-space: nowrap; }

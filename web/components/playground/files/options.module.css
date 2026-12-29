@@ -1,0 +1,13 @@
+.options { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-block); }
+.options > :first-child { max-width: 100%; justify-self: start; overflow-x: auto; }
+.one, .open { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); }
+.before { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-inset); }
+.one > [role="group"], .open > [role="group"], .one > :first-child, .open > :first-child { max-width: 100%; justify-self: start; }
+/* The same list in the table's own box, with a line between rows. */
+.one div:has(> div > table) { border-color: var(--border); border-radius: var(--radius-control); }
+.one table :is(th, td) { border-bottom-color: var(--border-subtle); }
+.one tbody tr:last-child td { border-bottom-color: transparent; }
+.options [data-names="medium"] [data-type] { font-weight: var(--weight-medium); }
+.options [data-names="regular"] [data-type="folder"] { font-weight: var(--weight-regular); }
+.options [data-names="display"] [data-type="folder"] { font: var(--weight-title) var(--text-base)/var(--leading-body) var(--font-display); letter-spacing: var(--tracking-display); }
+.options [data-names="small"] [data-type] { font-size: var(--text-sm); font-weight: var(--weight-medium); }

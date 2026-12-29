@@ -20,6 +20,6 @@ export function memberRole(member: Member): string {
 }
 export function groupShareBody(target: ShareTarget, access: string[], folder: boolean, minutes: string) {
   const lifetime = minutes ? Number(minutes) : null;
-  if (lifetime !== null && (!Number.isInteger(lifetime) || lifetime < 1 || lifetime > 43200)) throw new Error("Choose a whole number of minutes from 1 to 43,200.");
+  if (lifetime !== null && (!Number.isInteger(lifetime) || lifetime < 1 || lifetime > 43200)) throw new Error("Choose from 1 to 43,200 minutes.");
   return { principal: { type: target.type, id: target.id }, access: lifetime ? ["read"] : access.filter(right => folder || right !== "write"), inherit: folder, ...(lifetime ? { expires_in_minutes: lifetime } : {}) };
 }
