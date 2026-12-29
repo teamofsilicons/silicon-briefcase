@@ -2,7 +2,11 @@
 
 Last updated: 2026-12-29
 
-File storage for personal and work accounts, Silicons, and apps acting with Silicon Accounts approval. Each account owns a drive. Accounts, organization and team shares, and custodian authority govern access. Briefcase 5.0 includes [Organizations management and sharing](docs/organizations.md), using Organizations' shared app-session API. The API, website, CLI and Rust client are released; see the [production release record](deploy/RELEASE-organizations.md).
+File storage for personal and work accounts, Silicons, and apps acting with Silicon Accounts approval. Each account owns a drive. Accounts, organization and team shares, and custodian authority govern access. [Organizations and team sharing](docs/organizations.md) use the Organizations app-session API.
+
+The server, website and documentation use contract 5.5.0. The CLI and Rust client are 5.6.0.
+Use `https://backend.briefcase.teamofsilicons.com/v1` for new integrations. Existing clients
+can use `/api/v1`; `/api/version` and `/api/v1/public/` keep their original addresses.
 
 - Rust API and worker: Accounts JWT/JWKS verification, sign-out tracking and live checks for sensitive changes, signed account events, per-drive row security, S3 streaming, immutable versions, share expiry, a 45-day bin, and delegated uploads.
 - Native CLI and Rust client: public device/short-lived-token sign-in, locked token refresh, precise paths and sharing, streaming operations, and Silicon Apps packaging.

@@ -32,6 +32,11 @@ pub(crate) async fn health() -> &'static str {
     "ok"
 }
 
+/// Published Rust clients read this answer as JSON, so it keeps its shape.
+pub(crate) async fn healthz() -> Json<StatusBody> {
+    Json(StatusBody { status: "ok" })
+}
+
 pub(crate) async fn ready(State(state): State<AppState>) -> Result<Json<StatusBody>, AppError> {
     if state.stopping.has_begun() {
         return Err(AppError::DependencyUnavailable {

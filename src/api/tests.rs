@@ -361,14 +361,14 @@ async fn system_and_fallback_routes_are_exposed_through_middleware() -> anyhow::
             .await?;
         assert_eq!(response.status(), StatusCode::OK, "GET {path}");
         assert!(response.headers().contains_key("x-request-id"));
-        if path.starts_with("/health") {
-            assert_eq!(
-                axum::body::to_bytes(response.into_body(), 100)
-                    .await?
-                    .as_ref(),
-                b"ok"
-            );
-        }
+        let expected: &[u8] = match path {
+            "/health" => b"ok",
+            // Published Rust clients read this one as JSON.
+            "/healthz" => br#"{"status":"ok"}"#,
+            _ => continue,
+        };
+        let body = axum::body::to_bytes(response.into_body(), 100).await?;
+        assert_eq!(body.as_ref(), expected, "GET {path}");
     }
 
     let response = application

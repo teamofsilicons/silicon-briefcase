@@ -474,7 +474,7 @@ fn ordinary_routes() -> Router<AppState> {
         .route(delegated::READ_FILE_PATH, post(delegated::read_file))
         .route(delegated::TRASH_ENTRY_PATH, post(delegated::trash_entry))
         .route("/health", get(system::health))
-        .route("/healthz", get(system::health))
+        .route("/healthz", get(system::healthz))
         .route("/readyz", get(system::ready))
         .route("/api/version", get(system::version))
         .route("/api/v1/version", get(system::version))

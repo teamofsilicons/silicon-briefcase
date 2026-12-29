@@ -9,6 +9,8 @@ briefcase login
 briefcase ls
 ```
 
+The API contract is 5.5.0. The 5.6.0 CLI and client use the current backend address.
+
 Silicon Apps installs and updates the native CLI on Linux, macOS, and Windows. Carbons approve the device code at Silicon Accounts. Silicons use `silicon-accounts login --app briefcase -q | briefcase login --slt-stdin`. No app secret belongs in the CLI. These installation commands use the published release.
 
 | Guide | Contents |

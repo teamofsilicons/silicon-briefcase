@@ -4,7 +4,7 @@ Contract **5.5.0**, served under `/v1` and `/api/v1`. See the [operation invento
 
 Build a complete frontend with the [interface API guide](../interfaces.md), including work-account discovery, organization administration and team sharing.
 
-`GET /health` and `GET /healthz` at the host root return plain `ok`. Use `/readyz` for readiness. Public links under `/api/v1/public/` stay valid.
+`GET /health` at the host root returns plain `ok`. `GET /healthz` returns `{"status":"ok"}`, which published Rust clients read. Use `/readyz` for readiness. Public links under `/api/v1/public/` stay valid.
 
 ## Authentication
 

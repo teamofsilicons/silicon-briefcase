@@ -16,7 +16,7 @@ The Rust code behind Silicon Briefcase. The website, the `briefcase` command, th
 
 A request passes these places:
 
-1. `api/mod.rs` lists every route and starts the server. `api/middleware.rs` maps `/v1` to `/api/v1` before routing, adds request ids and enforces time limits. `/health` and `/healthz` return `ok`; `/readyz` checks database access.
+1. `api/mod.rs` lists every route and starts the server. `api/middleware.rs` maps `/v1` to `/api/v1` before routing, adds request ids and enforces time limits. `/health` returns `ok` and `/healthz` the same as JSON for published clients; `/readyz` checks database access.
 2. `api/auth.rs` reads who is calling, and `infrastructure/accounts.rs` checks it. An access token from Silicon Accounts is checked against Accounts' public keys, and `TokenChecker` follows sign-outs. Sharing, storage configuration and deletion check live. Ordinary requests reuse a verified organization membership for up to 60 seconds. Another app that acts for an account sends a proof instead, and may use only the `/api/v1/obo/*` routes.
 3. `api/drives.rs` decides in which drive the request acts, and with which rights: your own drive, the drive of a Silicon you look after, or a drive where something was shared with you.
 4. A handler in `api/handlers/` calls a use case in `application/`. The rules that need no database are in `domain/`; `domain/permission.rs` has the rights.
