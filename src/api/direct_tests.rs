@@ -232,15 +232,14 @@ async fn readers_that_ask_are_sent_to_storage_for_large_files() -> anyhow::Resul
     let download = format!("/api/v1/entries/{big}/download");
     let (status, headers, body) = get(format!("{download}?direct=true"), None).await?;
     assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
-    assert!(body.is_empty());
+    assert_eq!(body, Vec::<u8>::new());
     let location = url::Url::parse(headers["location"].to_str()?)?;
     assert_eq!(location.host_str(), Some("files.test"));
     let query = |name: &str| {
         location
             .query_pairs()
             .find(|(key, _)| key == name)
-            .map(|(_, value)| value.into_owned())
-            .unwrap_or_default()
+            .map_or_default(|(_, value)| value.into_owned())
     };
     assert_eq!(query("type"), "application/octet-stream");
     assert!(query("disposition").starts_with("attachment; filename=\"big.pdf\""));

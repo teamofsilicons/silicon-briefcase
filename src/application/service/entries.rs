@@ -587,7 +587,7 @@ mod tests {
         )
         .await?;
 
-        assert!(events.is_empty());
+        assert_eq!(events.len(), 0);
         Ok(())
     }
 }

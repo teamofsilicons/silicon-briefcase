@@ -131,7 +131,7 @@ async fn an_upload_cut_off_by_an_update_says_so_and_can_be_sent_again() -> anyho
 
     // Nothing of it is there, neither as a file nor on this disk nor in storage.
     assert_eq!(std::fs::read_dir(scratch.path())?.count(), 0);
-    assert!(store.held().is_empty());
+    assert_eq!(store.held(), Vec::<String>::new());
     let (status, list) = w.call(&w.ada, Method::GET, "/api/v1/entries", None).await?;
     assert_eq!(status, StatusCode::OK);
     assert!(!list.to_string().contains("report.bin"), "{list}");

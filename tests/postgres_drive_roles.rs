@@ -312,7 +312,7 @@ async fn exercise(world: &RoleWorld) -> anyhow::Result<()> {
     )
     .fetch_all(&mut api)
     .await?;
-    assert!(without_group.is_empty());
+    assert_eq!(without_group, Vec::<String>::new());
     let group_entries: Vec<Uuid> = sqlx::query_scalar("SELECT entry_id FROM briefcase.shared_with_groups('carbon','CatRole1',ARRAY['organization:example'],NULL,NULL,10)").fetch_all(&mut api).await?;
     assert_eq!(group_entries, vec![folder]);
 

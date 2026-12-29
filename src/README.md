@@ -1,6 +1,6 @@
 # The Briefcase backend
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## What this is
 
@@ -44,6 +44,8 @@ cargo run --bin briefcase-worker
 ```
 
 ```sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked --all-targets --all-features -- --test-threads=1
 ```
 

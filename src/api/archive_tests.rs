@@ -86,15 +86,12 @@ pub(super) async fn publish(
 }
 
 fn paths(listing: &Value) -> Vec<String> {
-    listing["entries"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter_map(|entry| entry["path"].as_str().map(ToOwned::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    listing["entries"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter_map(|entry| entry["path"].as_str().map(ToOwned::to_owned))
+            .collect()
+    })
 }
 
 fn zip_bytes() -> anyhow::Result<Vec<u8>> {

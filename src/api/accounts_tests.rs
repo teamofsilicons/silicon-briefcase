@@ -408,12 +408,7 @@ async fn me_verifies_access_tokens_and_records_the_account() -> anyhow::Result<(
             .await?;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{code}: {body}");
         assert_eq!(error_code(&body), code, "{body}");
-        assert!(
-            !body["error"]["message"]
-                .as_str()
-                .unwrap_or_default()
-                .is_empty()
-        );
+        assert_ne!(body["error"]["message"].as_str().unwrap_or_default(), "");
     }
     Ok(())
 }

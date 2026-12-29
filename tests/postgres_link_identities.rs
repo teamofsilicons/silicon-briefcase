@@ -205,23 +205,19 @@ impl World {
 }
 
 fn paths(snapshot: &Value, drive: &str) -> Vec<String> {
-    snapshot["entries"]
-        .as_array()
-        .map(|entries| {
-            entries
-                .iter()
-                .filter(|entry| entry[0] == drive)
-                .filter_map(|entry| entry[1].as_str().map(ToOwned::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    snapshot["entries"].as_array().map_or_default(|entries| {
+        entries
+            .iter()
+            .filter(|entry| entry[0] == drive)
+            .filter_map(|entry| entry[1].as_str().map(ToOwned::to_owned))
+            .collect()
+    })
 }
 
 fn rows<'a>(snapshot: &'a Value, key: &str) -> Vec<&'a Value> {
     snapshot[key]
         .as_array()
-        .map(|rows| rows.iter().collect())
-        .unwrap_or_default()
+        .map_or_default(|rows| rows.iter().collect())
 }
 
 #[tokio::test]
@@ -627,8 +623,7 @@ async fn a_corrected_mapping_undoes_the_run_in_place_first() -> anyhow::Result<(
     let (undone, direct) = (corrected.snapshot().await?, fresh.snapshot().await?);
     for key in direct
         .as_object()
-        .map(|map| map.keys().cloned().collect::<Vec<_>>())
-        .unwrap_or_default()
+        .map_or_default(|map| map.keys().cloned().collect::<Vec<_>>())
     {
         assert_eq!(
             undone[&key], direct[&key],

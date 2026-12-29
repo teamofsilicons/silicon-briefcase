@@ -173,7 +173,7 @@ impl RenderFunction {
                     RenderError::NotAsked(reason)
                 }
             })?;
-        let payload = answer.payload.map(Blob::into_inner).unwrap_or_default();
+        let payload = answer.payload.map_or_default(Blob::into_inner);
         if let Some(kind) = answer.function_error {
             // Storage refused the links we signed.
             let failure = serde_json::from_slice::<Failure>(&payload).unwrap_or_default();

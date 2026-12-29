@@ -363,15 +363,12 @@ async fn storage_settings_belong_to_the_drive_and_its_owner_or_custodian() -> an
 }
 
 fn result_names(results: &Value) -> Vec<String> {
-    results["items"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item["entry"]["name"].as_str().map(ToOwned::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
+    results["items"].as_array().map_or_default(|items| {
+        items
+            .iter()
+            .filter_map(|item| item["entry"]["name"].as_str().map(ToOwned::to_owned))
+            .collect()
+    })
 }
 
 #[tokio::test]
@@ -479,12 +476,11 @@ async fn a_search_filter_covers_every_drive_the_search_does() -> anyhow::Result<
         ["trip-beach.png"]
     );
     assert_eq!(search(&w.bob, &ada).await?.len(), 20);
-    assert!(search(&w.cat, &ada).await?.is_empty());
+    assert_eq!(search(&w.cat, &ada).await?, Vec::<String>::new());
     assert_eq!(search(&w.bob, "filter=is:folder").await?, ["mine", "trip"]);
-    assert!(
-        search(&w.bob, "q=trip&filter=before:01-01-2020")
-            .await?
-            .is_empty()
+    assert_eq!(
+        search(&w.bob, "q=trip&filter=before:01-01-2020").await?,
+        Vec::<String>::new()
     );
     assert_eq!(
         search(&w.bob, "q=trip&filter=is:image%20after:01-01-2020")
