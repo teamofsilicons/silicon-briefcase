@@ -5,6 +5,9 @@ Last updated: 2026-12-29
 In `pnpm dev`, sign in and open `/playground/files` to compare the file layouts.
 The design playground is excluded from production builds.
 
+An expired sign-in clears cached file previews. Recent searches and opened files stay
+under the account's UUID until explicit sign-out.
+
 Next.js 16 App Router, React 19, TypeScript, TanStack Query and Silicon UI (`@teamofsilicons/silicon-ui`, pinned to the version Silicon Accounts uses). The app uses the shared AppShell, Allo font and Silicon UI design tokens (see DESIGN.md). Node 24+, pnpm 10.33.0. Product configuration is in `lib/app.config.ts`; credentials are server-only.
 
 ## Run locally

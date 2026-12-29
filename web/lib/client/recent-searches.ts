@@ -1,6 +1,6 @@
 "use client";
 
-/** The last few searches that led somewhere, for each account in this browser. They go when the sign-in ends (kept-previews.ts). */
+/** Successful searches per account in this browser. They go on explicit sign-out. */
 const KEY = "briefcase-recent-searches";
 const MOST = 4;
 
