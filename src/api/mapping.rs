@@ -20,6 +20,7 @@ use crate::{
         media::RenderKind,
         notification::{Notification, NotificationDecision, NotificationInbox, NotificationKind},
         permission::{AccessRight, EffectiveAccess, GrantedAccess, PermissionGrant},
+        preview::Picture,
         quota::{OrganizationUsage, StorageUsage},
     },
     error::AppError,
@@ -31,8 +32,8 @@ use super::dto::{
     EntryTypeDto, EntryVisibilityDto, FileVersionDto, FileVersionSourceDto, GrantAccessDto,
     NotificationDecisionDto, NotificationDto, NotificationInboxDto, NotificationKindDto,
     NotificationSubjectDto, OrganizationUsageDto, PermissionGrantDto, PermissionGrantPageDto,
-    PermissionInspectionResultDto, RenderKindDto, RootTypeDto, SearchPageDto, SearchResultDto,
-    StorageUsageDto, UsageMeasureDto,
+    PermissionInspectionResultDto, PictureDto, RenderKindDto, RootTypeDto, SearchPageDto,
+    SearchResultDto, StorageUsageDto, UsageMeasureDto,
 };
 
 /// Returns the next midnight UTC, when a daily allowance returns.
@@ -281,6 +282,10 @@ impl ResponseMapper {
             content_url,
             download_url,
             preview_url,
+            picture: entry.picture.map(|picture| match picture {
+                Picture::Ready => PictureDto::Ready,
+                Picture::Pending => PictureDto::Pending,
+            }),
             // A reserved container has no proprietor to name.
             owner: (!entry.reserved).then(|| actor(&entry.owner)),
             origin_app_id: entry
@@ -329,6 +334,7 @@ impl ResponseMapper {
             content_url: None,
             download_url: None,
             preview_url: None,
+            picture: None,
             owner: None,
             origin_app_id: None,
             effective_access: Vec::new(),

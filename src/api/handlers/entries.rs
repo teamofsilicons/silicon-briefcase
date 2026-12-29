@@ -9,6 +9,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use sha2::{Digest as _, Sha256};
 use tracing::warn;
 use uuid::Uuid;
 
@@ -34,7 +35,7 @@ use crate::{
 
 use super::super::{
     auth::Action,
-    cursor, drives,
+    cursor, delivery, drives,
     dto::{
         ActivityPageDto, ActorRefDto, ActorTypeDto, DrivePageQuery, EntryDto, EntryPageDto,
         EntryPatchDto, FolderCreateDto, GrantAccessDto, ListEntriesQuery, PermissionGrantCreateDto,
@@ -45,6 +46,7 @@ use super::super::{
     state::AppState,
     validation,
 };
+use super::content;
 
 /// Lists folder contents, the top of a drive, or a filtered view of a drive.
 ///
@@ -192,9 +194,9 @@ pub(crate) async fn get_entry(
     ))
 }
 
-/// Returns a generated preview image for a visible file. The worker normally
-/// serves the persisted image, while the deterministic fallback keeps the API
-/// useful immediately after an upload.
+/// Returns the generated preview image of a visible file. The caller keeps it and only asks
+/// whether it is still the same. Until the worker has made one, the answer is a card with what
+/// a listing says of the file, which nobody keeps.
 pub(crate) async fn preview(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -206,7 +208,7 @@ pub(crate) async fn preview(
     let context = drives::for_entry(&state, context, entry_id).await?;
     let item = state
         .metadata
-        .visible_entry(&context, entry_id)
+        .peek_entry(&context, entry_id)
         .await
         .map_err(metadata_error)?;
     let EntryListItem::Full(view) = item else {
@@ -215,44 +217,35 @@ pub(crate) async fn preview(
     if view.entry.kind != crate::domain::entry::EntryKind::File {
         return Err(AppError::NotFound);
     }
-    let persisted = state
+    let made = state
         .metadata
         .entry_preview(&context, entry_id)
         .await
         .map_err(metadata_error)?;
-    let (content_type, bytes) = persisted.map_or_else(
-        || {
-            (
-                "image/svg+xml".to_owned(),
-                render_svg(
-                    view.entry.name.as_str(),
-                    view.entry.content_type.as_deref(),
-                    view.entry.size,
-                    None,
-                ),
-            )
-        },
-        |preview| (preview.content_type, preview.bytes),
-    );
-    let mut response = (
-        [(
-            header::CONTENT_TYPE,
-            HeaderValue::from_str(&content_type).map_err(|_| AppError::Internal {
-                category: "preview_content_type",
-            })?,
-        )],
-        bytes,
-    )
-        .into_response();
-    response.headers_mut().insert(
+    let inline = (
         header::CONTENT_DISPOSITION,
         HeaderValue::from_static("inline"),
     );
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
-    Ok(response)
+    let Some(preview) = made else {
+        let card = render_svg(
+            view.entry.name.as_str(),
+            view.entry.content_type.as_deref(),
+            view.entry.size,
+            None,
+        );
+        let kind = HeaderValue::from_static("image/svg+xml");
+        return Ok(([(header::CONTENT_TYPE, kind), inline], card).into_response());
+    };
+    let etag = format!("\"{}\"", hex::encode(&Sha256::digest(&preview.bytes)[..16]));
+    let kept = [
+        (header::CACHE_CONTROL, content::REVALIDATED),
+        (header::ETAG, content::header_text(&etag)?),
+    ];
+    if delivery::names(&headers, &header::IF_NONE_MATCH, &etag) {
+        return Ok((StatusCode::NOT_MODIFIED, kept).into_response());
+    }
+    let kind = content::header_text(&preview.content_type)?;
+    Ok((kept, [(header::CONTENT_TYPE, kind), inline], preview.bytes).into_response())
 }
 
 /// Returns the retained "who did what, when" history of one entry.

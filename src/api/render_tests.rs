@@ -1,6 +1,6 @@
 //! What the render function makes of files, from the worker's call to the reader's answer.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use axum::{
     body::Body,
@@ -59,6 +59,20 @@ async fn read(w: &World, uri: String) -> anyhow::Result<(StatusCode, HeaderMap, 
     let (parts, body) = response.into_parts();
     let bytes = axum::body::to_bytes(body, 1 << 24).await?;
     Ok((parts.status, parts.headers, bytes.to_vec()))
+}
+
+/// What a folder's listing says of each file's picture.
+async fn pictures(w: &World, folder: &str) -> anyhow::Result<HashMap<String, Value>> {
+    let uri = format!("/api/v1/entries?parent_id={folder}");
+    let (_, listed) = w.call(&w.ada, Method::GET, &uri, None).await?;
+    let items = listed["items"].as_array().cloned().unwrap_or_default();
+    Ok(items
+        .into_iter()
+        .map(|entry| {
+            let id = entry["id"].as_str().unwrap_or_default().to_owned();
+            (id, entry["picture"].clone())
+        })
+        .collect())
 }
 
 async fn object_key(w: &World, entry: &str) -> anyhow::Result<ObjectKey> {
@@ -123,6 +137,11 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
         .set_body_json(json!({"errorType": "Network"}));
     answers(&function, &broken.0, failed).await;
 
+    // Before the worker has looked: a picture will follow, and the card is nothing to keep.
+    assert_eq!(pictures(&w, &folder).await?[&pdf_id], "pending");
+    let (_, headers, _) = read(&w, format!("/api/v1/entries/{pdf_id}/preview")).await?;
+    assert_eq!(headers["content-type"], "image/svg+xml");
+    assert_eq!(headers["cache-control"], "private, no-store");
     let reader = RenderFunction::at(&function.uri());
     maintenance::run(&w.f.admin).await?;
     previews::run(&w.f.admin, &store, Some(&reader), 1_000).await?;
@@ -132,9 +151,22 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
         b"light".to_vec(),
     );
 
-    let (status, headers, bytes) = read(&w, format!("/api/v1/entries/{pdf_id}/preview")).await?;
+    let preview = format!("/api/v1/entries/{pdf_id}/preview");
+    let (status, headers, bytes) = read(&w, preview.clone()).await?;
     assert_eq!((status, bytes.as_slice()), (StatusCode::OK, &JPEG[..]));
     assert_eq!(headers["content-type"], "image/jpeg");
+    assert_eq!(headers["cache-control"], "private, no-cache");
+    assert_eq!(pictures(&w, &folder).await?[&pdf_id], "ready");
+    // Kept by whoever read it: asked again, nothing travels.
+    let again = Request::get(preview)
+        .header("authorization", format!("Bearer {}", w.ada.token))
+        .header("if-none-match", headers["etag"].clone());
+    let again =
+        w.f.router
+            .clone()
+            .oneshot(again.body(Body::empty())?)
+            .await?;
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
     let (status, _, bytes) = read(&w, public).await?;
     assert_eq!((status, bytes.as_slice()), (StatusCode::OK, &JPEG[..]));
     let (_, found) = w
@@ -191,6 +223,7 @@ async fn documents_and_sound_get_a_picture_words_and_a_light_copy() -> anyhow::R
     previews::run(&w.f.admin, &store, Some(&reader), 1_000).await?;
     let settled = ("ready".to_owned(), 4, "unsupported".to_owned());
     assert_eq!(state().await?, settled);
+    assert_eq!(pictures(&w, &folder).await?[&broken_id], Value::Null);
     Ok(())
 }
 

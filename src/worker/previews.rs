@@ -17,7 +17,7 @@ use crate::{
         media::{RENDERED_TEXT_TYPES, media_type},
         preview::{
             PREVIEW_HEIGHT, PREVIEW_WIDTH, THUMBNAIL_SOURCE_MAX_BYTES, Thumbnail,
-            may_have_thumbnail, render_svg, thumbnail,
+            may_have_thumbnail, render_svg, renders_picture, thumbnail,
         },
     },
     infrastructure::render::{RenderError, RenderFunction, RenderRequest, Rendered},
@@ -62,7 +62,7 @@ fn rendered_parts(content_type: Option<&str>) -> Option<Parts> {
     let media_type = media_type(content_type?);
     let text = RENDERED_TEXT_TYPES.contains(&media_type.as_str());
     let sound = media_type.starts_with("audio/");
-    let image = sound || media_type.starts_with("video/") || media_type == "application/pdf";
+    let image = renders_picture(&media_type);
     (image || text).then_some(Parts { image, text, sound })
 }
 
