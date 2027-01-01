@@ -4,7 +4,7 @@ Last updated: 2026-12-29
 
 File storage for personal and work accounts, Silicons, and apps acting with Silicon Accounts approval. Each account owns a drive. Accounts, organization and team shares, and custodian authority govern access. [Organizations and team sharing](docs/organizations.md) use the Organizations app-session API.
 
-The server, website and documentation use contract 5.5.0. The CLI and Rust client are 5.6.0.
+The server, website and documentation use contract 5.5.0. The CLI is 5.7.0 and the Rust client is 5.6.0.
 Use `https://backend.briefcase.teamofsilicons.com/v1` for new integrations. Existing clients
 can use `/api/v1`; `/api/version` and `/api/v1/public/` keep their original addresses.
 

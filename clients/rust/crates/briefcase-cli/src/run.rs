@@ -8,9 +8,9 @@ use std::{
 };
 
 use briefcase_client::{
-    AccessRight, BucketConfiguration, Client, Destination, Entry, EntryPage, ExpiryChange,
-    FileHashes, IdempotencyKey, ListEntries, NewFolder, NewGrant, PermissionQuery, Upload,
-    UploadSource, guess_content_type,
+    AccessRight, BucketConfiguration, Client, Destination, EffectiveAccess, Entry, EntryPage,
+    ExpiryChange, FileHashes, IdempotencyKey, ListEntries, NewFolder, NewGrant, PermissionQuery,
+    Upload, UploadSource, guess_content_type,
 };
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
@@ -800,6 +800,11 @@ async fn put(global: &GlobalArgs, args: &PutArgs, output: Output) -> Result<()> 
     {
         destination = Destination::Id(folder);
     }
+    // The folder as it was typed, except an old address, which has no short form that parses back.
+    let folder = match (&args.destination, &destination) {
+        (Target::Legacy { .. }, Destination::Id(id)) => id.to_string(),
+        (typed, _) => typed.to_string(),
+    };
     let names: HashSet<_> = args
         .sources
         .iter()
@@ -823,6 +828,7 @@ async fn put(global: &GlobalArgs, args: &PutArgs, output: Output) -> Result<()> 
     });
     let mut stored = Vec::with_capacity(args.sources.len());
     let result = each_file(output, at_once, jobs.collect(), |(source, entry)| {
+        let update_command = update_command(global, args, &folder, &entry);
         if !output.is_json() {
             println!(
                 "{} → {} ({}){}",
@@ -836,14 +842,78 @@ async fn put(global: &GlobalArgs, args: &PutArgs, output: Output) -> Result<()> 
                         deadline(moment, time::OffsetDateTime::now_utc())
                     ))
             );
+            if let Some(command) = &update_command {
+                output.note(&format!(
+                    "  To update this file later (new version, same link), use: {command}"
+                ));
+            }
         }
-        stored.push(entry);
+        stored.push(Stored {
+            entry,
+            update_command,
+            docs_command: PUT_DOCS,
+        });
     })
     .await;
+    if !stored.is_empty() {
+        output.note(&format!("Learn how put works: {PUT_DOCS}"));
+    }
     if output.is_json() && (result.is_ok() || args.sources.len() > 1) {
         output.json(&stored);
     }
     result
+}
+
+/// Where `put` explains itself.
+const PUT_DOCS: &str = "briefcase put --help";
+
+/// One uploaded file, as `put --json` prints it.
+#[derive(Serialize)]
+struct Stored {
+    #[serde(flatten)]
+    entry: Entry,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    update_command: Option<String>,
+    docs_command: &'static str,
+}
+
+/// The command that publishes a new version of an uploaded file, whatever the
+/// new local file is called. Absent when the caller may not update the file.
+fn update_command(
+    global: &GlobalArgs,
+    args: &PutArgs,
+    folder: &str,
+    entry: &Entry,
+) -> Option<String> {
+    if !entry.allows(EffectiveAccess::Update) {
+        return None;
+    }
+    let mut words = vec!["briefcase".to_owned()];
+    // Another profile's drive can have the same folder.
+    if let Some(profile) = &global.profile {
+        words.extend(["--profile".to_owned(), shell_word(profile)]);
+    }
+    words.extend([
+        "put <new-file>".to_owned(),
+        shell_word(folder),
+        "--name".to_owned(),
+        shell_word(&entry.name),
+    ]);
+    // Each version records its own media type.
+    if let Some(content_type) = &args.content_type {
+        words.extend(["--content-type".to_owned(), shell_word(content_type)]);
+    }
+    Some(words.join(" "))
+}
+
+/// Quotes a value for a shell when it needs quoting.
+fn shell_word(value: &str) -> String {
+    let plain = |character: char| character.is_alphanumeric() || "/._-:@%+=,".contains(character);
+    if !value.is_empty() && value.chars().all(plain) {
+        value.to_owned()
+    } else {
+        format!("'{}'", value.replace('\'', r"'\''"))
+    }
 }
 
 async fn put_file(

@@ -71,6 +71,12 @@ briefcase put a.pdf b.pdf c.pdf notes
 briefcase get notes/a.pdf notes/b.pdf
 ```
 
+Uploading a name its folder already has publishes a new version of that file and keeps its link, whatever the local file is called. After each upload `put` prints the command that does this (`update_command` with `--json`) and points to `briefcase put --help`, which explains how uploads work. Use it for a revised file instead of uploading it under another name:
+
+```sh
+briefcase put ./report-final.pdf notes --name report.pdf
+```
+
 Results appear in the order the files were named. One failure does not stop the others: it is named on standard error (with `--json`, as one object with `error` and `file`), and the exit code is that of the first failure. `get --json` prints one object for one target and an array for several. `--name` and `--output` need a single file. Two targets with the same file name need separate commands.
 
 Files over 8 MiB go straight to storage in parts, and downloads of 1 MiB and more come straight from it. When an upload stops half-way, run the same command again: it sends only the missing parts, and a file that changed meanwhile starts over. A large download replaces the local file only once complete; a killed one can leave a `.briefcase-download-*` file, which is safe to delete.
