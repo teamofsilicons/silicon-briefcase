@@ -210,12 +210,93 @@ async fn several_uploads_share_one_folder_lookup_and_outlive_a_failure() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stdout(&output),
-        "a.txt → notes/a.txt (4 B)\nc.txt → notes/c.txt (4 B)\n"
+        "a.txt → notes/a.txt (4 B)\n  \
+         To update this file later (new version, same link), use: \
+         briefcase put <new-file> notes --name a.txt\n\
+         c.txt → notes/c.txt (4 B)\n  \
+         To update this file later (new version, same link), use: \
+         briefcase put <new-file> notes --name c.txt\n\
+         Learn how put works: briefcase put --help\n"
     );
     assert!(
         stderr(&output).starts_with("briefcase: gone.txt: "),
         "{}",
         stderr(&output)
+    );
+}
+
+/// Uploads `q3-final.md` with `arguments` and answers what `--json` says
+/// updates the file, which is stored as `name` with `access`.
+async fn update_command(arguments: &[&str], name: &str, access: &[&str]) -> Value {
+    let (home, server) = signed_in().await;
+    std::fs::write(home.home().join("q3-final.md"), "text").unwrap();
+    for address in [
+        format!("/api/v1/paths/{UUID}/my notes"),
+        "/api/v1/paths/c:bob/plans".to_owned(),
+        "/org/acme/plans".to_owned(),
+    ] {
+        let folder = entry(FOLDER_ID, UUID, "folder", "folder", true);
+        Mock::given(method("GET"))
+            .and(path(address.replace(' ', "%20")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(folder))
+            .mount(&server)
+            .await;
+    }
+    let mut stored = entry(ENTRY_ID, UUID, name, name, false);
+    stored["effective_access"] = json!(access);
+    Mock::given(method("POST"))
+        .and(path("/api/v1/uploads"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(stored))
+        .mount(&server)
+        .await;
+    let mut command = vec!["--json", "put", "q3-final.md"];
+    command.extend(arguments);
+    let output = briefcase(&home, &command, &[]).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let mut listed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(listed[0]["id"], ENTRY_ID);
+    assert!(listed[0]["permanent_url"].is_string());
+    assert_eq!(listed[0]["docs_command"], "briefcase put --help");
+    listed[0]["update_command"].take()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_upload_says_how_to_publish_the_next_version_of_the_same_file() {
+    let all = ["read", "update"];
+    assert_eq!(
+        update_command(&["my notes", "--name", "Ada's q3.md"], "Ada's q3.md", &all).await,
+        r"briefcase put <new-file> 'my notes' --name 'Ada'\''s q3.md'"
+    );
+    assert_eq!(
+        update_command(
+            &[
+                "@c:bob/plans",
+                "--content-type",
+                "text/plain",
+                "--profile",
+                "default"
+            ],
+            "q3-final.md",
+            &all
+        )
+        .await,
+        "briefcase --profile default put <new-file> @c:bob/plans --name q3-final.md --content-type text/plain"
+    );
+    // The timer belongs to the first upload; repeating it would refuse the next version.
+    assert_eq!(
+        update_command(&[FOLDER_ID, "--self-destruct", "1d"], "q3-final.md", &all).await,
+        format!("briefcase put <new-file> {FOLDER_ID} --name q3-final.md")
+    );
+    // An address from before personal drives is named by the folder it leads to.
+    let old = "https://briefcase.teamofsilicons.com/org/acme/plans";
+    assert_eq!(
+        update_command(&[old], "q3-final.md", &all).await,
+        format!("briefcase put <new-file> {FOLDER_ID} --name q3-final.md")
+    );
+    // Someone who may only add files is not told to update them.
+    assert_eq!(
+        update_command(&[FOLDER_ID], "q3-final.md", &["read"]).await,
+        Value::Null
     );
 }
 

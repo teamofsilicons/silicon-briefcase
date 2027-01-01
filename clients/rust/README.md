@@ -11,7 +11,7 @@ A Rust workspace of its own, apart from the backend, with two parts:
 | [`crates/briefcase-client`](crates/briefcase-client/README.md) | The Rust package. Programs use it to work with files. |
 | [`crates/briefcase-cli`](crates/briefcase-cli/README.md) | The `briefcase` command. It makes every call through the package. |
 
-Both have the same version and speak the same contract as the backend.
+Both speak the same contract as the backend. The command is 5.7.0. The package is 5.6.0, because 5.7.0 changed only the command.
 
 ## How it works
 

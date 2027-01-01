@@ -170,6 +170,23 @@ pub enum Command {
     /// Create a folder.
     Mkdir(MkdirArgs),
     /// Upload one or more local files, up to four at a time.
+    #[command(
+        long_about = "Upload one or more local files into a folder, up to four at a time.\n\n\
+        A file is known by its folder and its name. Uploading a name the folder already has publishes a \
+        new version of that file: its link, shares and history stay. Any other name makes a separate \
+        file. So to update a file, upload the new one to the same folder with `--name` set to the name it \
+        has there, whatever the local file is called; do not add v2 or final to the name. After each \
+        upload `put` prints this command, ready to use (`update_command` with `--json`).\n\n\
+        `briefcase versions <target>` lists a file's versions and `briefcase restore` brings one back. A \
+        new file needs the write right on the folder, a new version the update right on the file.\n\n\
+        With several files, one failure does not stop the others; it is named on standard error and sets \
+        the exit code. If an upload stops half-way, run the same command again to continue it. `--json` \
+        prints an array with one object for each file, including its link as `permanent_url`.\n\n\
+        Examples:\n  briefcase put ./report.pdf notes\n  \
+        briefcase put ./report-v2.pdf notes --name report.pdf    new version of notes/report.pdf\n  \
+        briefcase put a.pdf b.pdf @si:scout/reports\n  \
+        briefcase put ./draft.md notes --self-destruct 1d"
+    )]
     Put(PutArgs),
     /// Download files, up to four at a time; a folder arrives as tar.zst.
     Get(GetArgs),

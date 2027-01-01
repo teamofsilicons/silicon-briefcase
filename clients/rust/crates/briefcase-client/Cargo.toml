@@ -5,7 +5,8 @@ categories = ["api-bindings", "filesystem"]
 keywords = ["briefcase", "silicon", "files", "storage", "client"]
 readme = "README.md"
 documentation = "https://docs.briefcase.teamofsilicons.com/client/"
-version.workspace = true
+# Its own version: 5.7.0 changed only the command.
+version = "5.6.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
